@@ -1051,7 +1051,11 @@
                   </li>
                 {/each}
               </ul>
-              <button type="button" class="app-button" onclick={() => confirmFolders(keptFolders)}>
+              <button
+                type="button"
+                class="app-button"
+                onclick={() => confirmFolders($state.snapshot(keptFolders))}
+              >
                 Sync the checked ones
               </button>
               <button type="button" class="app-button" onclick={() => confirmFolders([])}>

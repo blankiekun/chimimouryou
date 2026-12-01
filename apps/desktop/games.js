@@ -634,7 +634,8 @@ function carrySaves(ctx, folder, kind) {
         { modified: file.modified, data: readFileSync(file.full).toString('base64') }
       ])
   );
-  // ranWith only once they're copied: a throw tries again next start.
+  // ranWith only after the copy: a throw (a save it can't read) tries again next start; a save it
+  // can't write is logged and skipped by writeSaves.
   writeSaves(ctx, folder, { ...ctx.store.games[folder], ranWith: kind }, saves);
   update(ctx, folder, { ranWith: kind });
 }
