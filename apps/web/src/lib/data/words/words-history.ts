@@ -236,7 +236,16 @@ export function gainedThisMonth(points: KnownPoint[], todayKey: string) {
 
 /** The history for these statistics, from the cache when its inputs haven't changed. */
 export async function getKnownHistory(days: DayRead[]) {
-  const [records, estimated] = await Promise.all([getKanjiSeen(), estimatedBooks()]);
+  const db = await readerDb();
+  const cached = (await db.get('known', 'history')) as HistoryCache | undefined;
+  const [records, estimated] = await Promise.all([
+    getKanjiSeen(),
+    estimatedBooks().catch(() => undefined)
+  ]);
+
+  // Offline or the server restarting: the last history, not a flat one written over it.
+  if (!estimated) return cached?.points ?? [];
+
   const caps = new Map(records.map((record) => [record.title, record]));
   const titles = new Set(days.filter((day) => day.charactersRead > 0).map((day) => day.title));
   const inputs = estimated
@@ -269,8 +278,6 @@ export async function getKnownHistory(days: DayRead[]) {
     marks,
     Object.keys(formRanks).length
   ]);
-  const db = await readerDb();
-  const cached = (await db.get('known', 'history')) as HistoryCache | undefined;
 
   if (cached?.signature === signature) return cached.points;
 

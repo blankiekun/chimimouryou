@@ -320,10 +320,7 @@ export async function estimatedBooks(): Promise<EstimatedBook[]> {
       .sort((a, b) => (a.id < b.id ? -1 : 1));
   }
 
-  const [catalog, difficulty] = await Promise.all([
-    loadCalibreCatalog().catch(() => []),
-    loadCalibreDifficulty().catch(() => ({}) as Record<string, CalibreDifficulty>)
-  ]);
+  const [catalog, difficulty] = await Promise.all([loadCalibreCatalog(), loadCalibreDifficulty()]);
 
   return catalog
     .filter(({ id }) => difficulty[id])
@@ -383,7 +380,12 @@ export async function readBooks() {
 
 async function computeWordsMet(): Promise<WordsMetCache> {
   const db = await readerDb();
-  const books = await readBooks();
+  const cached = (await db.get('known', 'met')) as WordsMetCache | undefined;
+  const books = await readBooks().catch(() => undefined);
+
+  // Offline or the server restarting: the last totals, not none written over them.
+  if (!books) return cached ?? { signature: '', words: {}, ranks: {} };
+
   const signature = JSON.stringify([
     metVersion,
     books.map(({ id, computedAt, estimate, fraction }) => ({
@@ -393,7 +395,6 @@ async function computeWordsMet(): Promise<WordsMetCache> {
       fraction
     }))
   ]);
-  const cached = (await db.get('known', 'met')) as WordsMetCache | undefined;
 
   if (cached?.signature === signature) return cached;
 

@@ -312,4 +312,22 @@ describe('getWordsMet', () => {
     expect((await getWordsMet()).signature).toBe('');
     expect(await db.get('known', 'list:9')).toBeUndefined();
   });
+
+  // Bug: offline or a restart's 502 read as "no estimates" and wrote empty totals over the cache.
+  it("keeps the cached totals when the estimates can't be loaded", async () => {
+    const db = await readerDb();
+    const met = { signature: 'old', words: { '猫\tねこ': 10 }, ranks: {} };
+
+    await db.put('known', met, 'met');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.startsWith('/api/v1/') ? api.fetch(url) : new Response('', { status: 502 })
+      )
+    );
+    await loadCalibreCatalog(true);
+
+    expect(await getWordsMet()).toEqual(met);
+    expect(await db.get('known', 'met')).toEqual(met);
+  });
 });

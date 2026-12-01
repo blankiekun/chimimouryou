@@ -104,9 +104,9 @@ export async function loadCalibreDifficulty(): Promise<Record<string, CalibreDif
 
   const response = await serverFetch(difficultyUrl, { cache: 'no-cache' });
 
-  if (!response.ok) {
-    return {};
-  }
+  // None computed yet; any other failure (offline, a restart's 502) must not read as no estimates.
+  if (response.status === 404) return {};
+  if (!response.ok) throw new Error(`difficulty.json: HTTP ${response.status}`);
 
   const { books, wordsStamp } = await response.json();
 
