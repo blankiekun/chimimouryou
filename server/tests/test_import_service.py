@@ -266,6 +266,21 @@ class ImportServiceTest(unittest.TestCase):
                 headers['Origin'] = origin
             self.assertFalse(service.httpbase.same_site(headers, set()), (origin, scheme))
 
+    def test_bearer_posts_from_our_apps_over_https_only(self):
+        # Catches: the desktop app's import/difficulty writes refused, or a foreign site's let through.
+        origins = service.httpbase.cors_origins('')
+        for origin, scheme, bearer, allowed in (('http://127.0.0.1:41917', 'https', True, True),
+                                                (None, 'https', True, True),
+                                                ('http://127.0.0.1:41917', 'http', True, False),
+                                                ('https://evil.example', 'https', True, False),
+                                                ('http://127.0.0.1:41917', 'https', False, False)):
+            headers = {'Host': 'reader.example', 'X-Forwarded-Proto': scheme}
+            if origin:
+                headers['Origin'] = origin
+            if bearer:
+                headers['Authorization'] = 'Bearer abc'
+            self.assertEqual(service.httpbase.same_site(headers, origins), allowed, (origin, scheme, bearer))
+
     def test_rejects_bad_requests(self):
         self.assertEqual(self.request('/add?name=a.pdf', b'x')[0], 400)
         self.assertEqual(self.request('/add?name=a.epub', b'not a zip')[0], 400)
