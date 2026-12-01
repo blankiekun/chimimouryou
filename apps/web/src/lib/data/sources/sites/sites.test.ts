@@ -26,7 +26,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { BlobReader, TextWriter, ZipReader, configure } from '@zip.js/zip.js';
+import { BlobReader, TextWriter, ZipReader, configure, type FileEntry } from '@zip.js/zip.js';
 import { fixtures, startFakeSites } from '../fake-sites';
 import { clean, epub, plan } from './build';
 import * as kakuyomu from './kakuyomu';
@@ -237,7 +237,7 @@ describe('build', () => {
     expect(entries[0].filename).toBe('mimetype');
     expect(entries[0].compressedSize).toBe(entries[0].uncompressedSize);
     const read = (name: string) =>
-      entries.find((e) => e.filename === name)!.getData!(new TextWriter());
+      (entries.find((e) => e.filename === name) as FileEntry).getData(new TextWriter());
     const opf = xml(await read('OEBPS/content.opf'));
     expect(opf.getElementsByTagName('dc:title')[0].textContent).toBe('A&B <"作品"> 2');
     const metas = Object.fromEntries(

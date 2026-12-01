@@ -661,12 +661,16 @@ export abstract class BaseStorageHandler {
       assertMemberSize(retrievedData);
     }
 
+    if (retrievedData.directory) {
+      throw new Error(errorForNoRead);
+    }
+
     const zipData =
       writer instanceof BlobWriter
-        ? await retrievedData.getData?.(writer, {
+        ? await retrievedData.getData(writer, {
             onprogress: (...args) => this.reportFunction(...args)
           })
-        : await retrievedData.getData?.(writer, {
+        : await retrievedData.getData(writer, {
             onprogress: (...args) => this.reportFunction(...args)
           });
 

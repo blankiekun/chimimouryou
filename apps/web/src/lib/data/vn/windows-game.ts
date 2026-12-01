@@ -17,7 +17,7 @@ import { pagePath } from '$lib/data/env';
 import { hashPage, isVn, vnElementHtml, vnInfo, type VnInfo } from '$lib/data/vn/vn';
 import { formatBytes } from '$lib/data/vn/vn-upload';
 import type { LoadData } from '$lib/functions/file-loaders/types';
-import { BlobReader, WritableStreamWriter, ZipReader, type Entry } from '@zip.js/zip.js';
+import { BlobReader, ZipReader, type FileEntry } from '@zip.js/zip.js';
 
 const opfsRoot = 'vnbox';
 
@@ -189,7 +189,7 @@ export async function zipGameFiles(zip: File) {
   const entries = (
     await new ZipReader(new BlobReader(zip), { filenameEncoding: 'shift_jis' }).getEntries()
   ).filter(
-    (entry) =>
+    (entry): entry is FileEntry =>
       !entry.directory &&
       !entry.filename.split('/').some((part) => part.startsWith('.') || part === '__MACOSX')
   );
@@ -205,17 +205,12 @@ export async function zipGameFiles(zip: File) {
 }
 
 /** As much of a File as copying and reading programs need: name, size and stream(). */
-function zipEntryFile(entry: Entry) {
+function zipEntryFile(entry: FileEntry) {
   const stream = () => {
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
-    const writer = new WritableStreamWriter(writable);
 
-    // A broken entry errors the stream, or its reader would wait for good.
-    entry.getData!(writer)
-      .catch((error) =>
-        (writer as unknown as { writer: WritableStreamDefaultWriter }).writer.abort(error)
-      )
-      .catch(() => {});
+    // zip.js aborts the stream on a broken entry, so its reader doesn't wait for good.
+    entry.getData(writable).catch(() => {});
     return readable;
   };
 
