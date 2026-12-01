@@ -121,7 +121,8 @@ export interface DesktopGames {
   /** The game's save files on this computer (undefined while it runs), or the named ones' contents */
   saves(folder: string): Promise<NativeSaveList | undefined>;
   saves(folder: string, names: string[]): Promise<VnSaves>;
-  saveFolders(folder: string, keep: boolean): Promise<void>;
+  /** `keep`: the pending folders that are the game's saves; the others are refused */
+  saveFolders(folder: string, keep: string[]): Promise<void>;
   pick(game: { title: string; exe?: string; gone?: string }): Promise<PickResult>;
   link(
     id: string,

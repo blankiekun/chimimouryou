@@ -1193,16 +1193,17 @@ export function registerGames({
         ])
     );
   });
-  // Windows: the folders the first run wrote are (keep) or aren't this game's saves; asked once.
+  // Windows: of the folders the first run wrote, `keep` (a list) are this game's saves and the rest
+  // aren't; asked once.
   handle('games-save-folders', (event, folder, keep) => {
     const { store } = ctx;
     const game = Object.hasOwn(store.games, folder) ? store.games[folder] : undefined;
     if (!game) return;
+    const pending = game.pending ?? [];
+    const kept = pending.filter((top) => Array.isArray(keep) && keep.includes(top));
     update(ctx, folder, {
-      saveFolders: [
-        ...new Set([...(game.saveFolders ?? []), ...(keep ? (game.pending ?? []) : [])])
-      ],
-      refused: keep ? game.refused : [...(game.refused ?? []), ...(game.pending ?? [])],
+      saveFolders: [...new Set([...(game.saveFolders ?? []), ...kept])],
+      refused: [...(game.refused ?? []), ...pending.filter((top) => !kept.includes(top))],
       pending: undefined,
       watched: true
     });
