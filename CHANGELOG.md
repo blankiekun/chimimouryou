@@ -4,6 +4,55 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.23.0 (2026-12-01)
+
+### Added
+
+- KOReader: reading statistics on the device (today, 7 days, streak, total, speed, and a book's
+  time, place and time left), from the menu, a gesture or by holding a library row.
+- KOReader: the library starts with Continue reading, Home and On this device, rows show your place
+  and level, and Tools → Continue opens the last book offline.
+- KOReader: a Reading folder that follows the web's Home (books downloaded and removed with it), and
+  manga page sync.
+- Catalog API: books carry their length (`characters`, and `pages` for manga); `GET /api/v1/books`
+  takes `ids=` and `titles=`.
+- Discord status: the progress ring and kind icons are served by the social hub, so nothing has to
+  be uploaded to the Discord app.
+
+### Changed
+
+- Desktop: Electron 45.5.0. JMdict 2026-11-30.
+- Desktop: saves found after a game's first run are offered one folder at a time.
+- Difficulty: a book whose file changes in Calibre (same date added, new size) is estimated again.
+
+### Fixed
+
+- Docker: the web container starts when PGID is an existing group (e.g. 100), and Jiten and an
+  Audiobookshelf hostname resolve with host networking.
+- Catalog: an unreadable game folder no longer stops every catalog build.
+- Manga text: Stop on a queued volume no longer stops another volume's OCR or clears the queue;
+  Upload and Remove wait until the volume is done.
+- Visual novels no longer store their game files twice in the browser.
+- Words met and the words-known history are no longer wiped when the server can't be reached.
+- Settings sync: a setting the server holds in a newer format, or changed on a device with a slow
+  clock, syncs again.
+- Highlights: the page and export list books whose highlights were held for your account.
+- EPUB: images are kept when the package file is two folders deep or image names overlap, and rare
+  kanji written as entities survive the Extended import fix.
+- Reader: the keep-screen-on lock is released when leaving the book or turning the setting off;
+  finished-book confetti no longer slows the reader down over time.
+- Lorebook: a cut-off answer is retried with half the passage.
+- Social: hiding a book no longer sends its title to the hub; signing out clears the Discord relay
+  status; a mutual block stays when one side unblocks.
+- Anki add-on: the relay survives a broken hub reply and a long time offline, and a closed page's
+  status gives way to your other devices'.
+- KOReader: changing the server address from http to https keeps sync working; closing a book
+  right after opening it no longer crashes; syncs no longer freeze the reader for 10 s when the
+  server can't be reached; a dead token signs the device out instead of syncing as the shared account.
+- Desktop: a synced save that can't be written no longer stops the game from starting.
+- Android: Mihon extensions can no longer reach private addresses written as IPv4-mapped IPv6.
+- Admin: resetting your own password no longer signs you out.
+
 ## v3.22.0 (2026-11-13)
 
 ### Added
