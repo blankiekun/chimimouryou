@@ -378,9 +378,14 @@ function writeSaves(ctx, folder, game, saves) {
       }
     });
     if (blocked) continue;
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, Buffer.from(file.data, 'base64'));
-    utimesSync(target, new Date(), new Date(file.modified));
+    try {
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, Buffer.from(file.data, 'base64'));
+      utimesSync(target, new Date(), new Date(file.modified));
+    } catch (error) {
+      // A folder this computer can't write (a read-only install): skipped, the game still starts.
+      ctx.log(`save not written: ${name}: ${error.message}`);
+    }
   }
   update(ctx, folder, {
     pending: pending.size ? [...pending] : undefined,
@@ -629,8 +634,9 @@ function carrySaves(ctx, folder, kind) {
         { modified: file.modified, data: readFileSync(file.full).toString('base64') }
       ])
   );
+  // ranWith only once they're copied: a throw tries again next start.
+  writeSaves(ctx, folder, { ...ctx.store.games[folder], ranWith: kind }, saves);
   update(ctx, folder, { ranWith: kind });
-  writeSaves(ctx, folder, ctx.store.games[folder], saves);
 }
 
 /**
