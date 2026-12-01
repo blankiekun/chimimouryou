@@ -77,6 +77,7 @@ class ConvertTest(unittest.TestCase):
 
 class GenerateTest(unittest.TestCase):
     def test_runs_mokuro_and_stores_its_text(self):
+        service.runner.job = {'id': 1}  # run_forever sets it when it takes the id
         service.runner._run_one(1)
         self.assertIsNone(service.runner.last['error'])
         with open(service.ocr_path(1), encoding='utf-8') as f:
@@ -87,6 +88,7 @@ class GenerateTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(service.WORK_DIR, '1')))
 
     def test_reports_mokuro_errors(self):
+        service.runner.job = {'id': 2}  # run_forever sets it when it takes the id
         service.runner._run_one(2)
         self.assertIn('broken page', service.runner.last['error'])
         self.assertFalse(os.path.exists(service.ocr_path(2)))
@@ -103,6 +105,15 @@ class GenerateTest(unittest.TestCase):
         runner.cancel(1)
         runner.process.kill.assert_called_once()
         self.assertEqual(runner.queue, [4])
+
+    def test_early_cancel_survives_a_stop_on_a_queued_volume(self):
+        runner = service.Runner()
+        runner.job, runner.queue = {'id': 1}, [2]  # 1 taken, its process not started yet
+        runner.cancel(1)
+        runner.cancel(2)
+        self.assertEqual(runner.cancelled, 1)
+        with self.assertRaises(RuntimeError):
+            runner.check_idle(1)
 
     def test_queues_only_manga(self):
         with self.assertRaises(ValueError):

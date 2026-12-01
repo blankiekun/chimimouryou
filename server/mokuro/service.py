@@ -161,9 +161,10 @@ class Runner:
     def cancel(self, book_id):
         with self.lock:
             self.queue = [i for i in self.queue if i != book_id]
-            self.cancelled = book_id
-            if self.process and self.job and self.job['id'] == book_id:
-                self.process.kill()
+            if self.job and self.job['id'] == book_id:
+                self.cancelled = book_id
+                if self.process:
+                    self.process.kill()
 
     def check_idle(self, book_id):
         # A run saves its text when it ends, over an upload or a removal made meanwhile.
@@ -187,6 +188,9 @@ class Runner:
                     continue
                 book_id = self.queue.pop(0)
                 self.cancelled = None
+                # Set now, not once the volume is read, so Stop, Upload and Remove see it at once.
+                self.job = {'id': book_id, 'title': '', 'done': 0, 'total': 0,
+                            'started': int(time.time() * 1000)}
             self._run_one(book_id)
 
     def _run_one(self, book_id):
@@ -199,9 +203,9 @@ class Runner:
                 raise RuntimeError('no longer in the library')
             title = book['title']
             source = os.path.join(LIBRARY, book['file'])
+            total = page_count(source)
             with self.lock:
-                self.job = {'id': book_id, 'title': title, 'done': 0, 'total': page_count(source),
-                            'started': int(time.time() * 1000)}
+                self.job = dict(self.job, title=title, total=total)
             shutil.rmtree(work, ignore_errors=True)
             os.makedirs(work)
             # mokuro writes its output next to the volume; the library is read-only.
