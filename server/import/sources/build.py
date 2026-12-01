@@ -139,6 +139,8 @@ def epub(path: str, title: str, authors: str, series: str, series_index: int, id
             archive.writestr(f'OEBPS/{name}', _xhtml(chapter['title'] or title, heading + chapter['xhtml']))
 
 
+# The page images a CBZ may hold: an upload (service.py) and an OPDS download (servers/opds.py) both check it.
+PAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp')
 IMAGE_TYPES = ((b'\xff\xd8\xff', 'image/jpeg'), (b'\x89PNG\r\n\x1a\n', 'image/png'), (b'GIF8', 'image/gif'))
 
 

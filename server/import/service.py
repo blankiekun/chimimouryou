@@ -56,6 +56,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import httpbase  # noqa: E402
 from sources import api as sources  # noqa: E402
+from sources.build import PAGE_EXTENSIONS  # noqa: E402
 
 LIBRARY = os.environ.get('CALIBRE_LIBRARY', '/library')
 STATE_DIR = os.environ.get('IMPORT_STATE_DIR', '/data/state/import')
@@ -75,7 +76,6 @@ INTERNAL_TOKEN_FILE = os.environ.get('INTERNAL_TOKEN_FILE', '/data/state/interna
 FORMATS = ('epub', 'htmlz', 'txt', 'cbz', 'zip')
 # Manga: queued as .cbz, since Calibre would unpack a .zip looking for a book inside.
 MANGA_FORMATS = ('cbz', 'zip')
-PAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp')
 MAX_BYTES = 300 * 1024 * 1024
 # Games are much larger than books; ZIP uploads may be this large if they hold one.
 MAX_VN_BYTES = 8 * 1024 * 1024 * 1024

@@ -131,8 +131,7 @@ def _check_file(path: str, ext: str) -> str:
         return f'not a valid {ext.upper()} file'
     if ext == 'epub' and 'META-INF/container.xml' not in names:
         return 'not a valid EPUB file'
-    if ext == 'cbz' and not any(os.path.splitext(n)[1].lower() in ('.jpg', '.jpeg', '.png', '.gif', '.webp')
-                                for n in names):
+    if ext == 'cbz' and not any(n.lower().endswith(build.PAGE_EXTENSIONS) for n in names):
         return 'not a manga archive (no images)'
     return ''
 
