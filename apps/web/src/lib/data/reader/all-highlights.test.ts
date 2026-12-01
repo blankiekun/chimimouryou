@@ -59,10 +59,23 @@ describe('allHighlights', () => {
     expect(books[0].highlights.map((h) => h.id)).toEqual(['a1']);
   });
 
-  it('leaves out held copies', async () => {
+  // Bug: after another sign-in state saved the book, its account's highlights vanished from here.
+  it("shows the owner's held copy under its title, merged with a main record of theirs", async () => {
     await put({ title: 'A\0acc', account: 'acc', highlights: [highlight('a1', 1)] });
+    await put({ title: 'A', account: 'other', highlights: [highlight('o', 1)] });
+    await put({ title: 'B\0acc', account: 'acc', highlights: [highlight('b2', 2)] });
+    await put({ title: 'B', highlights: [highlight('b1', 1)] });
 
-    expect(await allHighlights('acc')).toEqual([]);
+    const books = await allHighlights('acc');
+
+    expect(books.find((book) => book.title === 'A')?.highlights.map((h) => h.id)).toEqual(['a1']);
+    expect(books.find((book) => book.title === 'B')?.highlights.map((h) => h.id)).toEqual([
+      'b1',
+      'b2'
+    ]);
+    const theirs = await allHighlights('other');
+
+    expect(theirs.find((book) => book.title === 'A')?.highlights.map((h) => h.id)).toEqual(['o']);
   });
 
   it("leaves out another account's records", async () => {

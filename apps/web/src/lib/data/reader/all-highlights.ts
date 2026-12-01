@@ -11,7 +11,11 @@
  */
 
 import { readerDb } from '$lib/data/reader-db';
-import { highlightsToMarkdown, type Highlight } from '$lib/data/reader/annotations';
+import {
+  highlightsToMarkdown,
+  mergeHighlights,
+  type Highlight
+} from '$lib/data/reader/annotations';
 
 export interface BookHighlights {
   title: string;
@@ -22,26 +26,31 @@ export interface BookHighlights {
 export async function allHighlights(owner: string): Promise<BookHighlights[]> {
   const records = await (await readerDb()).getAll('annotations');
   const newest = (book: BookHighlights) => Math.max(...book.highlights.map((h) => h.modified));
+  const books = new Map<string, Highlight[]>();
 
-  return (
-    records
-      // A held copy (`title\0account`) waits for another sign-in state; another account's record isn't ours.
-      .filter(
-        (record) =>
-          Array.isArray(record?.highlights) &&
-          typeof record.title === 'string' &&
-          !record.title.includes('\0') &&
-          (record.account === undefined || record.account === owner)
-      )
-      .map((record) => ({
-        title: record.title,
-        highlights: record.highlights
-          .filter((h) => !h.deleted)
-          .sort((a, b) => a.start - b.start || a.created - b.created)
-      }))
-      .filter((book) => book.highlights.length)
-      .sort((a, b) => newest(b) - newest(a))
-  );
+  records.forEach((record) => {
+    if (!Array.isArray(record?.highlights) || typeof record.title !== 'string') return;
+
+    // A held copy (`title\0account`) waits for that account while another sign-in state holds the book.
+    const held = record.title.indexOf('\0');
+    const title = held < 0 ? record.title : record.title.slice(0, held);
+    const account = held < 0 ? record.account : record.title.slice(held + 1);
+
+    // Another account's record isn't ours.
+    if (account !== undefined && account !== owner) return;
+
+    books.set(title, mergeHighlights(books.get(title) ?? [], record.highlights));
+  });
+
+  return [...books]
+    .map(([title, highlights]) => ({
+      title,
+      highlights: highlights
+        .filter((h) => !h.deleted)
+        .sort((a, b) => a.start - b.start || a.created - b.created)
+    }))
+    .filter((book) => book.highlights.length)
+    .sort((a, b) => newest(b) - newest(a));
 }
 
 export function allHighlightsMarkdown(books: BookHighlights[]): string {
