@@ -8,6 +8,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.Arrays;
 
 /**
  * Refuses a host that resolves to a non-public address, before an extension's request goes out
@@ -67,6 +68,16 @@ public class PublicAddressPlugin extends Plugin {
                 (a == 198 && (b == 18 || b == 19)) ||
                 a >= 240
             );
+        }
+        // v4-mapped (::ffff:a.b.c.d) judged as v4
+        boolean mapped = (raw[10] & raw[11] & 0xff) == 0xff;
+        for (int i = 0; i < 10; i++) mapped &= raw[i] == 0;
+        if (mapped) {
+            try {
+                return isPublic(InetAddress.getByAddress(Arrays.copyOfRange(raw, 12, 16)));
+            } catch (UnknownHostException e) {
+                return false; // never for 4 bytes
+            }
         }
         // fc00::/7 unique local
         return (raw[0] & 0xfe) != 0xfc;
