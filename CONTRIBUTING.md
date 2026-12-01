@@ -49,7 +49,7 @@ How to change this fork. See `ARCHITECTURE.md` for how the pieces fit together,
 
 ## Commands
 
-Front end (Node 26; pnpm 10 comes from `packageManager` via corepack, which Node 26 no longer bundles: `npm install -g corepack`):
+Front end (Node 26; pnpm 12 comes from `packageManager` via corepack, which Node 26 no longer bundles: `npm install -g corepack`):
 
 ```sh
 pnpm install

@@ -1,9 +1,14 @@
 packages:
   - apps/*
   - deploy/social-hub
+engineStrict: true
 allowBuilds:
   esbuild: true
   svelte-preprocess: true
+  # Not needed: pnpm 10 skipped them silently, pnpm 11+ fails unless listed.
+  electron-winstaller: false
+  onnxruntime-node: false
+  protobufjs: false
 # Security fixes the parents have not picked up yet (Dependabot alerts).
 overrides:
   '@babel/traverse@<7.23.2': ^7.23.2
