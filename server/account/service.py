@@ -103,7 +103,7 @@ COOKIE = '__Host-ttu_session'
 # browsers drop on HTTP pages.
 HTTP_COOKIE = 'ttu_session'
 ALLOW_HTTP = os.environ.get('ALLOW_HTTP_ACCOUNTS') == '1'
-# Origins of the standalone app allowed to sign in with tokens (httpbase.CORS_ORIGIN_RE). Empty = off.
+# Origins allowed to sign in with tokens: our own apps plus CORS_ORIGINS (httpbase.CORS_ORIGIN_RE).
 CORS_ORIGINS = httpbase.cors_origins(os.environ.get('CORS_ORIGINS', ''))
 CLIENT_MAX_LENGTH = 64
 SESSION_IDLE_SECONDS = 30 * 86400
@@ -622,9 +622,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get('X-Real-IP') or self.client_address[0]
 
     def bearer_token(self) -> str | None:
-        """The Authorization: Bearer token, when server connect is on and the request is HTTPS."""
+        """The Authorization: Bearer token, when the request is HTTPS."""
         scheme, _, token = self.headers.get('Authorization', '').partition(' ')
-        if CORS_ORIGINS and scheme.lower() == 'bearer' and self.headers.get('X-Forwarded-Proto') == 'https':
+        if scheme.lower() == 'bearer' and self.headers.get('X-Forwarded-Proto') == 'https':
             return token.strip() or None
         return None
 
@@ -668,8 +668,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def require_connect_origin(self):
         """Server connect: HTTPS, from a listed origin or (native apps) none."""
-        if not CORS_ORIGINS:
-            raise ApiError(403, 'This server does not allow other apps to connect')
         if self.headers.get('X-Forwarded-Proto') != 'https':
             raise ApiError(403, 'Connecting needs the HTTPS address')
         origin = self.headers.get('Origin')
@@ -729,7 +727,8 @@ class Handler(BaseHTTPRequestHandler):
         self.require_admin()
         body = self.read_json()
         user = self.target_user(body)
-        set_password(user['id'], str(body.get('password', '')), user['username'])
+        # An admin resetting their own password stays signed in on this page.
+        set_password(user['id'], str(body.get('password', '')), user['username'], keep_token=self.session_token())
         return 200, {}, {}
 
     def post_admin_set_admin(self):

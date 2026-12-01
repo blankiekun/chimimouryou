@@ -56,7 +56,7 @@ def same_site(headers, cors_origins: set[str]) -> bool:
     The api service has no such check: its write routes take only content types that force a CORS
     preflight (read_body's `types`), so never give one text/plain or form bodies."""
     origin = headers.get('Origin')
-    if cors_origins and headers.get('X-Forwarded-Proto') == 'https' and \
+    if headers.get('X-Forwarded-Proto') == 'https' and \
             headers.get('Authorization', '').lower().startswith('bearer ') and \
             (origin is None or origin in cors_origins):
         return True

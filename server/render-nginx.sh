@@ -87,32 +87,27 @@ fi
 # Same rule as CORS_ORIGIN_RE in httpbase.py.
 : "${CORS_ORIGINS:=}"
 CORS_ORIGINS=$(printf '%s\n' https://chimimouryou.localhost http://127.0.0.1:41917 $CORS_ORIGINS | awk '!seen[$0]++' | tr '\n' ' ')
-CORS_ORIGIN_MAP=''
-CORS=''
-CORS_WITH_SECURITY_HEADERS=''
-if [ -n "$CORS_ORIGINS" ]; then
-  for origin in $CORS_ORIGINS; do
-    if ! printf '%s' "$origin" | grep -Eqx 'https://[A-Za-z0-9.-]+(:[0-9]{1,5})?|http://(127\.0\.0\.1|localhost):[0-9]{1,5}'; then
-      echo "CORS_ORIGINS: $origin is not an https origin like https://read.example (no path or slash) or http://127.0.0.1:<port>" >&2; exit 1
-    fi
-  done
-  CORS_ORIGIN_MAP=$(for origin in $CORS_ORIGINS; do printf '  "%s" $http_origin;\n' "$origin"; done)
-  # Preflights are answered before auth_request; never Allow-Credentials (tokens, not cookies).
-  CORS=$(printf '%s\n' \
-    '    if ($request_method = OPTIONS) { return 204; }' \
-    '    add_header Access-Control-Allow-Origin $cors_origin always;' \
-    '    add_header Vary Origin always;' \
-    '    add_header Access-Control-Allow-Headers "Authorization, Content-Type, If-None-Match, If-Match" always;' \
-    '    add_header Access-Control-Allow-Methods "GET, HEAD, PUT, DELETE, POST, OPTIONS" always;' \
-    '    add_header Access-Control-Expose-Headers "ETag, Last-Modified, Content-Length, Content-Range, Retry-After" always;' \
-    '    add_header Access-Control-Max-Age 600 always;')
-  # For locations that otherwise inherit the server's headers (an add_header here drops them).
-  CORS_WITH_SECURITY_HEADERS=$(printf '%s\n' "$CORS" \
-    '    add_header X-Content-Type-Options nosniff always;' \
-    '    add_header Referrer-Policy same-origin always;' \
-    "    add_header Content-Security-Policy \"frame-ancestors 'self'; object-src 'none'; base-uri 'self'\" always;" \
-    '    add_header Strict-Transport-Security $hsts always;')
-fi
+for origin in $CORS_ORIGINS; do
+  if ! printf '%s' "$origin" | grep -Eqx 'https://[A-Za-z0-9.-]+(:[0-9]{1,5})?|http://(127\.0\.0\.1|localhost):[0-9]{1,5}'; then
+    echo "CORS_ORIGINS: $origin is not an https origin like https://read.example (no path or slash) or http://127.0.0.1:<port>" >&2; exit 1
+  fi
+done
+CORS_ORIGIN_MAP=$(for origin in $CORS_ORIGINS; do printf '  "%s" $http_origin;\n' "$origin"; done)
+# Preflights are answered before auth_request; never Allow-Credentials (tokens, not cookies).
+CORS=$(printf '%s\n' \
+  '    if ($request_method = OPTIONS) { return 204; }' \
+  '    add_header Access-Control-Allow-Origin $cors_origin always;' \
+  '    add_header Vary Origin always;' \
+  '    add_header Access-Control-Allow-Headers "Authorization, Content-Type, If-None-Match, If-Match" always;' \
+  '    add_header Access-Control-Allow-Methods "GET, HEAD, PUT, DELETE, POST, OPTIONS" always;' \
+  '    add_header Access-Control-Expose-Headers "ETag, Last-Modified, Content-Length, Content-Range, Retry-After" always;' \
+  '    add_header Access-Control-Max-Age 600 always;')
+# For locations that otherwise inherit the server's headers (an add_header here drops them).
+CORS_WITH_SECURITY_HEADERS=$(printf '%s\n' "$CORS" \
+  '    add_header X-Content-Type-Options nosniff always;' \
+  '    add_header Referrer-Policy same-origin always;' \
+  "    add_header Content-Security-Policy \"frame-ancestors 'self'; object-src 'none'; base-uri 'self'\" always;" \
+  '    add_header Strict-Transport-Security $hsts always;')
 
 export WEB_ROOT LIBRARY_DIR VN_DIR THUMB_DIR DIFFICULTY_FILE \
   ACCOUNT_UPSTREAM API_UPSTREAM IMPORT_UPSTREAM DIFFICULTY_UPSTREAM MOKURO_UPSTREAM MOKURO_DIR ENGINE_DIR TRUSTED_NETWORKS_GEO SERVER_NAMES_MAP REAL_IP_FROM_GEO PUBLIC_READS INTERNAL_TOKEN \
