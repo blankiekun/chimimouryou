@@ -71,9 +71,10 @@ export async function ankiInvoke<T>(action: string, params: object = {}): Promis
       method: 'POST',
       body: JSON.stringify({ action, version: 6, params, ...(key && { key }) })
     });
-  } catch (_) {
+  } catch (error) {
     throw new Error(
-      'Anki is not reachable: is it running with AnkiConnect, and is this site allowed?'
+      'Anki is not reachable: is it running with AnkiConnect, and is this site allowed?',
+      { cause: error }
     );
   }
 

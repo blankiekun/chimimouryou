@@ -104,7 +104,8 @@ export async function importCollection(
         // A file on a NAS or USB drive can stall mid-read ("network error"): go on from the same byte.
         if (retries >= readRetries) {
           throw new Error(
-            `Reading the file stopped at ${(read / 1e9).toFixed(1)} GB (${error instanceof Error ? error.message : error}). Copy it to this computer's own drive and import it from there.`
+            `Reading the file stopped at ${(read / 1e9).toFixed(1)} GB (${error instanceof Error ? error.message : error}). Copy it to this computer's own drive and import it from there.`,
+            { cause: error }
           );
         }
         retries++;

@@ -285,7 +285,6 @@ export class DatabaseService {
   ) {
     const db = await this.db;
 
-    let dataId: number;
     let bookData: BooksDbBookData;
     let staleVnFiles: string | undefined;
 
@@ -311,7 +310,6 @@ export class DatabaseService {
 
       if (keepsStored(oldData, data, saveBehavior)) {
         bookData = oldData;
-        dataId = oldData.id;
         staleVnFiles = data.vnFiles !== oldData.vnFiles ? data.vnFiles : undefined;
       } else {
         if (oldData.vnFiles && data.vnFiles && oldData.vnFiles !== data.vnFiles) {
@@ -329,12 +327,12 @@ export class DatabaseService {
               }),
           ...(removeStorageContext ? { storageSource: undefined } : {})
         };
-        dataId = await store.put(bookData);
+        await store.put(bookData);
       }
     } else {
       // Until https://github.com/jakearchibald/idb/issues/150 resolves
       const bookDataWithoutKey: Omit<BooksDbBookData, 'id'> = data;
-      dataId = await store.add(bookDataWithoutKey as BooksDbBookData);
+      const dataId = await store.add(bookDataWithoutKey as BooksDbBookData);
       bookData = { ...data, id: dataId };
     }
 
