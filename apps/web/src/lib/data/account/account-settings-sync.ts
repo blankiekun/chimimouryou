@@ -486,10 +486,11 @@ async function mergeSettings(file: Partial<SettingsDocument> | undefined) {
   });
 
   entries.forEach(({ key, storageKey, store }) => {
-    if (key in remote.values && !(key in remoteValues)) return;
-
     const remoteTime = remote.modified[key] || 0;
     const localTime = localTimes[key] || 0;
+
+    // Malformed: kept until a newer change here, which goes to the upload below.
+    if (key in remote.values && !(key in remoteValues) && !(localTime > remoteTime)) return;
     const newDefault = replacedOldDefaultTheme(key, remote.values[key], remoteTime);
 
     if (newDefault) {
@@ -501,7 +502,7 @@ async function mergeSettings(file: Partial<SettingsDocument> | undefined) {
     const merge = mergedSettings[key];
     const entrySetting = entrySettings[key];
 
-    if (entrySetting && key in remote.values) {
+    if (entrySetting && key in remoteValues) {
       const { merged, times } = mergeEntries(
         entrySetting.toMap(store.getValue()),
         entrySetting.toMap(remoteValues[key]),
@@ -524,7 +525,7 @@ async function mergeSettings(file: Partial<SettingsDocument> | undefined) {
 
       localEntryTimes[key] = times;
       localTimes[key] = remote.modified[key];
-    } else if (merge && key in remote.values) {
+    } else if (merge && key in remoteValues) {
       const merged = merge(store.getValue(), remoteValues[key], localValues, remoteValues);
 
       applyRemoteValue(store, merged);
@@ -536,7 +537,7 @@ async function mergeSettings(file: Partial<SettingsDocument> | undefined) {
       }
 
       localTimes[key] = remote.modified[key];
-    } else if (key in remote.values && (newDefault || remoteTime >= localTime)) {
+    } else if (newDefault || (key in remoteValues && remoteTime >= localTime)) {
       applyRemoteValue(store, newDefault || remoteValues[key]);
       localTimes[key] = remote.modified[key];
     } else if (localTime > remoteTime || window.localStorage.getItem(storageKey) !== null) {
