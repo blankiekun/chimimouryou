@@ -179,11 +179,12 @@ describe('social', () => {
 
   it('sends a finished book once, and never a hidden one', async () => {
     const bodies: Record<string, unknown>[] = [];
+    const urls: string[] = [];
 
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (_url: string, init: RequestInit) => {
-        // Hiding also sends a DELETE of the book's finished row, with no body.
+      vi.fn(async (url: string, init: RequestInit) => {
+        urls.push(decodeURIComponent(url));
         if (init.body) bodies.push(JSON.parse(init.body as string));
         return new Response('{"ok":true}');
       })
@@ -200,8 +201,9 @@ describe('social', () => {
     setBookHidden('Book B', true);
     noteReading('Book B', 10, 100);
     noteReading('Book B', 100, 100);
-    // The hide's own push (its row leaves at once) and the two of Book B.
-    await vi.waitFor(() => expect(bodies).toHaveLength(5), { timeout: 5000 });
+    // The two pushes of Book B; hiding a book never read here sends nothing (no DELETE naming it).
+    await vi.waitFor(() => expect(bodies).toHaveLength(4), { timeout: 5000 });
+    expect(urls.join()).not.toContain(bookKey('Book B'));
     expect(JSON.stringify(bodies.slice(2))).not.toContain('Book B');
     // The pushes may land in any order.
     expect(bodies.slice(2).flatMap((body) => body.books as unknown[])).toEqual([
@@ -377,6 +379,12 @@ describe('social', () => {
       `DELETE /v1/finished/${encodeURIComponent(bookKey('Gone'))}`,
       'PUT /v1/status'
     ]);
+
+    // A hidden book is never named to the hub.
+    calls.length = 0;
+    hiddenBooks$.next([bookKey('Gone')]);
+    await statisticsDeleted(['Gone']);
+    expect(calls).toEqual(['PUT /v1/status']);
 
     calls.length = 0;
     socialSession$.next(null);

@@ -216,17 +216,26 @@ export function setBookHidden(title: string, hide: boolean) {
   if (hide) {
     finishedPending$.next(finishedPending$.getValue().filter((book) => book.key !== key));
     lastPush = { at: 0, title: '' };
-    takeOffHub(key).catch(() => {});
+    takeOffHub(title, key).catch(() => {});
   }
 }
 
 /**
  * A book just hidden leaves the hub: its finished entry and events, and its current row with a
- * push. A failure leaves them until the next push: its row, and sweepHidden for the rest.
+ * push. A failure leaves them until the next push: its row, and sweepHidden for the rest. A book
+ * never read here is not named to the hub: sweepHidden finds it if another device shared it.
  */
-async function takeOffHub(key: string) {
+async function takeOffHub(title: string, key: string) {
   if (!socialSession$.getValue() || !enabledPlugins$.getValue().includes('social')) return;
 
+  const { database } = await import('$lib/data/store');
+
+  if (
+    !currentBooks$.getValue().some((book) => book.key === key) &&
+    !(await database.getStatisticsForBook(title)).length
+  ) {
+    return;
+  }
   await hubFetch(`/v1/finished/${encodeURIComponent(key)}`, 'DELETE');
   hiddenCleared$.next([...hiddenCleared$.getValue(), key]);
   await pushOutsideCadence();
@@ -703,9 +712,14 @@ export async function statisticsDeleted(titles: string[]) {
 
   const { database } = await import('$lib/data/store');
   const gone = new Set<string>();
+  const hidden = hiddenBooks$.getValue();
 
   for (const title of titles) {
-    if (!(await database.getStatisticsForBook(title)).length) gone.add(bookKey(title));
+    const key = bookKey(title);
+
+    // A hidden book's rows were removed when it was hidden (sweepHidden retries): never name it.
+    if (!hidden.includes(key) && !(await database.getStatisticsForBook(title)).length)
+      gone.add(key);
   }
   finishedPending$.next(finishedPending$.getValue().filter((book) => !gone.has(book.key)));
   await Promise.all(
