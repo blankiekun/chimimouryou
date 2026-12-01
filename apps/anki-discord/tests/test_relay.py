@@ -122,6 +122,28 @@ class ChecksTest(unittest.TestCase):
         self.assertLessEqual(len(relay.device_name()), 40)
 
 
+class BadReplyTest(unittest.TestCase):
+    # Bug: http.client errors (not OSError) escaped request() and killed the relay thread.
+    def test_garbled_or_cut_replies_are_relay_errors(self):
+        import socket
+        for reply in (b"garbage\r\n\r\n",
+                      b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\nabc"):
+            srv = socket.socket()
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(1)
+
+            def answer(srv=srv, reply=reply):
+                conn, _ = srv.accept()
+                conn.recv(4096)
+                conn.sendall(reply)
+                conn.close()
+                srv.close()
+
+            threading.Thread(target=answer, daemon=True).start()
+            with self.assertRaises(relay.RelayError):
+                relay.request("GET", "http://127.0.0.1:%d/" % srv.getsockname()[1])
+
+
 class StoreTest(unittest.TestCase):
     def test_save_load_forget(self):
         with tempfile.TemporaryDirectory() as tmp:

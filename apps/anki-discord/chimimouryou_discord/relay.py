@@ -13,6 +13,7 @@ A status a page on this computer sent in the last 2 minutes, and didn't clear, w
 The key and hub address live in the add-on's user_files (kept across add-on updates), never in logs.
 """
 
+import http.client
 import json
 import os
 import re
@@ -99,13 +100,13 @@ def request(method, url, key=None, body=None, timeout=TIMEOUT):
     except urllib.error.HTTPError as err:
         err.close()
         return err.code, None, err.headers  # callers only need the status of an error
-    except (OSError, ValueError) as err:  # URLError, timeouts, refused connections
+    except (OSError, ValueError, http.client.HTTPException) as err:  # URLError, timeouts, bad replies
         raise RelayError(type(err).__name__) from None
     with resp:
         status = resp.status
         try:
             raw = resp.read(MAX_RESPONSE + 1)
-        except OSError:
+        except (OSError, http.client.HTTPException):  # IncompleteRead: a cut body
             raise RelayError("read") from None
     if not raw or len(raw) > MAX_RESPONSE:
         return status, None, resp.headers
@@ -416,7 +417,7 @@ class Relay:
             failures = 0 if ok else failures + 1
             delay = poll_delay(time.monotonic() - self._seen, hint, self.tiers)
             if failures:
-                delay = max(delay, min(delay * (2 ** failures), self.max_backoff))
+                delay = max(delay, min(delay * (2 ** min(failures, 10)), self.max_backoff))
             if not self._stream_off:
                 delay = min(delay, max(0.0, self._stream_at - time.monotonic()))
             self._wake.wait(delay)
