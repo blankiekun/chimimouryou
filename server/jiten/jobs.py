@@ -127,8 +127,11 @@ def unchanged_since_failure(failure, book) -> bool:
 
 
 def file_replaced(estimate, book) -> bool:
-    """The book's `added` moved since its estimate (import's replace_book moves it). An estimate from before
-    `added` was stored goes by when it was made, so an upgrade doesn't redo every library."""
+    """The book's `added` (import's replace_book moves it) or its size (a format changed in Calibre) moved
+    since its estimate. An estimate from before `added` was stored goes by when it was made, so an upgrade
+    doesn't redo every library; one from before `size` was stored goes by `added` alone."""
+    if 'size' in estimate and estimate['size'] != book.get('size'):
+        return True
     if 'added' in estimate:
         return estimate['added'] != book.get('added')
     return book.get('added', 0) > estimate.get('computedAt', float('inf'))
@@ -265,7 +268,8 @@ class JobRunner:
                 # Its text changed (another file or mokuro text): the word list is made again on request.
                 if before and ((before.get('characters'), before.get('text')) !=
                                (result[1]['characters'], result[1].get('text'))
-                               or before.get('added', book['added']) != book['added']):
+                               or before.get('added', book['added']) != book['added']
+                               or before.get('size', book['size']) != book['size']):
                     workers.remove_words(result[0])
                 results['books'][str(result[0])] = result[1]
                 no_text.discard(result[0])

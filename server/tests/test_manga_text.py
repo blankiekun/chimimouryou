@@ -38,7 +38,7 @@ class MangaTextTest(unittest.TestCase):
                 text = service.workers.manga_text(book['id']) if book.get('manga') else 'x' * self.characters
                 yield book, (book['id'], None if len(text) < 10 else {
                     'engine': 'e1', 'characters': len(text), 'core': {'v': service.jobs.core.CORE_VERSION},
-                    'added': book['added'],
+                    'added': book['added'], 'size': book['size'],
                     **({'text': book['text']} if book.get('manga') else {})})
         service.jobs.run_in_pools = run_in_pools
 
@@ -69,10 +69,10 @@ class MangaTextTest(unittest.TestCase):
         self.compute([1])
         self.assertFalse(os.path.exists(service.workers.words_path(1)))
 
-    def replace_book_1(self, added):
+    def replace_book_1(self, added, key='added'):
         with open(self.service.settings.CATALOG_PATH, encoding='utf-8') as f:
             catalog = json.load(f)
-        catalog['books'][0]['added'] = added
+        catalog['books'][0][key] = added
         with open(self.service.settings.CATALOG_PATH, 'w', encoding='utf-8') as f:
             json.dump(catalog, f)
 
@@ -82,6 +82,16 @@ class MangaTextTest(unittest.TestCase):
         self.compute()
         service.workers.write_words(1, {'words': [], 'uniqueWords': 0, 'tokens': 0})
         self.replace_book_1(5000)
+        self.assertEqual(self.compute(), [1])
+        self.assertFalse(os.path.exists(service.workers.words_path(1)))
+        self.assertEqual(self.compute(), [])
+
+    def test_a_file_changed_in_calibre_is_estimated_again(self):
+        # Catches: a format converted or replaced in Calibre (same `added`, new size) keeping its old estimate.
+        service = self.service
+        self.compute()
+        service.workers.write_words(1, {'words': [], 'uniqueWords': 0, 'tokens': 0})
+        self.replace_book_1(123456, 'size')
         self.assertEqual(self.compute(), [1])
         self.assertFalse(os.path.exists(service.workers.words_path(1)))
         self.assertEqual(self.compute(), [])

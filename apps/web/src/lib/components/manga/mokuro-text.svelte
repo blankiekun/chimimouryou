@@ -90,7 +90,7 @@
 
   const cancel = () =>
     run(async () => {
-      status = await cancelMokuro();
+      status = await cancelMokuro(calibreId);
       await poll();
     });
 

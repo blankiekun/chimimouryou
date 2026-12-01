@@ -118,7 +118,7 @@ function post(action: string, body: object): Promise<MokuroStatus> {
 }
 
 export const generateMokuro = (ids: number[]) => post('generate', { ids });
-export const cancelMokuro = () => post('cancel', {});
+export const cancelMokuro = (id: number) => post('cancel', { id });
 export const removeMokuro = (id: number) => post('remove', { id });
 
 export function uploadMokuro(id: number, file: File): Promise<{ pages: number }> {

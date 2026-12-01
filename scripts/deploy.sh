@@ -48,9 +48,10 @@ run() {
   esac
 }
 
-# Copies a local file to the server: put <file> <destination> <mode>.
+# Copies a local file to the server: put <file> <destination> <mode>. The rename keeps a waiting
+# ebook-update reading its old file and never leaves a half-written one.
 put() {
-  run sh -c 'umask 077; cat > "$1" && chmod "$2" "$1"' sh "$2" "$3" < "$1"
+  run sh -c 'umask 077; cat > "$1.tmp" && chmod "$2" "$1.tmp" && mv "$1.tmp" "$1"' sh "$2" "$3" < "$1"
 }
 
 echo "Deploying ${VERSION} to ${TARGET}..."

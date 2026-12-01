@@ -135,7 +135,7 @@ class Runner:
         self.job = None  # {'id', 'title', 'done', 'total', 'started'}
         self.last = None  # the previous volume's outcome
         self.process = None
-        self.cancelled = False  # Cancel came for the volume now starting, maybe before its process did
+        self.cancelled = None  # Cancel came for this id, maybe before its volume's process started
         self.wake = threading.Event()
 
     def status(self):
@@ -158,12 +158,19 @@ class Runner:
             self.queue += [i for i in ids if i not in self.queue and i != running]
         self.wake.set()
 
-    def cancel(self):
+    def cancel(self, book_id):
         with self.lock:
-            self.queue = []
-            self.cancelled = True
-            if self.process:
-                self.process.kill()
+            self.queue = [i for i in self.queue if i != book_id]
+            if self.job and self.job['id'] == book_id:
+                self.cancelled = book_id
+                if self.process:
+                    self.process.kill()
+
+    def check_idle(self, book_id):
+        # A run saves its text when it ends, over an upload or a removal made meanwhile.
+        with self.lock:
+            if book_id in self.queue or (self.job and self.job['id'] == book_id):
+                raise RuntimeError('This volume is waiting for or making text: stop it first')
 
     def _done_pages(self, book_id):
         # mokuro caches each page's result in _ocr/<volume>/... as it goes.
@@ -180,7 +187,10 @@ class Runner:
                     self.wake.clear()
                     continue
                 book_id = self.queue.pop(0)
-                self.cancelled = False
+                self.cancelled = None
+                # Set now, not once the volume is read, so Stop, Upload and Remove see it at once.
+                self.job = {'id': book_id, 'title': '', 'done': 0, 'total': 0,
+                            'started': int(time.time() * 1000)}
             self._run_one(book_id)
 
     def _run_one(self, book_id):
@@ -193,9 +203,9 @@ class Runner:
                 raise RuntimeError('no longer in the library')
             title = book['title']
             source = os.path.join(LIBRARY, book['file'])
+            total = page_count(source)
             with self.lock:
-                self.job = {'id': book_id, 'title': title, 'done': 0, 'total': page_count(source),
-                            'started': int(time.time() * 1000)}
+                self.job = dict(self.job, title=title, total=total)
             shutil.rmtree(work, ignore_errors=True)
             os.makedirs(work)
             # mokuro writes its output next to the volume; the library is read-only.
@@ -206,7 +216,7 @@ class Runner:
                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=work)
             with self.lock:
                 self.process = process
-                if self.cancelled:
+                if self.cancelled == book_id:
                     process.kill()
             try:
                 _, stderr = process.communicate(timeout=VOLUME_TIMEOUT_SECONDS)
@@ -263,6 +273,7 @@ class Handler(BaseHTTPRequestHandler):
                 book_id = int(parse_qs(url.query).get('id', [''])[0])
                 if book_id not in load_manga():
                     raise ValueError('Not manga in the library')
+                runner.check_idle(book_id)
                 try:
                     mokuro = json.loads(body)
                 except ValueError:
@@ -277,10 +288,12 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('no books given')
                 runner.generate(ids)
             elif action == 'cancel':
-                runner.cancel()
+                runner.cancel(int(request['id']))
             elif action == 'remove':
+                book_id = int(request['id'])
+                runner.check_idle(book_id)
                 try:
-                    os.remove(ocr_path(int(request['id'])))
+                    os.remove(ocr_path(book_id))
                 except FileNotFoundError:
                     pass
             else:
