@@ -149,6 +149,7 @@ def _estimate(book: dict):
         'engine': readerpack.current_engine(),
         'computedAt': int(time.time() * 1000),
         'added': book['added'],  # jobs.file_replaced
+        'size': book['size'],
         # Manga: the mokuro text it was made from (manga_text_stamp).
         **({'text': book['text']} if book.get('manga') else {}),
     }
