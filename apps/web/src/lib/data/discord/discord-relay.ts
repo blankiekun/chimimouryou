@@ -22,7 +22,7 @@ import {
   type DiscordKind
 } from '$lib/data/discord/discord-template';
 import { discordOptions } from '$lib/data/discord/discord-settings';
-import { hubFetch, hubOrigin, socialSession$ } from '$lib/data/social/social-account';
+import { hubFetch, hubOrigin, signingOut, socialSession$ } from '$lib/data/social/social-account';
 import { enabledPlugins$ } from '$lib/plugins/plugin-settings';
 
 const addonUrl = 'http://127.0.0.1:41918';
@@ -45,6 +45,7 @@ export const relayAllowed = () => {
     plugins.includes('social') &&
     options.show &&
     options.relay &&
+    !signingOut &&
     !!socialSession$.getValue()
   );
 };
@@ -110,12 +111,11 @@ export function relayClear(keepalive = false) {
   clearTimeout(timer);
   timer = undefined;
   current = undefined;
-  if (!sent) return;
+  if (!sent) return Promise.resolve();
   sent = false;
   lastKey = '';
-  if (socialSession$.getValue()) {
-    hubFetch('/v1/presence', 'DELETE', undefined, keepalive).catch(() => {});
-  }
+  if (!socialSession$.getValue()) return Promise.resolve();
+  return hubFetch('/v1/presence', 'DELETE', undefined, keepalive).catch(() => {});
 }
 
 /** For tests */

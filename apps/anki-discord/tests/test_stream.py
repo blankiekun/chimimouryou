@@ -150,6 +150,15 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(self.hub.polls(), [])
         self.assertTrue(self.r.streaming)
 
+    # Bug: under push, a local status past local_wins hid the hub's until the next hub message.
+    def test_stale_local_gives_way_without_a_hub_message(self):
+        self.r.local_wins = 0.3
+        self.start(FakeStream(first=PHONE))
+        self.assertTrue(wait_for(lambda: self.p.now == {"type": 0, "name": "Phone"}))
+        self.r.set({"name": "Desk"})
+        self.assertEqual(self.p.now, {"name": "Desk"})
+        self.assertTrue(wait_for(lambda: self.p.now == {"type": 0, "name": "Phone"}))
+
     def test_clears_at_expires_at_itself(self):
         self.start(FakeStream(first=dict(PHONE, expiresAt=time.time() + 0.4)))
         self.assertTrue(wait_for(lambda: self.p.now == {"type": 0, "name": "Phone"}))
