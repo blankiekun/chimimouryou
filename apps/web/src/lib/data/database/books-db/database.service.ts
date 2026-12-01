@@ -866,43 +866,31 @@ export class DatabaseService {
   }
 
   async clearZombieStatistics() {
-    try {
-      const db = await this.db;
-      const books = await db.getAll('data');
-      const titles = new Set(books.map((book) => book.title));
-      const statistics = await db.getAll('statistic');
-      const lastModifiedForStatistics = await db.getAll('lastModified');
-      const statisticsToDelete: BooksDbStatistic[] = [];
-      const lastModifiedItemsToDelete = new Set<string>();
+    const db = await this.db;
+    const books = await db.getAll('data');
+    const titles = new Set(books.map((book) => book.title));
+    const statistics = await db.getAll('statistic');
+    const lastModifiedForStatistics = await db.getAll('lastModified');
+    const statisticsToDelete: BooksDbStatistic[] = [];
+    const lastModifiedItemsToDelete = new Set<string>();
 
-      for (let index = 0, { length } = statistics; index < length; index += 1) {
-        const entry = statistics[index];
+    for (let index = 0, { length } = statistics; index < length; index += 1) {
+      const entry = statistics[index];
 
-        if (!titles.has(entry.title)) {
-          statisticsToDelete.push(entry);
-        }
+      if (!titles.has(entry.title)) {
+        statisticsToDelete.push(entry);
       }
-
-      for (let index = 0, { length } = lastModifiedForStatistics; index < length; index += 1) {
-        const entry = lastModifiedForStatistics[index];
-
-        if (!titles.has(entry.title)) {
-          lastModifiedItemsToDelete.add(entry.title);
-        }
-      }
-
-      await this.deleteStatistics(statisticsToDelete, [...lastModifiedItemsToDelete]);
-    } catch (error: any) {
-      dialogManager.dialogs$.next([
-        {
-          component: MessageDialog,
-          props: {
-            title: 'Failure',
-            message: `Error on Deletion: ${error.message}`
-          }
-        }
-      ]);
     }
+
+    for (let index = 0, { length } = lastModifiedForStatistics; index < length; index += 1) {
+      const entry = lastModifiedForStatistics[index];
+
+      if (!titles.has(entry.title)) {
+        lastModifiedItemsToDelete.add(entry.title);
+      }
+    }
+
+    await this.deleteStatistics(statisticsToDelete, [...lastModifiedItemsToDelete]);
   }
 
   async deleteStatistics(statistics: BooksDbStatistic[], lastModifiedTitlesToDelete: string[]) {
