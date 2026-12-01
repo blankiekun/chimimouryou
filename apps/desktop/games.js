@@ -868,7 +868,7 @@ async function listWindows(ctx, folder) {
     platform === 'win32'
       ? await run(exe, ['--list'], { timeout: 15_000, windowsHide: true })
       : await run(...argv([winePath(exe), '--list']), { env, timeout: 60_000 });
-  let list = [];
+  let list;
   try {
     list = JSON.parse(out.split('\n').find((line) => line.startsWith('{"type":"windows"'))).list;
   } catch {

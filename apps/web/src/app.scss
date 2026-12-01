@@ -1,8 +1,5 @@
 /* Write your global styles here, in SCSS syntax. Variables and mixins from the src/variables.scss file are available here without importing */
-/* Write your global styles here, in PostCSS syntax */
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* Tailwind itself is set up in tailwind.css, imported before this file */
 
 :root {
   /* Colours are set by the active theme (lib/data/theme); these are Study Book's, for the first paint. */
@@ -105,54 +102,6 @@
     font-size: var(--type-body);
   }
 
-  /* Beats the white defaults of @tailwindcss/forms so inputs follow the theme. */
-  html
-    :is(
-      [type='text'],
-      [type='search'],
-      [type='password'],
-      [type='number'],
-      [type='url'],
-      [type='email'],
-      [type='date'],
-      [type='time'],
-      select,
-      textarea
-    ) {
-    color: inherit;
-    background-color: transparent;
-    border-color: var(--app-control-border);
-    border-radius: calc(0.45rem * var(--app-radius-scale));
-    /* @tailwindcss/forms draws a blue focus ring by default */
-    --tw-ring-color: var(--app-focus-ring);
-  }
-
-  html
-    :is(
-      [type='text'],
-      [type='search'],
-      [type='password'],
-      [type='number'],
-      [type='url'],
-      [type='email'],
-      [type='date'],
-      [type='time'],
-      select,
-      textarea
-    ):focus {
-    border-color: var(--app-focus-ring);
-  }
-
-  html [type='range'] {
-    accent-color: var(--accent-color);
-  }
-
-  html [type='checkbox'],
-  html [type='radio'] {
-    color: var(--accent-color);
-    --tw-ring-color: var(--app-focus-ring);
-  }
-
   :focus-visible {
     outline: 2px solid var(--app-focus-ring);
     outline-offset: 2px;
@@ -173,6 +122,55 @@
     background-color: var(--surface-strong-color);
     color: var(--font-color);
   }
+}
+
+/* Beats the white defaults of @tailwindcss/forms so inputs follow the theme. Unlayered, so it
+   also beats .app-input and utilities by specificity, as it did under Tailwind 3. */
+html
+  :is(
+    [type='text'],
+    [type='search'],
+    [type='password'],
+    [type='number'],
+    [type='url'],
+    [type='email'],
+    [type='date'],
+    [type='time'],
+    select,
+    textarea
+  ) {
+  color: inherit;
+  background-color: transparent;
+  border-color: var(--app-control-border);
+  border-radius: calc(0.45rem * var(--app-radius-scale));
+  /* @tailwindcss/forms draws a blue focus ring by default */
+  --tw-ring-color: var(--app-focus-ring);
+}
+
+html
+  :is(
+    [type='text'],
+    [type='search'],
+    [type='password'],
+    [type='number'],
+    [type='url'],
+    [type='email'],
+    [type='date'],
+    [type='time'],
+    select,
+    textarea
+  ):focus {
+  border-color: var(--app-focus-ring);
+}
+
+html [type='range'] {
+  accent-color: var(--accent-color);
+}
+
+html [type='checkbox'],
+html [type='radio'] {
+  color: var(--accent-color);
+  --tw-ring-color: var(--app-focus-ring);
 }
 
 @layer utilities {

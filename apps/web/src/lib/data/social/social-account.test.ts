@@ -81,4 +81,11 @@ describe('social account', () => {
     expect(requests.at(-1)?.body).toEqual({ key: await stretchPassword('new password', salt) });
     expect(JSON.stringify(requests)).not.toMatch(/new password/);
   });
+
+  it('stretches passwords to the same key as before (existing hub accounts sign in)', async () => {
+    // Vector from @noble/hashes 1.8.0, which took strings and UTF-8 encoded them.
+    expect(await stretchPassword('pässwörd ｱ', '00112233445566778899aabbccddeeff')).toBe(
+      '0b1fc2af9e32fa909065668dcf74bf40e615d7f1c038db935b7731533b1a21cd'
+    );
+  });
 });

@@ -36,7 +36,7 @@
 </script>
 
 <aside
-  class="reader-panel writing-horizontal-tb fixed inset-x-2 bottom-2 z-[70] mx-auto flex max-w-xl flex-col gap-3 rounded-sm p-4 text-sm"
+  class="reader-panel writing-horizontal-tb fixed inset-x-2 bottom-2 z-[70] mx-auto flex max-w-xl flex-col gap-3 rounded-xs p-4 text-sm"
   aria-label={$t$('reader.highlight')}
 >
   <div class="flex items-start gap-3">
@@ -50,7 +50,7 @@
   </div>
 
   <textarea
-    class="reader-panel-input min-h-[5rem] w-full resize-y rounded px-3 py-2"
+    class="reader-panel-input min-h-[5rem] w-full resize-y rounded-sm px-3 py-2"
     placeholder={$t$('reader.notePlaceholder')}
     bind:this={noteElm}
     bind:value={note}
@@ -79,7 +79,7 @@
     <span class="flex-1" />
     <button
       type="button"
-      class="reader-panel-chip flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-small"
+      class="reader-panel-chip flex items-center gap-1.5 rounded-xs px-3 py-1.5 text-small"
       on:click={() => dispatch('delete')}
     >
       <Fa icon={faTrash} />
@@ -87,7 +87,7 @@
     </button>
     <button
       type="button"
-      class="reader-panel-chip rounded-sm px-3 py-1.5 text-small font-semibold"
+      class="reader-panel-chip rounded-xs px-3 py-1.5 text-small font-semibold"
       on:click={close}
     >
       {$t$('reader.done')}

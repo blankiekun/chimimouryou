@@ -15,7 +15,7 @@
 </script>
 
 <div
-  class="writing-horizontal-tb fixed left-1/2 top-10 z-20 flex -translate-x-1/2 items-center gap-4 rounded-sm bg-[var(--reader-panel-fg)] py-2 pl-4 pr-1 text-sm text-[var(--reader-panel-bg)]"
+  class="writing-horizontal-tb fixed left-1/2 top-10 z-20 flex -translate-x-1/2 items-center gap-4 rounded-xs bg-[var(--reader-panel-fg)] py-2 pl-4 pr-1 text-sm text-[var(--reader-panel-bg)]"
   role="status"
 >
   <span>{$t$('reader.welcomeBack', { days })}</span>

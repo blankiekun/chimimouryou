@@ -5,6 +5,7 @@
  */
 
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { expect, it, vi } from 'vitest';
 
 // static/vn/vnbox.js's key gate. Catches: Yomitan's Shift, held over the game's text to scan,
@@ -37,11 +38,10 @@ it('keeps a lone scan modifier over the text from the game, and sends it late wi
   const canvas = document.getElementById('canvas')!;
   const text = document.querySelector('#page-text span')!;
   // Events from the user's keyboard and mouse: dispatchEvent makes them untrusted, so they go
-  // through jsdom's internal dispatch with isTrusted set.
-  const impl = (object: object) =>
-    (object as any)[
-      Object.getOwnPropertySymbols(object).find((symbol) => symbol.description === 'impl')!
-    ];
+  // through jsdom's internal dispatch with isTrusted set (jsdom keeps the impl in a private field).
+  const { implForWrapper: impl } = createRequire(import.meta.url)(
+    'jsdom/lib/generated/idl/utils.js'
+  );
   const user = (target: Element, event: Event) => {
     impl(event).isTrusted = true;
     impl(target)._dispatch(impl(event));

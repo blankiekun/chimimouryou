@@ -1,0 +1,32 @@
+/* Tailwind 4 doesn't support Sass, so it is set up here in plain CSS; app.scss follows it. */
+@import 'tailwindcss' source(none);
+
+@config '../tailwind.config.cjs';
+@source './**/*.{html,js,svelte,ts}';
+/* Built at run time (range-util.ts, md:grid-cols-* in templates) */
+@source inline('md:grid-cols-{2,3}');
+@source inline('animate-[pulse_0.5s_cubic-bezier(0.4,0,0.6,1)_1]');
+@source inline('animate-[pulse_1s_cubic-bezier(0.4,0,0.6,1)_infinite]');
+
+/* Tailwind 3 behaviour the UI was built on */
+@custom-variant hover (&:hover);
+
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: #e5e7eb;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #9ca3af;
+  }
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}

@@ -105,7 +105,6 @@ export default function generateEpubHtml(
   const result = document.createElement('div');
 
   let mainChapters: Section[] = [];
-  let firstChapterMatchIndex = -1;
 
   if (applyImportFixes && restrictImportFixToAnchor) {
     selfClosingContentTagsToFix.push('a');
@@ -145,7 +144,7 @@ export default function generateEpubHtml(
   }
 
   if (mainChapters.length) {
-    firstChapterMatchIndex = itemRefs.findIndex((ref) =>
+    const firstChapterMatchIndex = itemRefs.findIndex((ref) =>
       mainChapters[0].reference.includes(itemIdToHtmlRef[ref['@_idref'].split('/').pop() || ''])
     );
 

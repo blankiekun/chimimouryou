@@ -65,7 +65,10 @@ async function gameZip() {
     });
   }
 
-  return new NodeFile([await writer.close()], 'game.zip') as unknown as File;
+  return new NodeFile(
+    [(await writer.close()) as Uint8Array<ArrayBuffer>],
+    'game.zip'
+  ) as unknown as File;
 }
 
 async function storedFileKeys() {

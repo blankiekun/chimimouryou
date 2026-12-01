@@ -10,8 +10,8 @@ import { bookContent } from '$lib/data/book-content';
 import { isVn } from '$lib/data/vn/vn';
 import type { LoadData } from '$lib/functions/file-loaders/types';
 import { parseBookHtml } from '$lib/functions/file-loaders/utils/sanitize-book-html';
-import { sha256 } from '@noble/hashes/sha2';
-import { bytesToHex } from '@noble/hashes/utils';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
 
 /**
  * Sending a book to a friend, the part without WebRTC (book-transfer.ts has the rest): the book's

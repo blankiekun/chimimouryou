@@ -50,8 +50,7 @@
   export let todaysStatistics: BooksDbStatistic;
   export let allTimeStatistics: BooksDbStatistic;
   export let bookCompletionStatistics:
-    | Omit<BooksDbStatistic, 'title' | 'lastStatisticModified'>
-    | undefined;
+    Omit<BooksDbStatistic, 'title' | 'lastStatisticModified'> | undefined;
   export let autoScrollerStatistics: BooksDbStatistic | undefined;
   export let bookStartDate: string;
 
@@ -220,9 +219,9 @@
           })}
         </div>
         <!-- eslint-disable-next-line svelte/no-unknown-style-directive-property -->
-        <div class="w-full rounded-sm h-2.5" style:background-Color={fontColor}>
+        <div class="w-full rounded-xs h-2.5" style:background-Color={fontColor}>
           <div
-            class="h-2.5 rounded-sm opacity-70"
+            class="h-2.5 rounded-xs opacity-70"
             style:width={`${Math.min(100, timeGoalPercentage)}%`}
             style:background-color={backgroundColor}
           ></div>
@@ -241,17 +240,17 @@
           })}
         </div>
         <!-- eslint-disable-next-line svelte/no-unknown-style-directive-property -->
-        <div class="w-full rounded-sm h-2.5" style:background-Color={fontColor}>
+        <div class="w-full rounded-xs h-2.5" style:background-Color={fontColor}>
           <!-- eslint-disable svelte/no-unknown-style-directive-property -->
           <div
-            class="h-2.5 rounded-sm opacity-70"
+            class="h-2.5 rounded-xs opacity-70"
             style:width={`${Math.min(100, characterGoalPercentage)}%`}
             style:background-Color={backgroundColor}
           ></div>
           <!-- eslint-enable svelte/no-unknown-style-directive-property -->
         </div>
       {/if}
-      <div class="grid grid-cols-[max-content,auto] gap-x-4 gap-y-2 mt-4">
+      <div class="grid grid-cols-[max-content_auto] gap-x-4 gap-y-2 mt-4">
         <div>{$t$('reader.tracker.currentGoal')}</div>
         <div class="flex flex-col sm:block">
           <span>{currentReadingGoalStart}</span>
@@ -291,7 +290,7 @@
         {/if}
       </div>
       <hr />
-      <div class="grid grid-cols-[max-content,auto] gap-x-4 gap-y-2">
+      <div class="grid grid-cols-[max-content_auto] gap-x-4 gap-y-2">
         {#if statistic.id === 'All Time'}
           <div class="mt-3">{$t$('reader.tracker.started')}</div>
           <div class="mt-3">{bookStartDate}</div>

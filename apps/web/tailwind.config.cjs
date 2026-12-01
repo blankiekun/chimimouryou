@@ -2,7 +2,7 @@
 const plugin = require('tailwindcss/plugin');
 
 const config = {
-  content: ['./src/**/*.{html,js,svelte,ts}'],
+  // Sources and safelist are in src/tailwind.css (Tailwind 4 reads only the theme and plugins here)
   theme: {
     extend: {
       fontFamily: {
@@ -55,14 +55,6 @@ const config = {
     plugin(({ addUtilities }) => {
       addUtilities(require('./tailwindcss/material-elevation.cjs'));
     })
-  ],
-  safelist: [
-    {
-      pattern: /grid-cols-(2|3)/,
-      variants: ['md']
-    },
-    'animate-[pulse_0.5s_cubic-bezier(0.4,0,0.6,1)_1]',
-    'animate-[pulse_1s_cubic-bezier(0.4,0,0.6,1)_infinite]'
   ]
 };
 

@@ -1,9 +1,9 @@
 # Run from pnpm workspace root (e.g. docker build -t ebook-reader -f apps/web/Dockerfile .)
 
-FROM node:24-alpine AS builder
+FROM node:26-alpine AS builder
 
 ENV HUSKY=0
-RUN corepack enable
+RUN npm install -g corepack@0.36.0 && corepack enable
 
 WORKDIR /workspace
 COPY package.json pnpm-lock.yaml pnpm-*.yaml ./

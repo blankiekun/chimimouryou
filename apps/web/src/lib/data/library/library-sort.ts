@@ -42,7 +42,7 @@ export function formatSeries(card: Pick<BookCardProps, 'series' | 'seriesIndex'>
 
 export function compareBookCards(card1: BookCardProps, card2: BookCardProps, sort: SortOption) {
   const direction = sort.direction === SortDirection.ASC ? 1 : -1;
-  let diff = 0;
+  let diff: number;
 
   if (sort.property === 'title') {
     diff = direction * titleCollator.compare(card1.title, card2.title);
