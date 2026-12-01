@@ -77,6 +77,7 @@
     postOverlayNotice,
     pushNativeSaves,
     rememberNativeGame,
+    rememberedNativeGame,
     type NativeHook,
     type NativeMessage,
     type NativeThread
@@ -444,6 +445,14 @@
    * record's folder, the page by the record's id. That record's page, else the library with why.
    */
   async function openGame(folder: string) {
+    const remembered = rememberedNativeGame(folder);
+    const known = remembered ? await database.getData(remembered) : undefined;
+
+    if (known && isVn(known) && vnInfo(known).folder === folder) {
+      location.replace(`${pagePath}/hook?native=${known.id}`);
+      return;
+    }
+
     const db = await database.db;
 
     for (

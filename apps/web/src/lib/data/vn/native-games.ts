@@ -465,9 +465,17 @@ async function pushNow(
   return { pending: list.pending };
 }
 
-/** /hook opened this game: the record the watcher pushes for, as main only knows the folder. */
+/**
+ * /hook opened this game: the record the watcher pushes for, as main only knows the folder. Kept
+ * across launches so a Steam `--game=` launch finds the record without reading the whole library.
+ */
 export function rememberNativeGame(folder: string, id: number) {
-  sessionStorage.setItem(gameKey(folder), `${id}`);
+  localStorage.setItem(gameKey(folder), `${id}`);
+}
+
+/** The record /hook last opened for this folder, if any (it may since have been deleted). */
+export function rememberedNativeGame(folder: string) {
+  return Number(localStorage.getItem(gameKey(folder))) || undefined;
 }
 
 /**
@@ -482,7 +490,7 @@ export function watchNativeExits() {
 
   const push = async () => {
     const session = await games.session();
-    const id = session && !session.running && sessionStorage.getItem(gameKey(session.folder));
+    const id = session && !session.running && rememberedNativeGame(session.folder);
 
     if (!id) return;
 
@@ -491,7 +499,7 @@ export function watchNativeExits() {
       import('./vn'),
       import('./vn-save-store')
     ]);
-    const book = await database.getData(Number(id));
+    const book = await database.getData(id);
 
     if (book) {
       const sync = new VnSaveSync(book.title, vnInfo(book), book.storageSource, () => {});
