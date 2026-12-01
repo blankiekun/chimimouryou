@@ -51,8 +51,7 @@ const selfClosingContentTags = [
 export default function generateEpubHtml(
   data: Record<string, string | Blob>,
   contents: EpubContent | EpubOPFContent,
-  document: Document,
-  contentsDirectory: string
+  document: Document
 ) {
   const fallbackData = new Map<string, string>();
   const importHTMLFixMode = importHTMLFixMode$.getValue();
@@ -86,7 +85,7 @@ export default function generateEpubHtml(
     return acc;
   }, {});
 
-  const blobLocations = Object.entries(data).reduce<string[]>((acc, [key, value]) => {
+  Object.entries(data).forEach(([key, value]) => {
     const isV2Toc = key.endsWith('.ncx') && !tocData.content;
 
     if (isV2Toc || navKey === key) {
@@ -95,12 +94,7 @@ export default function generateEpubHtml(
         content: value as string
       };
     }
-
-    if (value instanceof Blob) {
-      acc.push(key);
-    }
-    return acc;
-  }, []);
+  });
 
   const parser = new DOMParser();
   const spineItemRef = isOPFType(contents)
@@ -208,8 +202,8 @@ export default function generateEpubHtml(
       contentToParse = contentToParse
         .replace(controlCharactersRegex, '')
         .replace(selfClosingTagsRegex, '>')
-        .replace(htmlHexEntitiesRegex, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-        .replace(htmlDecEntitiesRegex, (_, dec) => String.fromCharCode(parseInt(dec, 10)))
+        .replace(htmlHexEntitiesRegex, (match, hex) => decodeEntity(match, parseInt(hex, 16)))
+        .replace(htmlDecEntitiesRegex, (match, dec) => decodeEntity(match, parseInt(dec, 10)))
         .replace('<!DOCTYPE html []>', '<!DOCTYPE html>')
         .trim();
     }
@@ -242,19 +236,14 @@ export default function generateEpubHtml(
         const value = elm.getAttribute(attr);
 
         if (value && !/^data:image\//i.test(value)) {
-          elm.setAttribute(attr, path.join(path.dirname(htmlHref), value));
+          // Keys are relative to the OPF, as is this path: a stored picture gets its dummy URL here.
+          const key = path.join(path.dirname(htmlHref), value);
+          elm.setAttribute(attr, data[key] instanceof Blob ? buildDummyBookImage(key) : key);
         }
       }
     }
 
-    let innerHtml = body.innerHTML || '';
-
-    blobLocations.forEach((blobLocation) => {
-      innerHtml = innerHtml.replaceAll(
-        relative(contentsDirectory, blobLocation),
-        buildDummyBookImage(blobLocation)
-      );
-    });
+    const innerHtml = body.innerHTML || '';
 
     const childBodyDiv = document.createElement('div');
     childBodyDiv.className = `ttu-book-body-wrapper ${bodyClass}`;
@@ -355,36 +344,9 @@ function flattenAnchorHref(el: HTMLElement) {
   });
 }
 
-/**
- * Replicates https://nodejs.org/api/path.html#path_path_relative_from_to
- */
-function relative(fromPath: string, toPath: string): string {
-  const fromDirName = path.dirname(fromPath);
-  const toDirName = path.dirname(toPath);
-  const toFilename = path.basename(toPath);
-
-  if (fromDirName === toDirName) {
-    return toFilename;
-  }
-
-  const fromParts = fromDirName === '.' ? [] : fromDirName.split('/');
-  const toParts = toDirName === '.' ? [] : toDirName.split('/');
-
-  if (fromParts.length >= toParts.length) {
-    for (let i = 0; i < fromParts.length; i += 1) {
-      if (fromParts[i] !== toParts[i]) {
-        return path.join(
-          '../'.repeat(fromParts.length - i) + toParts.slice(i).join('/'),
-          toFilename
-        );
-      }
-    }
-  }
-  for (let i = 0; i < fromParts.length; i += 1) {
-    if (fromParts[i] !== toParts[i]) {
-      return path.join('../'.repeat(fromParts.length - i) + toParts.slice(i).join('/'), toFilename);
-    }
-  }
-
-  return path.join(toParts.slice(fromParts.length - toParts.length).join('/'), toFilename);
+/** A numeric entity as its character, except markup characters (shown text, not tags) and bad code points. */
+function decodeEntity(entity: string, codePoint: number) {
+  return codePoint > 0x10ffff || '<>&"\''.includes(String.fromCodePoint(codePoint))
+    ? entity
+    : String.fromCodePoint(codePoint);
 }

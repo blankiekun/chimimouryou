@@ -20,8 +20,8 @@ export default async function loadEpub(
   _document: Document,
   lastBookModified: number
 ): Promise<LoadData> {
-  const { contents, result: data, contentsDirectory } = await extractEpub(file);
-  const result = generateEpubHtml(data, contents, createInertDocument(), contentsDirectory);
+  const { contents, result: data } = await extractEpub(file);
+  const result = generateEpubHtml(data, contents, createInertDocument());
 
   sanitizeBookElement(result.element);
 
