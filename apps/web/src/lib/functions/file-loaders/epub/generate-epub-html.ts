@@ -226,11 +226,12 @@ export default function generateEpubHtml(
     const bodyId = body.id || '';
     const bodyClass = body.className || '';
 
-    for (const elm of [...body.querySelectorAll('image,img')]) {
+    for (const elm of [...body.querySelectorAll('image,img,video[poster]')]) {
+      const tag = elm.tagName.toLowerCase();
       const attributes =
-        elm.tagName.toLowerCase() === 'image'
+        tag === 'image'
           ? elm.getAttributeNames().filter((attr) => attr.endsWith('href'))
-          : ['src'];
+          : [tag === 'video' ? 'poster' : 'src'];
 
       for (const attr of attributes) {
         const value = elm.getAttribute(attr);
