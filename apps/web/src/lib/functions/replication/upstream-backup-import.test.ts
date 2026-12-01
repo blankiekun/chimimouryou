@@ -124,7 +124,10 @@ async function upstreamBackup({
   await backup.add('ttu-user-goals_1_6_1700000003000.json', new TextReader(JSON.stringify(goals)));
 
   // Node's File: zip.js can't read jsdom's
-  return new NodeFile([await backup.close()], 'ttu-reader-export.zip') as unknown as File;
+  return new NodeFile(
+    [(await backup.close()) as Uint8Array<ArrayBuffer>],
+    'ttu-reader-export.zip'
+  ) as unknown as File;
 }
 
 beforeAll(() => {

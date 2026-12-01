@@ -514,7 +514,10 @@ describe('zipGameFiles', () => {
       await writer.add(entry, new Uint8ArrayReader(new TextEncoder().encode(`data of ${entry}`)));
     }
 
-    return new NodeFile([await writer.close()], name) as unknown as File;
+    return new NodeFile(
+      [(await writer.close()) as Uint8Array<ArrayBuffer>],
+      name
+    ) as unknown as File;
   }
 
   it('drops the zipped folder from the paths and names the game after it', async () => {

@@ -22,7 +22,10 @@ async function zip(files: Record<string, Blob>, level?: number) {
   }
 
   // Node's File: slices of jsdom's can't be read back
-  return new NodeFile([await writer.close()], 'ゲーム.zip') as unknown as File;
+  return new NodeFile(
+    [(await writer.close()) as Uint8Array<ArrayBuffer>],
+    'ゲーム.zip'
+  ) as unknown as File;
 }
 
 describe('loadVn', () => {
