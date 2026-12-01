@@ -145,6 +145,18 @@ class VnFolderTest(unittest.TestCase):
             open(os.path.join(os.fsencode(vn_dir), name, b'0.txt'), 'w').close()
         self.assertEqual([game['title'] for game in catalog.vn_games(vn_dir)], ['ノベル'])
 
+    @unittest.skipIf(os.geteuid() == 0, 'root reads any folder')
+    def test_an_unreadable_game_folder_is_skipped(self):
+        vn_dir = tempfile.mkdtemp()
+        for name in ('Locked', 'ノベル'):
+            os.makedirs(os.path.join(vn_dir, name))
+            open(os.path.join(vn_dir, name, '0.txt'), 'w').close()
+        os.chmod(os.path.join(vn_dir, 'Locked'), 0)
+        try:
+            self.assertEqual([game['title'] for game in catalog.vn_games(vn_dir)], ['ノベル'])
+        finally:
+            os.chmod(os.path.join(vn_dir, 'Locked'), 0o755)
+
     # Catches a nested non-UTF-8 folder reaching `file`: writing the catalog raises, so no rebuild ever lands.
     def test_a_game_whose_script_folder_is_not_utf8_is_skipped(self):
         vn_dir = tempfile.mkdtemp()
