@@ -49,7 +49,8 @@ mkdir -p /etc/nginx/ebook-reader.d
 {
   # The container's DNS, for the service names and Jiten/Audiobookshelf hosts: Docker's 127.0.0.11 on its
   # networks, the host's nameserver under network_mode: host (nothing listens on 127.0.0.11 there).
-  dns=$(awk '/^nameserver/ { print $2; exit }' /etc/resolv.conf 2>/dev/null || true)
+  # A link-local IPv6 with a zone id (fe80::1%eth0) is skipped: nginx refuses it.
+  dns=$(awk '/^nameserver/ && $2 !~ /%/ { print $2; exit }' /etc/resolv.conf 2>/dev/null || true)
   case "$dns" in
     '') dns=127.0.0.11 ;;
     *:*) dns="[$dns]" ;;
