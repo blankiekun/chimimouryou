@@ -202,6 +202,8 @@ function forget() {
 }
 
 export async function logOut() {
+  // the hub keeps presence past a plain logout, and the relay can only DELETE while signed in
+  await (await import('$lib/data/discord/discord-relay')).relayClear();
   await hubFetch('/v1/logout', 'POST').catch(() => {});
   forget();
 }

@@ -110,12 +110,11 @@ export function relayClear(keepalive = false) {
   clearTimeout(timer);
   timer = undefined;
   current = undefined;
-  if (!sent) return;
+  if (!sent) return Promise.resolve();
   sent = false;
   lastKey = '';
-  if (socialSession$.getValue()) {
-    hubFetch('/v1/presence', 'DELETE', undefined, keepalive).catch(() => {});
-  }
+  if (!socialSession$.getValue()) return Promise.resolve();
+  return hubFetch('/v1/presence', 'DELETE', undefined, keepalive).catch(() => {});
 }
 
 /** For tests */
