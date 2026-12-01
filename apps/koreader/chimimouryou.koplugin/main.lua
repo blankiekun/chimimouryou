@@ -282,6 +282,11 @@ function Chimi:menuItems()
     return items
 end
 
+--- The address without its scheme (the same server over http:// and https://), or nil.
+local function hostOf(server)
+    return type(server) == "string" and server:gsub("^https?://", "") or nil
+end
+
 function Chimi:askServer(menu)
     local dialog
     dialog = InputDialog:new{
@@ -301,7 +306,9 @@ function Chimi:askServer(menu)
                     end
                     UIManager:close(dialog)
                     if server ~= self:get("server") then
-                        -- Another server: its books, rows and tokens aren't this one's.
+                        -- Another server: its books, rows and tokens aren't this one's. The same host
+                        -- (http:// to https://) keeps its downloads: their ids are still this server's.
+                        if hostOf(server) ~= hostOf(self:get("server")) then self.store:delSetting("books") end
                         self:forget()
                         self:set("server", server)
                     end
@@ -411,7 +418,8 @@ function Chimi:bookId()
     local doc = self.ui.document
     if not doc or not self.ui.doc_settings then return nil end
     local book = self.ui.doc_settings:readSetting("chimimouryou")
-    if book and book.server == self:get("server") then return book.id, book end
+    -- By host: switching the same server to https:// keeps its books' sidecars.
+    if book and hostOf(book.server) == hostOf(self:get("server")) then return book.id, book end
     return nil
 end
 
@@ -670,6 +678,9 @@ function Chimi:syncBook(opts)
     local id = self:bookId()
     if not id then return end
     local api = self:api()
+    -- Quiet syncs run on the main loop: an unreachable server (a LAN address away from home) must not
+    -- freeze reading for the 10 s block timeout.
+    if opts.quiet then api.timeouts = { 2, 10 } end
     local ok, err = self:pull(api)
     if not ok then
         if opts.interactive then notify(T(_("Sync failed: %1"), err or "?"), 4) end
@@ -971,6 +982,7 @@ function Chimi:onReaderReady()
     if not self:bookId() then return end
     self.last_turn, self.last_count = os.time(), nil
     UIManager:scheduleIn(1, function()
+        if not self:bookId() then return end -- closed within the second: no document to read
         self.last_count = self:currentCount()
         if NetworkMgr:isOnline() then self:sync{} end
     end)
