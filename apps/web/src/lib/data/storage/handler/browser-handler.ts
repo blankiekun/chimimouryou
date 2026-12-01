@@ -138,7 +138,8 @@ export class BrowserStorageHandler extends BaseStorageHandler {
       BaseStorageHandler.getBookMetadata(filename);
     const db = await database.db;
 
-    await db.put('data', book);
+    // A visual novel's files live apart (vn-files.ts); getBook() hands them back in blobs.
+    await db.put('data', book.vnFiles ? { ...book, blobs: {} } : book);
 
     this.addBookCard(this.currentContext.title, { characters, lastBookModified, lastBookOpen });
   }
