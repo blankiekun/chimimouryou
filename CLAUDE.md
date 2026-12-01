@@ -16,7 +16,7 @@ The details of a particular deployment (hosts, addresses, how it is deployed and
 - `engine/`: the difficulty engine both editions run (the difficulty image copies it beside `server/jiten/service.py`); standalone builds copy it, never `server/` (`scripts/check-standalone-artifact.py`).
 - `docker/`, `docker-compose.yml`: the Docker install. `scripts/deploy.sh` deploys the working tree to a server; `deploy/` holds the server commands, Pages workflow, social hub (Cloudflare Worker) and examples.
 - Standalone edition (`VITE_EDITION=standalone`, `standalone` in `lib/data/env.ts`): the same app without a server, published to GitHub Pages. Gate server features in `lib/` and hide their UI; it must send no request to `/calibre/` or `/account/` (`standalone.test.ts`).
-- Styling: Tailwind 4 (Vite plugin; set up in `src/tailwind.css`, theme still in `tailwind.config.cjs` via `@config`) + SCSS. Tailwind uses native cascade layers: unlayered CSS (component styles, app.scss outside `@layer`) beats every utility.
+- Styling: Tailwind 4 (Vite plugin; set up in `src/tailwind.css`, theme still in `tailwind.config.cjs` via `@config`) + SCSS. Tailwind uses native cascade layers: unlayered CSS (component styles, app.scss outside `@layer`) beats every utility. Tailwind 4 output needs Chrome 111+, Safari 16.4+ and Firefox 128+ (`@property`, cascade layers, `color-mix`); older WebViews lose the utilities.
 
 ## Git workflow
 
