@@ -154,6 +154,32 @@ describe('updateLorebook', () => {
     expect(lorebook.entries.map(({ name }) => name)).toEqual(['樹']);
     expect((await getLorebook('Deleted')).entries.map(({ name }) => name)).toEqual(['樹']);
   });
+
+  it('retries half the passage when the answer is cut off', async () => {
+    setOpenRouterKey('sk-or-test');
+    const fetch = vi.fn(async () =>
+      fetch.mock.calls.length === 1
+        ? new Response(
+            JSON.stringify({
+              choices: [{ message: { content: '{"entr' }, finish_reason: 'length' }]
+            })
+          )
+        : answer({ entries: [] })
+    );
+
+    vi.stubGlobal('fetch', fetch);
+    const lorebook = await updateLorebook(
+      'Cut',
+      buildSearchIndex(`<p>${'あ'.repeat(1000)}</p>`),
+      1000
+    );
+    const passages = (fetch.mock.calls as unknown as [string, RequestInit][]).map(
+      ([, init]) => JSON.parse(init.body as string).messages[1].content.split('<passage>')[1]
+    );
+
+    expect(passages[1].length).toBeLessThan(passages[0].length);
+    expect(lorebook.processedUpTo).toBe(1000);
+  });
 });
 
 describe('stopLorebookUpdate', () => {

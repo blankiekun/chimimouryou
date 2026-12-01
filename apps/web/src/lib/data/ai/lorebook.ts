@@ -16,6 +16,7 @@ import { featureParams, featureReady } from '$lib/data/ai/ai-connections';
 import { lorebookAutoInterval$ } from '$lib/data/ai/ai-settings';
 import { aiPrompts } from '$lib/data/ai/ai-prompts';
 import { askAi } from '$lib/data/ai/ask-ai';
+import { AiError, type ChatMessage } from '$lib/data/ai/ai-client';
 import { readerDb } from '$lib/data/reader-db';
 import { ownsRecord, textBetween } from '$lib/data/ai/recap';
 import { orderSeries, seriesVolumes } from '$lib/data/library/library-sort';
@@ -447,26 +448,29 @@ async function readUntil(
     );
 
     const existing = entriesForPrompt(lorebook.entries, passage);
-    const answer = passage.trim()
-      ? await askAi(
-          [
-            {
-              role: 'user',
-              content: `Book: ${title}\n\n<existing_entries>\n${existing.text}\n</existing_entries>\n\n<passage>\n${passage}\n</passage>`
-            }
-          ],
-          () => {},
-          signal,
-          { feature: 'lore', system: aiPrompts().lore }
-        )
-      : [];
+    let answer: ChatMessage[] | undefined;
     let updates: Partial<LoreEntry>[];
 
     try {
+      answer = passage.trim()
+        ? await askAi(
+            [
+              {
+                role: 'user',
+                content: `Book: ${title}\n\n<existing_entries>\n${existing.text}\n</existing_entries>\n\n<passage>\n${passage}\n</passage>`
+              }
+            ],
+            () => {},
+            signal,
+            { feature: 'lore', system: aiPrompts().lore }
+          )
+        : [];
       updates = answer.length ? parseLoreAnswer(answer[answer.length - 1].content) : [];
     } catch (e) {
-      // Often an answer cut off by the token limit: a shorter passage gets a shorter one.
-      if (retrySize) {
+      // Cut off by the token limit, or not valid JSON (often for the same reason): a shorter
+      // passage gets a shorter answer. Any other failure of the request ends the update.
+      const cutOff = !!answer || (e instanceof AiError && e.title === 'Answer cut off');
+      if (retrySize || !cutOff) {
         throw e;
       }
       retrySize = Math.ceil((end - start) / 2);
