@@ -17,7 +17,7 @@ if [ -z "$user" ]; then
   adduser -D -H -u "$PUID" -G "$group" -s /sbin/nologin ebook
   user=ebook
 fi
-sed -i "s/^user .*;/user $user;/" /etc/nginx/nginx.conf
+sed -i "s/^user .*;/user $user $group;/" /etc/nginx/nginx.conf
 chown -R "$PUID:$PGID" /var/cache/nginx
 
 # The services run as PUID and can't create these in a root-owned /data. Not recursive, and
