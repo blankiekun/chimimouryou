@@ -8,4 +8,5 @@ plugins {
 dependencies {
     compileOnly(project(":android-compat"))
     api(libs.bundles.runtime)
+    testImplementation(libs.junit)
 }

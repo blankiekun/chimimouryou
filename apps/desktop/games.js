@@ -378,9 +378,14 @@ function writeSaves(ctx, folder, game, saves) {
       }
     });
     if (blocked) continue;
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, Buffer.from(file.data, 'base64'));
-    utimesSync(target, new Date(), new Date(file.modified));
+    try {
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, Buffer.from(file.data, 'base64'));
+      utimesSync(target, new Date(), new Date(file.modified));
+    } catch (error) {
+      // A folder this computer can't write (a read-only install): skipped, the game still starts.
+      ctx.log(`save not written: ${name}: ${error.message}`);
+    }
   }
   update(ctx, folder, {
     pending: pending.size ? [...pending] : undefined,
@@ -629,8 +634,10 @@ function carrySaves(ctx, folder, kind) {
         { modified: file.modified, data: readFileSync(file.full).toString('base64') }
       ])
   );
+  // ranWith only after the copy: a throw (a save it can't read) tries again next start; a save it
+  // can't write is logged and skipped by writeSaves.
+  writeSaves(ctx, folder, { ...ctx.store.games[folder], ranWith: kind }, saves);
   update(ctx, folder, { ranWith: kind });
-  writeSaves(ctx, folder, ctx.store.games[folder], saves);
 }
 
 /**
@@ -1187,16 +1194,17 @@ export function registerGames({
         ])
     );
   });
-  // Windows: the folders the first run wrote are (keep) or aren't this game's saves; asked once.
+  // Windows: of the folders the first run wrote, `keep` (a list) are this game's saves and the rest
+  // aren't; asked once.
   handle('games-save-folders', (event, folder, keep) => {
     const { store } = ctx;
     const game = Object.hasOwn(store.games, folder) ? store.games[folder] : undefined;
     if (!game) return;
+    const pending = game.pending ?? [];
+    const kept = pending.filter((top) => Array.isArray(keep) && keep.includes(top));
     update(ctx, folder, {
-      saveFolders: [
-        ...new Set([...(game.saveFolders ?? []), ...(keep ? (game.pending ?? []) : [])])
-      ],
-      refused: keep ? game.refused : [...(game.refused ?? []), ...(game.pending ?? [])],
+      saveFolders: [...new Set([...(game.saveFolders ?? []), ...kept])],
+      refused: [...(game.refused ?? []), ...pending.filter((top) => !kept.includes(top))],
       pending: undefined,
       watched: true
     });

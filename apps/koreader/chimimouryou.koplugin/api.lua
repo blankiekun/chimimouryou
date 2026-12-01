@@ -48,7 +48,8 @@ local function query(params)
 end
 
 --- One request. Returns status, decoded JSON body (or nil), error text (nil on 2xx).
---- `sink` (a ltn12 sink) takes the body instead, for downloads.
+--- `sink` (a ltn12 sink) takes the body instead, for downloads. `timeouts` (else self.timeouts, else
+--- KOReader's large ones): { block, total } seconds.
 function Api:request(method, path, body, sink, timeouts)
     local headers = { ["Accept"] = "application/json", ["Accept-Encoding"] = "identity" }
     -- Tokens only over HTTPS: the server ignores them over HTTP anyway, and they'd travel in clear.
@@ -64,7 +65,8 @@ function Api:request(method, path, body, sink, timeouts)
         source = ltn12.source.string(data)
     end
     local chunks = {}
-    socketutil:set_timeout(unpack(timeouts or { socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT }))
+    socketutil:set_timeout(unpack(timeouts or self.timeouts
+        or { socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT }))
     local ok, code, response_headers = pcall(function()
         return socket.skip(1, http.request{
             url = self.base .. path,

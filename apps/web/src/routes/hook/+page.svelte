@@ -324,6 +324,7 @@
   let saveNote = $state<string>();
   /** Windows: folders the game's first run wrote, to confirm as its saves */
   let pendingFolders = $state<string[]>();
+  let keptFolders = $state<string[]>([]);
   /** What the mine shortcut did last */
   let mineNote = $state<string>();
   /** Start Anki with games: why Anki isn't there (not found, or AnkiConnect never answered) */
@@ -634,15 +635,16 @@
 
       saveNote = pushed.note;
       pendingFolders = pushed.pending;
+      keptFolders = [...(pushed.pending ?? [])];
     } catch (error: any) {
       logger.warn(`Visual novel save sync failed: ${error.message}`);
     }
   }
 
-  async function confirmFolders(keep: boolean) {
+  async function confirmFolders(keep: string[]) {
     pendingFolders = undefined;
     await games?.saveFolders(saveSync!.info.folder!, keep);
-    if (keep) await pushSaves();
+    if (keep.length) await pushSaves();
   }
 
   /** Lines come from this thread's hook from now on; saved on the record for every device. */
@@ -1047,17 +1049,26 @@
           {/if}
           {#if pendingFolders?.length}
             <div class="hook-hint" role="group" aria-label="Save folders">
-              <p>The game wrote into these folders. Sync them as its saves?</p>
+              <p>The game wrote into these folders. Which hold its saves?</p>
               <ul>
                 {#each pendingFolders as folder (folder)}
-                  <li>{folder.replace(/^wine\/drive_c\/(users\/username\/)?/, '')}</li>
+                  <li>
+                    <label>
+                      <input type="checkbox" value={folder} bind:group={keptFolders} />
+                      {folder.replace(/^wine\/drive_c\/(users\/username\/)?/, '')}
+                    </label>
+                  </li>
                 {/each}
               </ul>
-              <button type="button" class="app-button" onclick={() => confirmFolders(true)}>
-                Sync these
+              <button
+                type="button"
+                class="app-button"
+                onclick={() => confirmFolders($state.snapshot(keptFolders))}
+              >
+                Sync the checked ones
               </button>
-              <button type="button" class="app-button" onclick={() => confirmFolders(false)}>
-                They aren’t saves
+              <button type="button" class="app-button" onclick={() => confirmFolders([])}>
+                None are saves
               </button>
             </div>
           {/if}
