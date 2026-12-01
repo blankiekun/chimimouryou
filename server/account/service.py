@@ -729,7 +729,8 @@ class Handler(BaseHTTPRequestHandler):
         self.require_admin()
         body = self.read_json()
         user = self.target_user(body)
-        set_password(user['id'], str(body.get('password', '')), user['username'])
+        # An admin resetting their own password stays signed in on this page.
+        set_password(user['id'], str(body.get('password', '')), user['username'], keep_token=self.session_token())
         return 200, {}, {}
 
     def post_admin_set_admin(self):
