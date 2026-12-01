@@ -1,6 +1,7 @@
 import dns from 'dns';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
+import tailwindcss from '@tailwindcss/vite';
 import preprocess from 'svelte-preprocess';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
@@ -77,6 +78,7 @@ function sourceSandbox() {
 /** @type {import('vite').UserConfig} */
 const config = {
   plugins: [
+    tailwindcss(),
     sourceSandbox(),
     sveltekit({
       compilerOptions: {

@@ -23,6 +23,7 @@
   import { dummyFn, isMobile, isMobile$ } from '$lib/functions/utils';
   import { distinctUntilChanged, filter } from 'rxjs';
   import '$lib/assets/fonts/biz-udpgothic/biz-udpgothic.css';
+  import '../tailwind.css';
   import '../app.scss';
 
   let path = '';

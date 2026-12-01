@@ -106,9 +106,9 @@
 <section class="flex min-h-0 flex-1 flex-col" aria-label={$t$('reader.askAi')}>
   <header class="ask-head">
     <h2>{$t$('reader.askAi')}</h2>
-    <button class="ask-close" title={$t$('reader.close')} on:click={close}
-      ><Fa icon={faXmark} /></button
-    >
+    <button class="ask-close" title={$t$('reader.close')} on:click={close}>
+      <Fa icon={faXmark} />
+    </button>
   </header>
   <div class="panel-meta">
     <span class="panel-meta-text" title={model}>{modelShortName(model)}</span>
@@ -126,8 +126,10 @@
           class="app-button app-button-quiet"
           href="{pagePath}/settings?section=ai#ai-connections"
           target="_blank"
-          rel="noreferrer">{$t$('reader.setupGuide')} →</a
+          rel="noreferrer"
         >
+          {$t$('reader.setupGuide')} →
+        </a>
       </p>
     {/if}
     {#each exchanges as exchange, index (index)}
@@ -155,7 +157,7 @@
       {#each presets as preset (preset.id)}
         <button
           type="button"
-          class="reader-panel-chip rounded-sm px-3 py-1 text-small font-semibold"
+          class="reader-panel-chip rounded-xs px-3 py-1 text-small font-semibold"
           title={preset.prompt}
           disabled={busy}
           on:click={() => runPreset(preset)}
@@ -171,7 +173,7 @@
     on:submit|preventDefault={() => question.trim() && ask(question.trim())}
   >
     <input
-      class="reader-panel-input min-w-0 flex-1 rounded px-3 py-2"
+      class="reader-panel-input min-w-0 flex-1 rounded-sm px-3 py-2"
       placeholder={$t$(exchanges.length ? 'reader.askFollowUp' : 'reader.askPassage')}
       bind:value={question}
       disabled={busy}
