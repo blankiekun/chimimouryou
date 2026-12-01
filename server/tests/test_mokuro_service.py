@@ -94,6 +94,16 @@ class GenerateTest(unittest.TestCase):
     def test_counts_only_pages(self):
         self.assertEqual(service.page_count(os.path.join(LIBRARY, 'a', 'manga.cbz')), 2)
 
+    def test_cancel_stops_only_its_volume(self):
+        runner = service.Runner()
+        runner.job, runner.process, runner.queue = {'id': 1}, unittest.mock.Mock(), [2, 4]
+        runner.cancel(2)
+        self.assertEqual(runner.queue, [4])
+        runner.process.kill.assert_not_called()
+        runner.cancel(1)
+        runner.process.kill.assert_called_once()
+        self.assertEqual(runner.queue, [4])
+
     def test_queues_only_manga(self):
         with self.assertRaises(ValueError):
             service.runner.generate([3])

@@ -135,7 +135,7 @@ class Runner:
         self.job = None  # {'id', 'title', 'done', 'total', 'started'}
         self.last = None  # the previous volume's outcome
         self.process = None
-        self.cancelled = False  # Cancel came for the volume now starting, maybe before its process did
+        self.cancelled = None  # Cancel came for this id, maybe before its volume's process started
         self.wake = threading.Event()
 
     def status(self):
@@ -158,11 +158,11 @@ class Runner:
             self.queue += [i for i in ids if i not in self.queue and i != running]
         self.wake.set()
 
-    def cancel(self):
+    def cancel(self, book_id):
         with self.lock:
-            self.queue = []
-            self.cancelled = True
-            if self.process:
+            self.queue = [i for i in self.queue if i != book_id]
+            self.cancelled = book_id
+            if self.process and self.job and self.job['id'] == book_id:
                 self.process.kill()
 
     def _done_pages(self, book_id):
@@ -180,7 +180,7 @@ class Runner:
                     self.wake.clear()
                     continue
                 book_id = self.queue.pop(0)
-                self.cancelled = False
+                self.cancelled = None
             self._run_one(book_id)
 
     def _run_one(self, book_id):
@@ -206,7 +206,7 @@ class Runner:
                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=work)
             with self.lock:
                 self.process = process
-                if self.cancelled:
+                if self.cancelled == book_id:
                     process.kill()
             try:
                 _, stderr = process.communicate(timeout=VOLUME_TIMEOUT_SECONDS)
@@ -277,7 +277,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('no books given')
                 runner.generate(ids)
             elif action == 'cancel':
-                runner.cancel()
+                runner.cancel(int(request['id']))
             elif action == 'remove':
                 try:
                     os.remove(ocr_path(int(request['id'])))
