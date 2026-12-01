@@ -165,6 +165,12 @@ class Runner:
             if self.process and self.job and self.job['id'] == book_id:
                 self.process.kill()
 
+    def check_idle(self, book_id):
+        # A run saves its text when it ends, over an upload or a removal made meanwhile.
+        with self.lock:
+            if book_id in self.queue or (self.job and self.job['id'] == book_id):
+                raise RuntimeError('This volume is waiting for or making text: stop it first')
+
     def _done_pages(self, book_id):
         # mokuro caches each page's result in _ocr/<volume>/... as it goes.
         total = 0
@@ -263,6 +269,7 @@ class Handler(BaseHTTPRequestHandler):
                 book_id = int(parse_qs(url.query).get('id', [''])[0])
                 if book_id not in load_manga():
                     raise ValueError('Not manga in the library')
+                runner.check_idle(book_id)
                 try:
                     mokuro = json.loads(body)
                 except ValueError:
@@ -279,8 +286,10 @@ class Handler(BaseHTTPRequestHandler):
             elif action == 'cancel':
                 runner.cancel(int(request['id']))
             elif action == 'remove':
+                book_id = int(request['id'])
+                runner.check_idle(book_id)
                 try:
-                    os.remove(ocr_path(int(request['id'])))
+                    os.remove(ocr_path(book_id))
                 except FileNotFoundError:
                     pass
             else:
