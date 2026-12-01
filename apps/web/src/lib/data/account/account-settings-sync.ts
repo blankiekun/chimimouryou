@@ -406,7 +406,10 @@ function recordEntryChanges(key: string, value: unknown) {
 
   new Set([...Object.keys(previous), ...Object.keys(next)]).forEach((id) => {
     if (JSON.stringify(previous[id]) !== JSON.stringify(next[id])) {
-      times[id] = id in next ? now : -now;
+      // Past the last synced time, so a slow device clock still wins with its newer change.
+      const time = Math.max(now, Math.abs(times[id] || 0) + 1);
+
+      times[id] = id in next ? time : -time;
     }
   });
   entryValues[key] = next;
@@ -654,7 +657,10 @@ export function startSettingsSync(user: AccountUser | null) {
     }
 
     if (!recorded) {
-      writeChangeTimes({ ...readChangeTimes(), [key]: Date.now() });
+      const times = readChangeTimes();
+
+      // Past the last synced time, so a slow device clock still wins with its newer change.
+      writeChangeTimes({ ...times, [key]: Math.max(Date.now(), (times[key] || 0) + 1) });
       scheduleUpload();
     }
   });
