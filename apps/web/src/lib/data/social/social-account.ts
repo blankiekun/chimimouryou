@@ -11,8 +11,8 @@
  * the salt lookup that logging in starts with. Not part of upstream.
  */
 
-import { scryptAsync } from '@noble/hashes/scrypt';
-import { bytesToHex, randomBytes } from '@noble/hashes/utils';
+import { scryptAsync } from '@noble/hashes/scrypt.js';
+import { bytesToHex, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { BehaviorSubject } from 'rxjs';
 import { standalone } from '$lib/data/env';
 import { writableObjectLocalStorageSubject } from '$lib/data/internal/writable-object-local-storage-subject';
@@ -152,7 +152,12 @@ export async function hubFetch<T>(
  */
 export async function stretchPassword(password: string, salt: string) {
   return bytesToHex(
-    await scryptAsync(password.normalize('NFKC'), salt, { N: 2 ** 16, r: 8, p: 1, dkLen: 32 })
+    await scryptAsync(utf8ToBytes(password.normalize('NFKC')), utf8ToBytes(salt), {
+      N: 2 ** 16,
+      r: 8,
+      p: 1,
+      dkLen: 32
+    })
   );
 }
 
