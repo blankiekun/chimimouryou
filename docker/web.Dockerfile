@@ -3,9 +3,10 @@
 
 # The build output is static files, so build on the machine's own platform (no
 # emulation when publishing arm64 images).
-FROM --platform=$BUILDPLATFORM node:24-slim AS build
+FROM --platform=$BUILDPLATFORM node:26-slim AS build
 ENV HUSKY=0
-RUN corepack enable
+# Node 25+ no longer bundles corepack.
+RUN npm install -g corepack@0.36.0 && corepack enable
 WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/

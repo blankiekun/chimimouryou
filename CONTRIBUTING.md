@@ -49,7 +49,7 @@ How to change this fork. See `ARCHITECTURE.md` for how the pieces fit together,
 
 ## Commands
 
-Front end (Node 24; pnpm 10 comes from `packageManager` via `corepack enable`):
+Front end (Node 26; pnpm 10 comes from `packageManager` via corepack, which Node 26 no longer bundles: `npm install -g corepack`):
 
 ```sh
 pnpm install
@@ -62,8 +62,8 @@ cd apps/web && pnpm dev                  # dev server; the server side needs the
 Without Node on the machine, run the same in a container from the repository root:
 
 ```sh
-docker run --rm -e HUSKY=0 -v "$PWD":/src -w /src node:24-slim sh -c \
-  'corepack enable && pnpm install --frozen-lockfile && cd apps/web && pnpm svelte-kit sync && pnpm test && pnpm check'
+docker run --rm -e HUSKY=0 -v "$PWD":/src -w /src node:26-slim sh -c \
+  'npm install -g corepack && corepack enable && pnpm install --frozen-lockfile && cd apps/web && pnpm svelte-kit sync && pnpm test && pnpm check'
 ```
 
 Python tests (catalog builder, account and import services, frequency list). The difficulty
