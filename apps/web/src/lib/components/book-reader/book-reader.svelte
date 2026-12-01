@@ -138,6 +138,10 @@
 
   let wakeLock: WakeLockSentinel | undefined;
 
+  let wakeLockTimer: ReturnType<typeof setTimeout> | undefined;
+
+  let destroyed = false;
+
   let visibilityState: DocumentVisibilityState;
 
   const mutationObserver: MutationObserver = new MutationObserver(handleMutation);
@@ -171,10 +175,16 @@
       : 0;
 
   $: if ($enableReaderWakeLock$ && visibilityState === 'visible') {
-    setTimeout(requestWakeLock, 500);
+    clearTimeout(wakeLockTimer);
+    wakeLockTimer = setTimeout(requestWakeLock, 500);
+  } else {
+    clearTimeout(wakeLockTimer);
+    releaseWakeLock();
   }
 
   onDestroy(() => {
+    destroyed = true;
+    clearTimeout(wakeLockTimer);
     mutationObserver.disconnect();
 
     releaseWakeLock();
@@ -282,7 +292,10 @@
       return undefined;
     });
 
-    if (wakeLock) {
+    // Granted after the reader closed or the setting went off: nothing else would release it.
+    if (destroyed || !$enableReaderWakeLock$) {
+      releaseWakeLock();
+    } else if (wakeLock) {
       wakeLock.addEventListener('release', releaseWakeLock, false);
     }
   }

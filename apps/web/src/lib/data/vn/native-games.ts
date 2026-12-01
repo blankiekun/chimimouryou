@@ -465,9 +465,19 @@ async function pushNow(
   return { pending: list.pending };
 }
 
-/** /hook opened this game: the record the watcher pushes for, as main only knows the folder. */
+/**
+ * /hook opened this game: the record the watcher pushes for, as main only knows the folder. The
+ * watcher's copy is per window, so only this window pushes; the localStorage copy outlives it so a
+ * Steam `--game=` launch finds the record without reading the whole library.
+ */
 export function rememberNativeGame(folder: string, id: number) {
   sessionStorage.setItem(gameKey(folder), `${id}`);
+  localStorage.setItem(gameKey(folder), `${id}`);
+}
+
+/** The record /hook last opened for this folder, if any (it may since have been deleted). */
+export function rememberedNativeGame(folder: string) {
+  return Number(localStorage.getItem(gameKey(folder))) || undefined;
 }
 
 /**

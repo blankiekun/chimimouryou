@@ -61,6 +61,12 @@
       confetiiCanvasContext.setTransform(1, 0, 0, 1, 0, 0);
     }
 
+    // Gravity always wins over drag: a piece below the bottom edge never comes back.
+    confettiElements = confettiElements.filter(
+      ({ position, dimensions }) =>
+        position.y < confettiContainer.height + dimensions.x + dimensions.y
+    );
+
     if (confettiAnimationTimer) {
       window.cancelAnimationFrame(confettiAnimationTimer);
     }

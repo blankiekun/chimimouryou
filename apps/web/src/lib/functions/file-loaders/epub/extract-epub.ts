@@ -107,7 +107,6 @@ export default async function extractEpub(blob: Blob) {
 
   await reader.close();
   return {
-    contentsDirectory,
     contents,
     result
   };
