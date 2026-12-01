@@ -363,6 +363,9 @@ class Relay:
                 if self._expires is not None and time.time() >= self._expires:
                     self._expires = None
                     self._from_hub(None)
+                with self._lock:  # a local page that stopped PUTting gives way without a hub message
+                    if self._showing == "local" and self._hub is not None and not self._local_fresh():
+                        self._show("hub", self._hub)
                 try:
                     message = conn.recv()
                 except socket.timeout:  # not TimeoutError: that alias is Python 3.10+
