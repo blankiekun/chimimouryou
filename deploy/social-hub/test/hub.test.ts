@@ -363,6 +363,25 @@ describe('social hub', () => {
     expect(rows('links')).toMatchObject([{ state: 'blocked', by_user: ren.me.id }]);
   });
 
+  // Bug: a block of someone who already blocked you was dropped, so their unblock lifted both.
+  it('keeps a mutual block until each side lifts its own', async () => {
+    const aki = await signUp('aki');
+    const ren = await signUp('ren');
+
+    await call('POST', `/v1/block/${aki.me.id}`, undefined, ren.token);
+    await call('POST', `/v1/block/${ren.me.id}`, undefined, aki.token);
+    expect(rows('links')).toMatchObject([{ state: 'blocked', by_user: 'both' }]);
+
+    await call('DELETE', `/v1/friends/${aki.me.id}`, undefined, ren.token);
+    expect(rows('links')).toMatchObject([{ state: 'blocked', by_user: aki.me.id }]);
+    // Ren still can't reach Aki.
+    await call('POST', '/v1/friends/request', { code: aki.me.code }, ren.token);
+    expect(rows('links')).toMatchObject([{ state: 'blocked', by_user: aki.me.id }]);
+
+    await call('DELETE', `/v1/friends/${ren.me.id}`, undefined, aki.token);
+    expect(rows('links')).toEqual([]);
+  });
+
   it('deletes every row of an account', async () => {
     const aki = await signUp('aki');
     const ren = await signUp('ren');

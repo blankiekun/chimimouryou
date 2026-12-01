@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user);
 
--- One row per pair (a < b): pending, accepted or blocked; by_user sent the request or blocked.
+-- One row per pair (a < b): pending, accepted or blocked; by_user sent the request or blocked ('both' when each blocked the other).
 -- code is the friend code the request was sent to, shown to the sender while it waits.
 CREATE TABLE IF NOT EXISTS links (
   a TEXT NOT NULL,

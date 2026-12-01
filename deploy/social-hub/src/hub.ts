@@ -2294,8 +2294,13 @@ async function route(request: Request, env: Env, ctx?: Context): Promise<Respons
       return json(await friendsOf(env, user.id));
     }
     if (request.method === 'DELETE' && friend[1] === 'friends' && !friend[3]) {
-      // Decline, cancel, remove, or lift one's own block.
+      // Decline, cancel, remove, or lift one's own block (a mutual one stays theirs).
       await limit(env, user.id, 'link', DAY, 50);
+      await env.DB.prepare(
+        `UPDATE links SET by_user = ?3 WHERE a = ?1 AND b = ?2 AND state = 'blocked' AND by_user = 'both'`
+      )
+        .bind(a, b, friend[2])
+        .run();
       await env.DB.prepare(
         `DELETE FROM links WHERE a = ?1 AND b = ?2 AND (state != 'blocked' OR by_user = ?3)`
       )
@@ -2308,8 +2313,9 @@ async function route(request: Request, env: Env, ctx?: Context): Promise<Respons
       if (!(await userById(env, friend[2]))) throw new HttpError(404, 'user');
       await env.DB.prepare(
         `INSERT INTO links (a, b, state, by_user, code, created) VALUES (?1, ?2, 'blocked', ?3, NULL, ?4)
-         ON CONFLICT (a, b) DO UPDATE SET state = 'blocked', by_user = ?3, code = NULL
-         WHERE state != 'blocked'`
+         ON CONFLICT (a, b) DO UPDATE SET state = 'blocked', code = NULL,
+           by_user = CASE WHEN state != 'blocked' THEN ?3 WHEN by_user IN (?3, 'both') THEN by_user
+             ELSE 'both' END`
       )
         .bind(a, b, user.id, now())
         .run();
