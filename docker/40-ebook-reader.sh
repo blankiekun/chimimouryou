@@ -47,8 +47,14 @@ chmod 600 "$token"
 
 mkdir -p /etc/nginx/ebook-reader.d
 {
-  # Docker's DNS, for the service names in the config.
-  echo 'resolver 127.0.0.11 valid=10s ipv6=off;'
+  # The container's DNS, for the service names and Jiten/Audiobookshelf hosts: Docker's 127.0.0.11 on its
+  # networks, the host's nameserver under network_mode: host (nothing listens on 127.0.0.11 there).
+  dns=$(awk '/^nameserver/ { print $2; exit }' /etc/resolv.conf 2>/dev/null || true)
+  case "$dns" in
+    '') dns=127.0.0.11 ;;
+    *:*) dns="[$dns]" ;;
+  esac
+  echo "resolver $dns valid=10s ipv6=off;"
   if [ -n "${REAL_IP_FROM:-}" ]; then
     for network in $REAL_IP_FROM; do echo "set_real_ip_from $network;"; done
     echo 'real_ip_header X-Forwarded-For;'
