@@ -124,8 +124,10 @@ export async function findCover(title: string, kind: MetadataKind, series = '') 
 }
 
 const retryAfter = 5 * 60_000;
+/** The hub's daily cleanup deletes covers no longer shown: a found URL is checked again hourly */
+const recheckAfter = 60 * 60_000;
 const maxTries = 3;
-/** Per title: the public URL (or none), and when a refused upload may be tried again */
+/** Per title: the public URL (or none), and when it is looked up again */
 const hubCovers = new Map<
   string,
   { value: Promise<string | undefined>; tries: number; retryAt?: number }
@@ -134,7 +136,7 @@ const hubCovers = new Map<
 /**
  * The book's own cover as a public https thumbnail on the social hub (Discord fetches it with no
  * session): the hub's thumbnail for its book key, else one made from this browser's or the
- * Calibre catalog's cover and uploaded. Asked once per book and page; an upload the hub refused
+ * Calibre catalog's cover and uploaded. Asked once per book and page, a found one again hourly; an upload the hub refused
  * (the book isn't shared or in a live Discord status yet) is tried again 5 minutes later, 3
  * times at most. The sender checks that the reader is signed in, social is on and the book isn't
  * private. Undefined when there is none.
@@ -151,7 +153,13 @@ export function hubCover(title: string) {
 
   entry.value = loadHubCover(title, () => {
     if (entry.tries < maxTries) Object.assign(entry, { retryAt: Date.now() + retryAfter });
-  }).catch(() => undefined);
+  }).then(
+    (url) => {
+      if (url) Object.assign(entry, { tries: 0, retryAt: Date.now() + recheckAfter });
+      return url;
+    },
+    () => undefined
+  );
   hubCovers.set(title, entry);
   return entry.value;
 }

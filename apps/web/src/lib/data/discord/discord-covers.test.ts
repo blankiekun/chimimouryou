@@ -173,7 +173,8 @@ describe('discord covers', () => {
       fetchMock.mockReset();
     });
 
-    it("uses the hub's thumbnail of the book key without uploading, once per page", async () => {
+    it("uses the hub's thumbnail of the book key without uploading, once an hour", async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
       fetchMock.mockImplementation(
         async () => new Response(JSON.stringify({ cover: '0123456789abcdef' }), { status: 200 })
       );
@@ -182,6 +183,10 @@ describe('discord covers', () => {
       expect(await hubCover('own')).toBe(`${hub}/cover/0123456789abcdef`);
       expect(requests()).toEqual([`GET ${hub}/cover?key=own`]);
       expect(thumbnails.made).toBe(0);
+      // The hub's daily cleanup may have deleted it: looked up again an hour on.
+      vi.setSystemTime(Date.now() + 60 * 60_000);
+      await hubCover('own');
+      expect(requests()).toHaveLength(2);
     });
 
     it("uploads the book's own cover when the hub has none, and nothing without a cover", async () => {
