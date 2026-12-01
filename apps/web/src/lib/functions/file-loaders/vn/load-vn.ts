@@ -4,7 +4,7 @@
  * All rights reserved.
  */
 
-import { BlobWriter, Uint8ArrayWriter, type Entry } from '@zip.js/zip.js';
+import { BlobWriter, Uint8ArrayWriter, type Entry, type FileEntry } from '@zip.js/zip.js';
 import type { LoadData } from '../types';
 import { getMimeTypeFromName } from '../htmlz/extract-htmlz';
 import { analyzeScripts, encodePath, isScriptPath, vnElementHtml } from '$lib/data/vn/vn';
@@ -49,9 +49,8 @@ export default async function loadVn(
   const blobs: Record<string, Blob> = {};
   const scripts: { path: string; bytes: Uint8Array }[] = [];
   const files = entries.filter(
-    (entry) =>
+    (entry): entry is FileEntry =>
       !entry.directory &&
-      entry.getData &&
       entry.filename.startsWith(root) &&
       !entry.filename.includes('__MACOSX/') &&
       !entry.filename.split('/').pop()!.startsWith('.')
@@ -67,11 +66,11 @@ export default async function loadVn(
 
     const path = entry.filename.slice(root.length);
 
-    blobs[path] = (await storedSlice(zip, entry)) ?? (await entry.getData!(new BlobWriter()));
+    blobs[path] = (await storedSlice(zip, entry)) ?? (await entry.getData(new BlobWriter()));
     reportBytes('reading', (done += entry.uncompressedSize), total);
 
     if (isScriptPath(path)) {
-      scripts.push({ path, bytes: await entry.getData!(new Uint8ArrayWriter()) });
+      scripts.push({ path, bytes: await entry.getData(new Uint8ArrayWriter()) });
     }
   }
 

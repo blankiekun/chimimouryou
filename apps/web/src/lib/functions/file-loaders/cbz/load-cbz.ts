@@ -4,7 +4,7 @@
  * All rights reserved.
  */
 
-import { BlobReader, BlobWriter, ZipReader } from '@zip.js/zip.js';
+import { BlobReader, BlobWriter, ZipReader, type FileEntry } from '@zip.js/zip.js';
 import type { LoadData } from '../types';
 import { assertMemberSize, getMimeTypeFromName } from '../htmlz/extract-htmlz';
 import { mangaElementHtml, sortPages } from '$lib/data/manga/manga';
@@ -35,10 +35,9 @@ export default async function loadCbz(
   }
 
   const entries = allEntries.filter(
-    (entry) =>
+    (entry): entry is FileEntry =>
       !entry.directory &&
-      entry.getData &&
-      getMimeTypeFromName(entry.filename) &&
+      !!getMimeTypeFromName(entry.filename) &&
       !entry.filename.includes('__MACOSX/') &&
       !entry.filename.split('/').pop()!.startsWith('.')
   );
@@ -48,7 +47,7 @@ export default async function loadCbz(
   entries.forEach(assertMemberSize);
 
   for (const entry of entries) {
-    blobs[entry.filename] = await entry.getData!(
+    blobs[entry.filename] = await entry.getData(
       new BlobWriter(getMimeTypeFromName(entry.filename))
     );
   }

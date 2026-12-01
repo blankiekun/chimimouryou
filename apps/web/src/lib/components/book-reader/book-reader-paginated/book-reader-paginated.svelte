@@ -36,7 +36,7 @@
     throttleTime
   } from 'rxjs';
   import Fa from 'svelte-fa';
-  import { swipe } from 'svelte-gestures';
+  import { useSwipe, type SwipeCustomEvent } from 'svelte-gestures';
   import { lookupClaimsGesture } from '$lib/data/dictionary/yomitan';
   import type { BookmarkManager, PageManager } from '../types';
   import { BookmarkManagerPaginated } from './bookmark-manager-paginated';
@@ -736,9 +736,14 @@
     }
   }
 
-  function onSwipe(
-    ev: CustomEvent<{ direction: 'top' | 'right' | 'left' | 'bottom'; pointerType: string }>
-  ) {
+  // Spread on the element: the gesture's attachment and its onswipe handler.
+  const swipeGesture = useSwipe(onSwipe, () => ({
+    timeframe: 500,
+    minSwipeDistance: $swipeThreshold$,
+    touchAction: 'pan-y'
+  }));
+
+  function onSwipe(ev: SwipeCustomEvent) {
     // A mouse drag is a text selection; mice turn pages with clicks, keys and the wheel
     if (!concretePageManager || $skipKeyDownListener$ || ev.detail.pointerType === 'mouse') return;
     // A dictionary scan took this touch (scan on touch press/move/release).
@@ -850,8 +855,7 @@
   class:ttu-margin-manual={textMarginMode === 'manual'}
   class:ttu-text-wrap-pretty={enableTextWrapPretty}
   class="book-content m-auto"
-  use:swipe={{ timeframe: 500, minSwipeDistance: $swipeThreshold$, touchAction: 'pan-y' }}
-  on:swipe={onSwipe}
+  {...swipeGesture}
 >
   <div class="book-content-container" id={currentSectionId || null} bind:this={contentEl}>
     <div bind:this={spacerEl} class="ttu-page-spacer" style="display: none" />

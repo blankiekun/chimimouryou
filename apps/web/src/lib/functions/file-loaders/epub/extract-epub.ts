@@ -8,7 +8,7 @@ import { BlobReader, BlobWriter, TextWriter, ZipReader } from '@zip.js/zip.js';
 import { isOPFType, type EpubContent, type EpubOPFContent } from './types';
 import { assertMemberSize } from '../htmlz/extract-htmlz';
 
-import type { Entry } from '@zip.js/zip.js';
+import type { FileEntry } from '@zip.js/zip.js';
 import { XMLParser } from 'fast-xml-parser';
 import path from 'path-browserify';
 
@@ -24,14 +24,14 @@ export default async function extractEpub(blob: Blob) {
   let contentsDirectory = '';
   let contents!: EpubContent | EpubOPFContent;
   if (entries.length) {
-    const fileMap = entries.reduce<Record<string, Entry>>((acc, cur) => {
-      acc[cur.filename] = cur;
+    const fileMap = entries.reduce<Record<string, FileEntry>>((acc, cur) => {
+      if (!cur.directory) acc[cur.filename] = cur;
       return acc;
     }, {});
 
     assertMemberSize(fileMap['META-INF/container.xml']);
 
-    const containerXml = await fileMap['META-INF/container.xml'].getData!(new TextWriter());
+    const containerXml = await fileMap['META-INF/container.xml'].getData(new TextWriter());
     const parser = new XMLParser({
       ignoreAttributes: false,
       // Titles are text, even 1984 or 007.
@@ -47,7 +47,7 @@ export default async function extractEpub(blob: Blob) {
 
     assertMemberSize(fileMap[contentOpfFilename]);
 
-    const contentsXml = await fileMap[contentOpfFilename].getData!(new TextWriter());
+    const contentsXml = await fileMap[contentOpfFilename].getData(new TextWriter());
     result[contentOpfFilename] = contentsXml;
 
     contentsDirectory = path.dirname(contentOpfFilename);
@@ -82,7 +82,7 @@ export default async function extractEpub(blob: Blob) {
           return;
         }
 
-        if (entry.getData && !entry.directory) {
+        if (entry) {
           const mediaType: string = item['@_media-type'] ?? '';
           const isImage = mediaType.startsWith('image/');
 

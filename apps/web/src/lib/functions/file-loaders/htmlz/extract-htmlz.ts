@@ -33,7 +33,7 @@ export default async function extract(blob: Blob) {
   if (entries.length) {
     await Promise.all(
       entries.map(async (entry) => {
-        if (entry.getData && !entry.directory) {
+        if (!entry.directory) {
           assertMemberSize(entry);
 
           let value: string | Blob;

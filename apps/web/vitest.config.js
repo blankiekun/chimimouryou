@@ -12,6 +12,7 @@ export default mergeConfig(
       // Chromium only: `pnpm test:browser` (vitest.browser.config.js).
       exclude: [...configDefaults.exclude, 'src/**/*.browser.test.ts'],
       environment: 'jsdom',
+      setupFiles: ['src/test-setup.ts'],
       // Imports JSON without import attributes, which Node refuses outside Vite.
       server: { deps: { inline: ['kanji-processor'] } }
     }

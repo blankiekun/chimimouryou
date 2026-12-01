@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import manga from '../../../../../../server/tests/fixtures/sources/extensions/manga.js?raw';
 import novel from '../../../../../../server/tests/fixtures/sources/extensions/novel.js?raw';
-import { BlobReader, Uint8ArrayWriter, ZipReader } from '@zip.js/zip.js';
+import { BlobReader, Uint8ArrayWriter, ZipReader, type FileEntry } from '@zip.js/zip.js';
 import {
   ExtensionError,
   openExtension,
@@ -330,7 +330,7 @@ async function manatanPackage(name: string) {
   const reader = new ZipReader(new BlobReader(zip));
   const files = await reader.getEntries();
   const read = (file: string) =>
-    files.find((f) => f.filename === file)!.getData!(new Uint8ArrayWriter());
+    (files.find((f) => f.filename === file) as FileEntry).getData(new Uint8ArrayWriter());
   const manifest = JSON.parse(new TextDecoder().decode(await read('manifest.json')));
   const wasm = (await read(manifest.wasm)).buffer as ArrayBuffer;
   await reader.close();
