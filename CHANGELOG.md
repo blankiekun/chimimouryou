@@ -4,6 +4,18 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.24.0 (2026-12-01)
+
+### Changed
+
+- Styling moved to Tailwind CSS 4 (the UI looks the same). The web app now needs Chrome 111+,
+  Safari 16.4+ or Firefox 128+; older browsers and WebViews lose most styling.
+- Docker images and CI build on Node 26 and pnpm 12.
+- SvelteKit 3.4.1, Svelte 5.59.2, zip.js 2.25, Capacitor 8.6.3, ESLint 10, jsdom 31 and other
+  dependency updates; security fixes for SvelteKit, adapter-static, fast-xml-parser, minimatch,
+  glob, cross-spawn and ws.
+- Reader: page swipes use svelte-gestures' new `useSwipe` (same behaviour).
+
 ## v3.23.0 (2026-12-01)
 
 ### Added
