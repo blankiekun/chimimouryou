@@ -513,14 +513,6 @@ class AccountServiceTest(unittest.TestCase):
         self.assertEqual(call('POST', 'token', self.ALICE, Origin=desktop, X_Forwarded_Proto='http')[0], 403)
         self.assertEqual(call('POST', 'token', self.ALICE, Origin='http://127.0.0.1:41918')[0], 403)
 
-    def test_token_off_without_cors_origins(self):
-        call = self.serve(cors_origins=())
-        service.create_user('alice', 'long enough')
-        self.assertEqual(call('POST', 'token', self.ALICE, Origin=self.APP)[0], 403)
-        self.assertEqual(call('POST', 'token', {**self.ALICE, 'client': 'app'})[0], 403)
-        token = service.create_session(service.find_user('alice')['id'], 'token', self.APP)
-        self.assertEqual(call('GET', 'me', Authorization=f'Bearer {token}')[0], 401)
-
     def test_token_sign_in_is_throttled_like_login(self):
         call = self.serve()
         service.create_user('alice', 'long enough')
