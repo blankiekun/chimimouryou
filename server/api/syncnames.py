@@ -5,7 +5,7 @@ Pinned to the TypeScript by tests/fixtures/sync-file-names.json, which both side
 """
 
 import re
-from urllib.parse import quote, unquote
+from urllib.parse import unquote
 
 NUMBER_RE = re.compile(r'[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?')
 
@@ -27,13 +27,6 @@ def number(part: str | None) -> int | float | None:
         return None
     value = float(part)
     return int(value) if value.is_integer() else value
-
-
-def sanitize_for_filename(title: str) -> str:
-    title = re.sub(r' \Z', '~ttu-spc~', title)
-    title = re.sub(r'\.\Z', '~ttu-dend~', title)
-    title = title.replace('*', '~ttu-star~')
-    return re.sub(r'[/?<>\\:*|%"]', lambda match: quote(match.group(), safe=''), title)
 
 
 def desanitize_filename(name: str) -> str:
@@ -66,12 +59,6 @@ def statistics_metadata(name: str) -> dict:
     metadata = {key: number(part(values, index + 1)) for index, key in enumerate(STATISTICS_KEYS)}
     metadata['finishDate'] = part(values, 16) or 'na'
     return metadata
-
-
-def goals_metadata(name: str) -> dict:
-    values = parts(name, '.json')
-    keys = ('exporterVersion', 'dbVersion', 'lastGoalModified')
-    return {key: number(part(values, index + 1)) for index, key in enumerate(keys)}
 
 
 def find_file(names: list[str], prefix: str) -> str | None:

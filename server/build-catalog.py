@@ -248,14 +248,10 @@ def vn_mtime(vn_dir: str) -> float:
     return max(times)
 
 
-def book_kind(file_path: str, fmt: str) -> str | None:
-    """'vn' for a CBZ/ZIP holding an ONScripter game, 'book' for anything else usable. None skips it: missing
-    files, non-zip EPUB/HTMLZ, e.g. macOS '._' resource forks, and CBZ/ZIP files that aren't mostly images."""
-    return book_kind_and_pages(file_path, fmt)[0]
-
-
 def book_kind_and_pages(file_path: str, fmt: str) -> tuple[str | None, int | None]:
-    """book_kind, and a manga's page count (None for anything else)."""
+    """'vn' for a CBZ/ZIP holding an ONScripter game, 'book' for anything else usable, with a manga's page count
+    (None for anything else). A None kind skips it: missing files, non-zip EPUB/HTMLZ, e.g. macOS '._' resource
+    forks, and CBZ/ZIP files that aren't mostly images."""
     try:
         if fmt in MANGA_FORMATS:
             with zipfile.ZipFile(file_path) as archive:

@@ -116,12 +116,12 @@ class MangaTest(unittest.TestCase):
             self.assertEqual(catalog.manga_pages(archive), ['1.png', '2.jpg', '10.jpg'])
 
     def test_only_image_archives_are_manga(self):
-        self.assertEqual(catalog.book_kind(self.archive(['1.jpg', '2.jpg', 'a.txt']), 'ZIP'), 'book')
-        self.assertIsNone(catalog.book_kind(self.archive(['book.epub']), 'ZIP'))
+        self.assertEqual(catalog.book_kind_and_pages(self.archive(['1.jpg', '2.jpg', 'a.txt']), 'ZIP')[0], 'book')
+        self.assertIsNone(catalog.book_kind_and_pages(self.archive(['book.epub']), 'ZIP')[0])
 
     def test_onscripter_games_are_listed(self):
         game = self.archive(['Game/0.txt', 'Game/arc.nsa', 'Game/arc1.nsa'])
-        self.assertEqual(catalog.book_kind(game, 'ZIP'), 'vn')
+        self.assertEqual(catalog.book_kind_and_pages(game, 'ZIP')[0], 'vn')
 
 
 class VnFolderTest(unittest.TestCase):
