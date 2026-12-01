@@ -509,6 +509,15 @@ describe('account settings sync', () => {
     expect(viewMode$.getValue()).toBe(ViewMode.Continuous);
     expect(remote()?.values['reader.desktop.viewMode']).toBe('sideways');
     expect(remote()?.values['reader.desktop.fontSize']).toBeNull();
+
+    // Bug: a newer change here never replaced the malformed value, so it stopped syncing.
+    vi.useFakeTimers({ now: later + 1, toFake: ['Date'] });
+    fontSize$.next(30);
+    await syncAccountSettings();
+    vi.useRealTimers();
+
+    expect(remote()?.values['reader.desktop.fontSize']).toBe(30);
+    expect(remote()?.values['reader.desktop.viewMode']).toBe('sideways');
   });
 
   it('merges the usable connections of a malformed list and keeps unknown providers', async () => {

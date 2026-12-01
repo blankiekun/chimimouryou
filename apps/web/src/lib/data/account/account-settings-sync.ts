@@ -406,7 +406,10 @@ function recordEntryChanges(key: string, value: unknown) {
 
   new Set([...Object.keys(previous), ...Object.keys(next)]).forEach((id) => {
     if (JSON.stringify(previous[id]) !== JSON.stringify(next[id])) {
-      times[id] = id in next ? now : -now;
+      // Past the last synced time, so a slow device clock still wins with its newer change.
+      const time = Math.max(now, Math.abs(times[id] || 0) + 1);
+
+      times[id] = id in next ? time : -time;
     }
   });
   entryValues[key] = next;
@@ -486,10 +489,11 @@ async function mergeSettings(file: Partial<SettingsDocument> | undefined) {
   });
 
   entries.forEach(({ key, storageKey, store }) => {
-    if (key in remote.values && !(key in remoteValues)) return;
-
     const remoteTime = remote.modified[key] || 0;
     const localTime = localTimes[key] || 0;
+
+    // Malformed: kept until a newer change here, which goes to the upload below.
+    if (key in remote.values && !(key in remoteValues) && !(localTime > remoteTime)) return;
     const newDefault = replacedOldDefaultTheme(key, remote.values[key], remoteTime);
 
     if (newDefault) {
@@ -501,7 +505,7 @@ async function mergeSettings(file: Partial<SettingsDocument> | undefined) {
     const merge = mergedSettings[key];
     const entrySetting = entrySettings[key];
 
-    if (entrySetting && key in remote.values) {
+    if (entrySetting && key in remoteValues) {
       const { merged, times } = mergeEntries(
         entrySetting.toMap(store.getValue()),
         entrySetting.toMap(remoteValues[key]),
@@ -524,7 +528,7 @@ async function mergeSettings(file: Partial<SettingsDocument> | undefined) {
 
       localEntryTimes[key] = times;
       localTimes[key] = remote.modified[key];
-    } else if (merge && key in remote.values) {
+    } else if (merge && key in remoteValues) {
       const merged = merge(store.getValue(), remoteValues[key], localValues, remoteValues);
 
       applyRemoteValue(store, merged);
@@ -536,7 +540,7 @@ async function mergeSettings(file: Partial<SettingsDocument> | undefined) {
       }
 
       localTimes[key] = remote.modified[key];
-    } else if (key in remote.values && (newDefault || remoteTime >= localTime)) {
+    } else if (newDefault || (key in remoteValues && remoteTime >= localTime)) {
       applyRemoteValue(store, newDefault || remoteValues[key]);
       localTimes[key] = remote.modified[key];
     } else if (localTime > remoteTime || window.localStorage.getItem(storageKey) !== null) {
@@ -653,7 +657,10 @@ export function startSettingsSync(user: AccountUser | null) {
     }
 
     if (!recorded) {
-      writeChangeTimes({ ...readChangeTimes(), [key]: Date.now() });
+      const times = readChangeTimes();
+
+      // Past the last synced time, so a slow device clock still wins with its newer change.
+      writeChangeTimes({ ...times, [key]: Math.max(Date.now(), (times[key] || 0) + 1) });
       scheduleUpload();
     }
   });
