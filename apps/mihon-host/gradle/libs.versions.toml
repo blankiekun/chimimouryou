@@ -16,6 +16,7 @@ okhttp-brotli = { module = "com.squareup.okhttp3:okhttp-brotli", version.ref = "
 okhttp-zstd = { module = "com.squareup.okhttp3:okhttp-zstd", version.ref = "okhttp" }
 jsoup = "org.jsoup:jsoup:1.23.2"
 injekt = "uy.kohesive.injekt:injekt-core:1.16.1"
+junit = "junit:junit:4.13.2"
 
 [bundles]
 runtime = ["coroutines", "serialization-json", "serialization-json-okio", "serialization-protobuf", "okhttp", "okhttp-brotli", "okhttp-zstd", "jsoup", "injekt"]

@@ -60,6 +60,7 @@ dependencies {
     implementation "com.google.android.gms:play-services-auth:$playServicesAuthVersion"
     implementation project(':capacitor-cordova-android-plugins')
     githubImplementation project(':mihon-core')
+    testImplementation libs.junit
 }
 
 apply from: 'capacitor.build.gradle'

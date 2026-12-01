@@ -277,7 +277,8 @@ jobs:
           # compileSdk 37 (variables.gradle): Gradle's own download of it fails that run, so fetch it first.
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.0' > /dev/null
           pnpm exec cap sync android
-          cd android && ./gradlew --no-daemon assembleGithubDebug
+          # The address fences (PublicAddressPluginTest, GuardTest) run here too.
+          cd android && ./gradlew --no-daemon assembleGithubDebug testGithubDebugUnitTest :mihon-core:test
 
       - name: Upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
