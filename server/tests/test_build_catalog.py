@@ -116,12 +116,12 @@ class MangaTest(unittest.TestCase):
             self.assertEqual(catalog.manga_pages(archive), ['1.png', '2.jpg', '10.jpg'])
 
     def test_only_image_archives_are_manga(self):
-        self.assertEqual(catalog.book_kind(self.archive(['1.jpg', '2.jpg', 'a.txt']), 'ZIP'), 'book')
-        self.assertIsNone(catalog.book_kind(self.archive(['book.epub']), 'ZIP'))
+        self.assertEqual(catalog.book_kind_and_pages(self.archive(['1.jpg', '2.jpg', 'a.txt']), 'ZIP')[0], 'book')
+        self.assertIsNone(catalog.book_kind_and_pages(self.archive(['book.epub']), 'ZIP')[0])
 
     def test_onscripter_games_are_listed(self):
         game = self.archive(['Game/0.txt', 'Game/arc.nsa', 'Game/arc1.nsa'])
-        self.assertEqual(catalog.book_kind(game, 'ZIP'), 'vn')
+        self.assertEqual(catalog.book_kind_and_pages(game, 'ZIP')[0], 'vn')
 
 
 class VnFolderTest(unittest.TestCase):
@@ -144,6 +144,18 @@ class VnFolderTest(unittest.TestCase):
             os.makedirs(os.path.join(os.fsencode(vn_dir), name))
             open(os.path.join(os.fsencode(vn_dir), name, b'0.txt'), 'w').close()
         self.assertEqual([game['title'] for game in catalog.vn_games(vn_dir)], ['ノベル'])
+
+    @unittest.skipIf(os.geteuid() == 0, 'root reads any folder')
+    def test_an_unreadable_game_folder_is_skipped(self):
+        vn_dir = tempfile.mkdtemp()
+        for name in ('Locked', 'ノベル'):
+            os.makedirs(os.path.join(vn_dir, name))
+            open(os.path.join(vn_dir, name, '0.txt'), 'w').close()
+        os.chmod(os.path.join(vn_dir, 'Locked'), 0)
+        try:
+            self.assertEqual([game['title'] for game in catalog.vn_games(vn_dir)], ['ノベル'])
+        finally:
+            os.chmod(os.path.join(vn_dir, 'Locked'), 0o755)
 
     # Catches a nested non-UTF-8 folder reaching `file`: writing the catalog raises, so no rebuild ever lands.
     def test_a_game_whose_script_folder_is_not_utf8_is_skipped(self):

@@ -675,7 +675,7 @@ def browse(account: str, site: str, kind: str, query: dict) -> dict:
         except (fetcher.FetchError, LookupError, ValueError) as error:
             raise ApiError(503, str(error)) from error
         now = time.monotonic()
-        for old in [k for k, (at, _) in _searches.items() if now - at >= SEARCH_SECONDS]:
+        for old in [k for k, (at, _) in list(_searches.items()) if now - at >= SEARCH_SECONDS]:
             _searches.pop(old, None)
         if len(_searches) >= SEARCH_CACHED:
             _searches.pop(next(iter(_searches)), None)

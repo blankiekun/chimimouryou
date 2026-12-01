@@ -153,8 +153,14 @@ def vn_games(vn_dir: str) -> list[dict]:
     for entry in sorted(os.scandir(vn_dir), key=lambda e: e.name):
         if not entry.is_dir() or entry.name.startswith('.'):
             continue
-        root = vn_root(entry.path)
-        if not root:
+        try:
+            root = vn_root(entry.path)
+            if not root:
+                continue
+            cover = next((name for name in os.listdir(entry.path) if name.lower() in VN_COVERS), '')
+            added = int(entry.stat().st_mtime * 1000)
+        except OSError as error:  # e.g. a folder copied in by root with mode 700: skip it, not the whole build
+            print(f'skipping unreadable game folder {entry.path!r}: {error}', file=sys.stderr)
             continue
         file = os.path.relpath(root, vn_dir)  # the game's folder, and the script's if one level down
         try:
@@ -162,7 +168,6 @@ def vn_games(vn_dir: str) -> list[dict]:
         except UnicodeEncodeError:  # not UTF-8 (e.g. raw Shift JIS): can't be listed or served
             print(f'skipping game folder with a non-UTF-8 name: {file!r}', file=sys.stderr)
             continue
-        cover = next((name for name in os.listdir(entry.path) if name.lower() in VN_COVERS), '')
         games.append({
             'id': -(zlib.crc32(entry.name.encode()) & 0x7fffffff) or -1,
             'key': f'vn:{entry.name}',
@@ -175,7 +180,7 @@ def vn_games(vn_dir: str) -> list[dict]:
             'rating': None,
             'publisher': '',
             'published': None,
-            'added': int(entry.stat().st_mtime * 1000),
+            'added': added,
             'format': 'VN',
             'vn': True,
             'size': 0,
@@ -243,14 +248,10 @@ def vn_mtime(vn_dir: str) -> float:
     return max(times)
 
 
-def book_kind(file_path: str, fmt: str) -> str | None:
-    """'vn' for a CBZ/ZIP holding an ONScripter game, 'book' for anything else usable. None skips it: missing
-    files, non-zip EPUB/HTMLZ, e.g. macOS '._' resource forks, and CBZ/ZIP files that aren't mostly images."""
-    return book_kind_and_pages(file_path, fmt)[0]
-
-
 def book_kind_and_pages(file_path: str, fmt: str) -> tuple[str | None, int | None]:
-    """book_kind, and a manga's page count (None for anything else)."""
+    """'vn' for a CBZ/ZIP holding an ONScripter game, 'book' for anything else usable, with a manga's page count
+    (None for anything else). A None kind skips it: missing files, non-zip EPUB/HTMLZ, e.g. macOS '._' resource
+    forks, and CBZ/ZIP files that aren't mostly images."""
     try:
         if fmt in MANGA_FORMATS:
             with zipfile.ZipFile(file_path) as archive:
