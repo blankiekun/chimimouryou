@@ -209,6 +209,11 @@ describe('social', () => {
     expect(bodies.slice(2).flatMap((body) => body.books as unknown[])).toEqual([
       expect.objectContaining({ kind: 'hidden', key: '', title: '' })
     ]);
+
+    // A book read here while signed in may be on the hub: hiding it removes it at once.
+    noteReading('Book C', 10, 100);
+    setBookHidden('Book C', true);
+    await vi.waitFor(() => expect(urls.join()).toContain(`/v1/finished/${bookKey('Book C')}`));
   }, 15000);
 
   // Bug: finishing needed the book's earlier position in the 3 current books, so a book that left

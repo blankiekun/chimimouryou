@@ -216,23 +216,22 @@ export function setBookHidden(title: string, hide: boolean) {
   if (hide) {
     finishedPending$.next(finishedPending$.getValue().filter((book) => book.key !== key));
     lastPush = { at: 0, title: '' };
-    takeOffHub(title, key).catch(() => {});
+    takeOffHub(key).catch(() => {});
   }
 }
 
 /**
  * A book just hidden leaves the hub: its finished entry and events, and its current row with a
- * push. A failure leaves them until the next push: its row, and sweepHidden for the rest. A book
- * never read here is not named to the hub: sweepHidden finds it if another device shared it.
+ * push. A failure leaves them until the next push: its row, and sweepHidden for the rest. Only a
+ * book read here while signed in to this hub account is named; any other (read before sign-up,
+ * finished, or shared by another device) is left to sweepHidden, which reads the profile.
  */
-async function takeOffHub(title: string, key: string) {
+async function takeOffHub(key: string) {
   if (!socialSession$.getValue() || !enabledPlugins$.getValue().includes('social')) return;
-
-  const { database } = await import('$lib/data/store');
 
   if (
     !currentBooks$.getValue().some((book) => book.key === key) &&
-    !(await database.getStatisticsForBook(title)).length
+    !belowSeen$.getValue().includes(key)
   ) {
     return;
   }

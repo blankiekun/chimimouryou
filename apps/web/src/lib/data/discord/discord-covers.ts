@@ -156,6 +156,10 @@ export function hubCover(title: string) {
   }).then(
     (url) => {
       if (url) Object.assign(entry, { tries: 0, retryAt: Date.now() + recheckAfter });
+      // A recheck that found nothing (gone, or the lookup failed) is tried once more 5 minutes on.
+      else if (cached?.tries === 0 && !('retryAt' in entry)) {
+        Object.assign(entry, { retryAt: Date.now() + retryAfter });
+      }
       return url;
     },
     () => undefined

@@ -22,7 +22,7 @@ import {
   type DiscordKind
 } from '$lib/data/discord/discord-template';
 import { discordOptions } from '$lib/data/discord/discord-settings';
-import { hubFetch, hubOrigin, socialSession$ } from '$lib/data/social/social-account';
+import { hubFetch, hubOrigin, signingOut, socialSession$ } from '$lib/data/social/social-account';
 import { enabledPlugins$ } from '$lib/plugins/plugin-settings';
 
 const addonUrl = 'http://127.0.0.1:41918';
@@ -45,6 +45,7 @@ export const relayAllowed = () => {
     plugins.includes('social') &&
     options.show &&
     options.relay &&
+    !signingOut &&
     !!socialSession$.getValue()
   );
 };

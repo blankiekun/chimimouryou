@@ -201,11 +201,19 @@ function forget() {
   window.localStorage.removeItem('socialFinishedPending');
 }
 
+/** True while logOut runs: the Discord relay sends no new status meanwhile */
+export let signingOut = false;
+
 export async function logOut() {
-  // the hub keeps presence past a plain logout, and the relay can only DELETE while signed in
-  await (await import('$lib/data/discord/discord-relay')).relayClear();
-  await hubFetch('/v1/logout', 'POST').catch(() => {});
-  forget();
+  signingOut = true;
+  try {
+    // the hub keeps presence past a plain logout, and the relay can only DELETE while signed in
+    await (await import('$lib/data/discord/discord-relay')).relayClear();
+    await hubFetch('/v1/logout', 'POST').catch(() => {});
+    forget();
+  } finally {
+    signingOut = false;
+  }
 }
 
 /** Ends every session of the account, this one too. */
