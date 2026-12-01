@@ -187,6 +187,12 @@ jobs:
       - name: Discord companion (Anki add-on) tests
         run: python -m unittest discover -s apps/anki-discord/tests
 
+      - name: KOReader plugin stats check
+        working-directory: apps/koreader
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q luajit
+          luajit tools/stats-check.lua chimimouryou.koplugin
+
       - name: Render the nginx config and check it with nginx -t
         # The web image's nginx; the optional blocks (Audiobookshelf, trusted networks) set so they are checked too.
         run: |

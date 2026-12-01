@@ -75,5 +75,6 @@ The token is kept in KOReader's settings folder (`settings/chimimouryou.lua`) an
 - `luajit tools/stats-check.lua chimimouryou.koplugin` checks the day start, the pending reading
   time (a lost PUT answer), the mirror, the statistics summary, the Home settings,
   `X-Expected-Account`, manga pages, the no-dialog jump and which books the Reading folder downloads and deletes, with KOReader's modules stubbed.
+  CI runs it (Server scripts).
 
 GPL-3.0-or-later. KOReader itself is AGPL-3.0; the GPLv3 allows the combination (section 13).
