@@ -54,7 +54,7 @@ const paceDays = 28;
 /** The rank; with `today` (the date key) also the pace for the estimates, which costs more. */
 export async function loadReadingRank(statistics: BooksDbStatistic[], today?: string) {
   const [books, anki, marks] = await Promise.all([
-    readBooks(),
+    readBooks().catch(() => []),
     ankiKnownWords$.getValue() ? getKnownWords().catch(() => undefined) : undefined,
     getWordMarks().catch(() => ({}) as WordMarks)
   ]);
