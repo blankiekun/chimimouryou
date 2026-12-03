@@ -261,10 +261,14 @@ export interface DesktopOverlay {
   ): Promise<OverlaySettings & { restart: boolean; nextStart?: boolean }>;
   /** Adjust mode: the text box area can be moved and resized; false when no overlay is open */
   edit(on: boolean): Promise<boolean>;
-  /** Overlay page: the parts that take the mouse (window coordinates), or all of it (`solid`) */
+  /**
+   * Overlay page: the parts that take the mouse (window coordinates), or all of it (`solid`);
+   * `reading`: the pointer is on the text or a popup, so Shift is Yomitan's, not the game's
+   */
   setRects(
     rects: { x: number; y: number; width: number; height: number }[],
-    solid: boolean
+    solid: boolean,
+    reading: boolean
   ): Promise<void>;
   /** Overlay page: the adjusted area, saved for this game on this computer */
   setArea(area: OverlayArea): Promise<void>;

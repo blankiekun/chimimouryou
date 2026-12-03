@@ -31,10 +31,12 @@ import {
   type SamplerName
 } from '$lib/data/ai/ai-providers';
 import {
+  reasoningEfforts,
   redactSecret,
   type AiConnection,
   type AiSamplers,
-  type AiTextFeature
+  type AiTextFeature,
+  type ReasoningEffort
 } from '$lib/data/ai/ai-settings';
 
 export interface ChatMessage {
@@ -91,6 +93,25 @@ function cachedModel(connectionId: string, model: string) {
   return aiConnectionCache$.getValue()[connectionId]?.models?.find((m) => m.id === model);
 }
 
+/** The thinking levels the model's list gives it; undefined when not known. */
+export function listedEfforts(connectionId: string, model: string) {
+  return cachedModel(connectionId, model)?.efforts;
+}
+
+/** The level a model gets for a chosen one: itself, or the nearest it takes (off: its lowest). */
+export function nearestEffort(wanted: ReasoningEffort, listed?: string[]) {
+  const at = (effort: string) => reasoningEfforts.indexOf(effort as ReasoningEffort);
+  const taken = listed?.filter((effort) => at(effort) > 0);
+
+  if (!taken?.length || (wanted === 'off' && listed?.includes('none'))) {
+    return wanted;
+  }
+
+  return taken.sort(
+    (a, b) => Math.abs(at(a) - at(wanted)) - Math.abs(at(b) - at(wanted)) || at(a) - at(b)
+  )[0] as ReasoningEffort;
+}
+
 /** The request body: model, messages, stream and the settings the model accepts. */
 export function chatBody(
   provider: AiProvider,
@@ -99,7 +120,9 @@ export function chatBody(
   accepted: string[],
   messages: ChatMessage[],
   /** OpenRouter's reasoning.mandatory for this model; undefined when not known */
-  reasoningMandatory?: boolean
+  reasoningMandatory?: boolean,
+  /** The model's thinking levels; undefined when not known */
+  efforts?: string[]
 ) {
   const body: Record<string, unknown> = { model, messages, stream: !!params.stream };
 
@@ -109,20 +132,26 @@ export function chatBody(
     }
   });
 
-  if (params.reasoning && params.reasoning !== 'off' && accepted.includes('reasoning')) {
+  const effort = params.reasoning && nearestEffort(params.reasoning, efforts);
+
+  if (effort && effort !== 'off' && accepted.includes('reasoning')) {
     if (provider.id === 'openrouter') {
-      body.reasoning = { effort: params.reasoning };
+      body.reasoning = { effort };
     } else {
-      body.reasoning_effort = params.reasoning;
+      body.reasoning_effort = effort;
     }
   } else if (
+    effort === 'off' &&
     provider.id === 'openrouter' &&
     accepted.includes('reasoning') &&
     reasoningMandatory === false
   ) {
-    // Models that think by default spend max_tokens on it. A model list cached before the flag
-    // existed leaves it undefined: send nothing, since mandatory models reject this.
+    // A model list cached before the flag existed leaves it undefined: send nothing, since
+    // mandatory models reject this.
     body.reasoning = { enabled: false };
+  } else if (effort === 'off' && provider.id === 'nanogpt' && efforts?.includes('none')) {
+    // As above: off is a level of its own there, which not every model takes.
+    body.reasoning_effort = 'none';
   }
 
   return body;
@@ -328,7 +357,8 @@ async function sendChat(
           params,
           acceptedParams(provider, connectionId, model),
           messages,
-          cachedModel(connectionId, model)?.mandatory
+          cachedModel(connectionId, model)?.mandatory,
+          listedEfforts(connectionId, model)
         )
       ),
       signal
@@ -365,7 +395,7 @@ function checkFinish(choice: { finish_reason?: string } | undefined) {
   if (choice?.finish_reason === 'length') {
     throw new AiError(
       'Answer cut off',
-      'The answer hit the Max answer length limit. Raise it in Settings → AI, or set Reasoning effort to Off.'
+      'The answer hit its length limit (Max answer length, or the model’s own). Raise it in Settings → AI, or choose a lower Reasoning effort.'
     );
   }
 }
@@ -457,7 +487,13 @@ export function chat(
 function toModel(provider: AiProvider, raw: any): AiModel {
   const id = String(raw.id ?? raw.name ?? '').replace(/^models\//, '');
   const prompt = raw.pricing?.prompt;
-  const price = prompt === undefined ? undefined : Number(prompt) * 1e6;
+  // NanoGPT's prices are per million tokens already.
+  const tokens = raw.pricing?.unit === 'per_million_tokens' ? 1 : 1e6;
+  const price = prompt === undefined ? undefined : Number(prompt) * tokens;
+  const efforts =
+    raw.reasoning_efforts ??
+    raw.reasoning?.supported_efforts ??
+    (provider.id === 'openrouter' && raw.reasoning ? ['low', 'medium', 'high'] : undefined);
 
   return {
     id,
@@ -468,7 +504,17 @@ function toModel(provider: AiProvider, raw: any): AiModel {
       provider.id === 'openrouter'
         ? id.endsWith(':free') || (prompt === '0' && raw.pricing?.completion === '0')
         : !!provider.free || isLocalProvider(provider),
-    params: Array.isArray(raw.supported_parameters) ? raw.supported_parameters : undefined,
+    params: Array.isArray(raw.supported_parameters)
+      ? raw.supported_parameters
+      : provider.id === 'nanogpt' && raw.capabilities?.reasoning === false
+        ? provider.params.filter((name) => name !== 'reasoning')
+        : undefined,
+    // OpenRouter lists no 'none': off is a switch of its own there.
+    efforts: !Array.isArray(efforts)
+      ? undefined
+      : provider.id === 'openrouter' && !raw.reasoning?.mandatory
+        ? ['none', ...efforts]
+        : efforts,
     mandatory: provider.id === 'openrouter' ? raw.reasoning?.mandatory === true : undefined
   };
 }
@@ -508,7 +554,7 @@ export async function loadModels(connection: AiConnection, key = connectionKey(c
     } else if (provider.models) {
       models = provider.models.map((id) => ({ id }));
     } else {
-      const body = await fetchJson(provider, baseUrl, '/models', key);
+      const body = await fetchJson(provider, baseUrl, provider.modelsPath ?? '/models', key);
       const list: any[] = Array.isArray(body) ? body : (body.data ?? body.models ?? []);
 
       models = list
@@ -567,11 +613,10 @@ export async function testConnection(connection: AiConnection, key = connectionK
         models[0]?.id ||
         '';
 
-      await requestChat(
-        { connection, provider, key, model, params: { max_tokens: 16, stream: false } },
-        [{ role: 'user', content: 'Reply with OK.' }]
-      ).catch((error) => {
-        // A thinking model may spend all 16 tokens before answering: it still answered.
+      await requestChat({ connection, provider, key, model, params: { stream: false } }, [
+        { role: 'user', content: 'Reply with OK.' }
+      ]).catch((error) => {
+        // A thinking model may stop before answering: it still answered.
         if (!(error instanceof AiError && error.title === 'Empty answer')) {
           throw error;
         }

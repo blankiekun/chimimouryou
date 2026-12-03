@@ -62,7 +62,7 @@ describe('features', () => {
       inherited: true,
       model: 'gemini-flash-lite-latest'
     });
-    expect(featureParams('lore')).toMatchObject({ temperature: 0.2, stream: false });
+    expect(featureParams('lore')).toMatchObject({ context: 20_000, stream: false });
   });
 
   it('turn off a setting with null', () => {

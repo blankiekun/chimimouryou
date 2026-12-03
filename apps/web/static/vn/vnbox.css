@@ -108,6 +108,9 @@ canvas {
    measured in this font. */
 #page-text .cells {
   font-family: monospace;
+  /* Else 。」, 」「 and って are set closer, and the rest of the line moves left. */
+  text-spacing-trim: space-all;
+  font-kerning: none;
   text-orientation: upright;
 }
 

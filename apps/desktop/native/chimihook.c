@@ -18,7 +18,8 @@
 // A started process that is a launcher (no window of its own while a process it started has one,
 // or it exits with one still running) hands over: that process is the game from then on.
 // Commands on stdin, one per line: "insert <hook code>" inserts an H-code or R-code into the game
-// (Luna_InsertHookCode), answered by {"type":"hookcode","code","ok"}.
+// (Luna_InsertHookCode), answered by {"type":"hookcode","code","ok"}; "shift 1" keeps Shift from the
+// game (Yomitan's scan key, while the pointer is on the overlay's text) until "shift 0".
 // Lines: {"type":"text","thread":{pid,addr,ctx,ctx2,hookcode,name},"sentence":"…"}; also "thread"
 // (a new thread), "inject", "connect", "disconnect", "error" {message}, "window" {hwnd, xid, title,
 // x, y, width, height, active, minimized} (the game's main window, on change; xid: Wine's X11
@@ -250,13 +251,16 @@ static BOOL CALLBACK listWindow(HWND hwnd, LPARAM data) {
   return TRUE;
 }
 
-// Main's commands, one per line on stdin: "insert <hook code>".
+static volatile BOOL keepShift;
+
+// Main's commands, one per line on stdin: "insert <hook code>", "shift 0|1". host: NULL with --no-hook.
 static DWORD WINAPI readCommands(LPVOID host) {
-  InsertCodeFn insert = (InsertCodeFn)GetProcAddress((HMODULE)host, "Luna_InsertHookCode");
+  InsertCodeFn insert = host ? (InsertCodeFn)GetProcAddress((HMODULE)host, "Luna_InsertHookCode") : NULL;
   char line[2048];
   while (fgets(line, sizeof line, stdin)) {
     line[strcspn(line, "\r\n")] = 0;
     wchar_t code[1024];
+    if (!strncmp(line, "shift ", 6)) keepShift = line[6] == '1';
     if (strncmp(line, "insert ", 7) || !MultiByteToWideChar(CP_UTF8, 0, line + 7, -1, code, 1024)) continue;
     BOOL ok = insert && insert(gamePid, code);
     EnterCriticalSection(&out);
@@ -311,7 +315,7 @@ static LRESULT CALLBACK mouseHook(int code, WPARAM w, LPARAM l) {
   return CallNextHookEx(NULL, code, w, l);
 }
 
-static BOOL keyHeld[256];
+static BOOL keyHeld[256], keyKept[256];
 static LRESULT CALLBACK keyHook(int code, WPARAM w, LPARAM l) {
   if (code == HC_ACTION) {
     DWORD vk = ((KBDLLHOOKSTRUCT *)l)->vkCode & 0xff;
@@ -320,7 +324,12 @@ static LRESULT CALLBACK keyHook(int code, WPARAM w, LPARAM l) {
     BOOL modifier = vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT || vk == VK_CONTROL || vk == VK_LCONTROL ||
                     vk == VK_RCONTROL || vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU || vk == VK_LWIN || vk == VK_RWIN;
     if (down && !keyHeld[vk] && !modifier && ofGame(GetForegroundWindow())) inputEvent();
+    // A Shift pressed over the overlay's text stays from the game to its release, one the game
+    // already has isn't taken from it. Under Wine the overlay still sees it: it's the X server's.
+    if (down && !keyHeld[vk])
+      keyKept[vk] = keepShift && (vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT) && ofGame(GetForegroundWindow());
     keyHeld[vk] = down;
+    if (keyKept[vk]) return 1;
   }
   return CallNextHookEx(NULL, code, w, l);
 }
@@ -517,7 +526,7 @@ int wmain(int argc, wchar_t **argv) {
     printf("{\"type\":\"inject\",\"pid\":%lu,\"bits\":%d,\"ok\":%s}\n", pid, wow ? 32 : 64, ok ? "true" : "false"); fflush(stdout);
     LeaveCriticalSection(&out);
   }
-  if (hook) CloseHandle(CreateThread(NULL, 0, readCommands, host, 0, NULL));
+  CloseHandle(CreateThread(NULL, 0, readCommands, host, 0, NULL));
   WaitForSingleObject(proc, INFINITE);
   Sleep(800); // last lines flush
   EnterCriticalSection(&out); printf("{\"type\":\"exit\"}\n"); fflush(stdout); LeaveCriticalSection(&out);

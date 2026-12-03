@@ -16,6 +16,7 @@ import * as ort from 'onnxruntime-web';
 // which textspot8's requantisation needs.
 import ortMjs from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url';
 import ortWasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
+import { type ColumnGrid, columnGrids, evenCells, fitCells, type GlyphShapes } from './fit-cells';
 
 export interface VnOcrChar {
   text: string;
@@ -711,14 +712,52 @@ function alignMap(src: string[], dst: string[]) {
   return out;
 }
 
+/** A line while it is read; `even` can't leave the worker. */
+type ReadLine = VnOcrLine & { even?: (chars: VnOcrChar[]) => VnOcrChar[] };
+
+/** A hook line's characters that have a glyph. */
+const hookChars = (hook: string) => [...hook].filter((ch) => !/\s/u.test(ch));
+
+/**
+ * A column's characters, per glyph, from what was read in each: its glyphs are characters of the
+ * hook's line in a row, so where enough of them agree, one read wrongly, in the glyph beside its own
+ * or not at all still gets its character. Otherwise as read. `matches`: how many agree.
+ */
+function columnText(read: string[][], hook: string[]) {
+  const folded = hook.map(fold);
+  const own = read.map((texts) => texts.map(fold));
+  let matches = 0;
+  let from = 0;
+
+  for (let start = 1 - read.length; start < hook.length; start += 1) {
+    // One read in the glyph beside its own counts half: else the whole column could lie one off.
+    const agree = own.reduce((sum, texts, i) => {
+      const wanted = folded[start + i];
+      const beside = own[i - 1]?.includes(wanted) || own[i + 1]?.includes(wanted);
+
+      return sum + (texts.includes(wanted) ? 1 : beside ? 0.5 : 0);
+    }, 0);
+
+    if (agree > matches) [matches, from] = [agree, start];
+  }
+  const enough = matches >= Math.max(Math.min(2, read.length), read.length / 3);
+
+  return {
+    matches,
+    texts: read.map((texts, i) =>
+      enough && hook[from + i] ? [hook[from + i]] : texts.length ? texts : ['\ufffd']
+    )
+  };
+}
+
 /**
  * The hook line's characters in the cells of the OCR'd dialogue and name lines they align to (an
  * unaligned one shares its neighbour's cell, as vocr_onnx.place); [] when fewer than half of them
  * match an OCR'd character, so the caller keeps its guess.
  */
-function placeHook(hook: string, lines: VnOcrLine[]): VnOcrLine[] {
+function placeHook(hook: string, lines: ReadLine[]): ReadLine[] {
   const src = lines.flatMap((line, index) => line.chars.map((char) => ({ char, index })));
-  const dst = [...hook].filter((ch) => !/\s/u.test(ch));
+  const dst = hookChars(hook);
   const map = alignMap(
     src.map(({ char }) => char.text),
     dst
@@ -726,7 +765,7 @@ function placeHook(hook: string, lines: VnOcrLine[]): VnOcrLine[] {
   const equal = map.filter((i, j) => i >= 0 && fold(src[i].char.text) === fold(dst[j])).length;
 
   if (!dst.length || 2 * equal < dst.length) return [];
-  const out: VnOcrLine[] = [];
+  const out: ReadLine[] = [];
 
   const cellOf = dst.map((_, j) =>
     map[j] >= 0 ? map[j] : (map.slice(0, j).findLast((k) => k >= 0) ?? map.find((k) => k >= 0))
@@ -844,155 +883,155 @@ function extent(counts: number[]): [number, number] | undefined {
   return first < 0 ? undefined : [first, counts.findLastIndex((v) => v > floor) + 1];
 }
 
-/** The runs of ink along a line: [start, end) of each stretch with no blank between. */
-function inkRuns(counts: number[]) {
-  const runs: [number, number][] = [];
+/** A box of `g`'s in the frame at its own size (`scale` from it to `g`). */
+function fullCrop(full: Grey, scale: number, [x, y, w, h]: VnOcrLine['box']) {
+  const left = Math.floor(x / scale);
+  const top = Math.floor(y / scale);
+  const width = Math.min(full.width - left, Math.ceil(w / scale));
+  const height = Math.min(full.height - top, Math.ceil(h / scale));
 
-  counts.forEach((v, x) => {
-    if (!v) return;
-    const last = runs[runs.length - 1];
-
-    if (last?.[1] === x) last[1] = x + 1;
-    else runs.push([x, x + 1]);
-  });
-  return runs;
+  return { grey: crop(full, left, top, width, height), left, top };
 }
 
 /**
- * The recognizer's cells lie halfway between its character centres, which moves them around any
- * glyph of another width. Here each character takes the run or runs of ink (は is two) nearest its
- * cell, at the least cost over the whole line, and its cell becomes that ink's: a line whose
- * glyphs touch has too few runs and keeps the recognizer's cells.
+ * The ink in each row of a vertical line. The spotter's box (rows `from` to `to`) can end short of
+ * the line's first or last glyph, so ink a small gap from it counts too, and nothing further off.
  */
-function fitCells(chars: VnOcrChar[], counts: number[], em: number) {
-  const runs = inkRuns(counts);
-  const n = chars.length;
-  const k = runs.length;
+function columnRows(counts: number[], from: number, to: number, size: number) {
+  const floor = Math.max(...counts) / 20;
+  const rows = counts.map((v) => (v > floor ? v : 0));
+  const reach = (at: number, step: number) => {
+    let edge = at;
 
-  if (!n || k < n) return chars;
-  const most = 8;
-  const cost = Array.from({ length: n + 1 }, () => new Array<number>(k + 1).fill(Infinity));
-  const from = Array.from({ length: n + 1 }, () => new Array<number>(k + 1).fill(0));
+    for (let y = at; y >= 0 && y < rows.length && Math.abs(y - edge) <= 0.6 * size; y += step)
+      if (rows[y]) edge = y;
+    return edge;
+  };
+  const [first, last] = [reach(from, -1), reach(to - 1, 1)];
 
-  cost[0][0] = 0;
-  for (let i = 1; i <= n; i += 1) {
-    const { text, x0, x1 } = chars[i - 1];
-    const group = charGroup(text);
-    const middle = (x0 + x1) / 2;
-
-    for (let b = i; b <= k - (n - i); b += 1) {
-      for (let a = Math.max(i - 1, b - most); a < b; a += 1) {
-        if (cost[i - 1][a] === Infinity) continue;
-        const width = runs[b - 1][1] - runs[a][0];
-        const off = (runs[a][0] + runs[b - 1][1]) / 2 - middle;
-        // Wider than a character can't be one; a full glyph is rarely under 60 % of its square.
-        const wide = Math.max(0, width - em * (group === 7 ? 0.85 : 1.05));
-        const thin = group === 0 ? Math.max(0, em * 0.6 - width) : 0;
-        const total = cost[i - 1][a] + off * off + 4 * wide * wide + 4 * thin * thin;
-
-        if (total < cost[i][b]) {
-          cost[i][b] = total;
-          from[i][b] = a;
-        }
-      }
-    }
-  }
-  if (cost[n][k] === Infinity) return chars;
-  const bounds = new Array<number>(n + 1);
-
-  bounds[n] = k;
-  for (let i = n; i > 0; i -= 1) bounds[i - 1] = from[i][bounds[i]];
-  const out = chars.map((char) => ({ ...char }));
-
-  for (let i = 0; i < n; i += 1) {
-    const start = runs[bounds[i]][0];
-
-    // A cut meets the next glyph's ink, or the last one's before an opening bracket, whose ink
-    // sits at the right of its square; 。 and the like keep their blank right half that way.
-    if (i === 0) out[0].x0 = charGroup(out[0].text) === 2 ? chars[0].x0 : start;
-    else {
-      const end = runs[bounds[i] - 1][1];
-      const cut = charGroup(out[i].text) === 2 ? end : start;
-
-      out[i - 1].x1 = cut;
-      out[i].x0 = cut;
-    }
-  }
-  if (charGroup(out[n - 1].text) !== 1) out[n - 1].x1 = runs[k - 1][1];
-  return out;
-}
-
-/** A column's character pitch: the row ink's best repeat near the glyphs' width. */
-function columnPitch(counts: number[], size: number) {
-  let best = size;
-  let bestScore = -1;
-
-  for (let p = Math.round(size * 0.8); p <= Math.round(size * 1.6); p += 1) {
-    let sum = 0;
-
-    for (let i = 0; i + p < counts.length; i += 1) sum += counts[i] * counts[i + p];
-    const score = sum / Math.max(1, counts.length - p);
-
-    if (score > bestScore) [best, bestScore] = [p, score];
-  }
-  return Math.max(1, best);
+  return rows.map((v, y) => (y >= first && y <= last ? v : 0));
 }
 
 /**
- * A vertical line for the horizontal recognizer (upstream didn't export its vertical one): cut
- * into glyph-sized tiles at the column's pitch and laid side by side, upright, so a position along
- * the strip is the same position down the column.
+ * A vertical line through the horizontal recognizer (upstream didn't export its vertical one): cut
+ * into a tile per character at the column's pitch, laid side by side, upright, with a gap between.
+ * A character's cell is its tile. `full`: the frame at its own size, for a pitch finer than `g`'s px.
+ * Tight glyphs leave the pitch open: of its likeliest grids the one that reads most of `hook` is it.
  */
-function columnStrip(g: Grey, ink: Uint8Array, bg: number): Grey | undefined {
-  const rows = inkCounts(g, ink, true);
-  const across = extent(inkCounts(g, ink, false));
-  const along = extent(rows);
+async function readColumn(
+  recognizer: Recognizer,
+  g: Grey,
+  full: Grey,
+  scale: number,
+  [x, y, w, h]: VnOcrLine['box'],
+  dark: boolean,
+  hook: string[]
+): Promise<VnOcrChar[]> {
+  const above = Math.min(y, w);
+  const part = fullCrop(full, scale, [x, y - above, w, Math.min(g.height - y, h + w) + above]);
+  const { ink, bg } = inkOf(part.grey, dark);
+  const across = extent(inkCounts(part.grey, ink, false));
 
-  if (!across || !along) return undefined;
-  const { data, width: w, height: h } = g;
-  const pitch = columnPitch(rows, across[1] - across[0]);
-  const pad = Math.max(2, Math.floor(pitch / 6));
-  const height = pitch + 2 * pad;
-  const strip = new Uint8Array(h * height).fill(bg);
-  const left = Math.floor((across[0] + across[1] - pitch) / 2);
+  if (!across) return [];
+  const rows = columnRows(
+    inkCounts(part.grey, ink, true),
+    Math.round(above / scale),
+    Math.round((above + h) / scale),
+    across[1] - across[0]
+  );
+  const left = Math.floor((part.left + across[0]) * scale);
+  const width = Math.min(g.width - left, Math.ceil((across[1] - across[0]) * scale));
+  const advance = width + Math.max(1, Math.round(width / 8));
 
-  for (let top = along[0] % pitch; top < h; top += pitch) {
-    for (let v = 0; v < pitch && top + v < h; v += 1) {
-      for (let u = 0; u < pitch && top + u < h; u += 1) {
-        if (left + u >= 0 && left + u < w) {
-          strip[(pad + v) * h + top + u] = data[(top + v) * w + left + u];
-        }
+  const readGrid = async (grid: ColumnGrid) => {
+    const top = (cell: number) => (part.top + grid.top + cell * grid.pitch) * scale;
+    const height = Math.ceil(grid.pitch * scale);
+    const pad = Math.max(2, Math.floor(height / 6));
+    const strip: Grey = {
+      data: new Uint8Array(grid.count * advance * (height + 2 * pad)).fill(bg),
+      width: grid.count * advance,
+      height: height + 2 * pad
+    };
+
+    for (let cell = 0; cell < grid.count; cell += 1) {
+      const from = Math.round(top(cell));
+
+      for (let v = Math.max(0, -from); v < Math.min(height, g.height - from); v += 1) {
+        const at = (from + v) * g.width + left;
+
+        strip.data.set(
+          g.data.subarray(at, at + width),
+          (pad + v) * strip.width + cell * advance + Math.floor((advance - width) / 2)
+        );
       }
     }
+    const ink = Array.from({ length: grid.count }, (_, cell) => {
+      const [from, to] = [cell, cell + 1].map((at) => Math.round(grid.top + at * grid.pitch));
+
+      return rows.slice(Math.max(0, from), to).reduce((sum, v) => sum + v, 0);
+    });
+    const most = Math.max(...ink);
+    const cells = ink.map((v, cell) => ({ cell, inked: v > most / 50, texts: [] as string[] }));
+
+    for (const { text, x0, x1 } of await readLine(recognizer, strip, dark))
+      cells[Math.min(grid.count - 1, Math.floor((x0 + x1) / 2 / advance))].texts.push(text);
+    const glyphs = cells.filter(({ inked, texts }) => inked || texts.length);
+    const { matches, texts } = columnText(
+      glyphs.map((glyph) => glyph.texts),
+      hook
+    );
+
+    return {
+      matches,
+      chars: glyphs.flatMap(({ cell }, i) =>
+        texts[i].map((text, at) => ({
+          text,
+          x0: top(cell + at / texts[i].length),
+          x1: top(cell + (at + 1) / texts[i].length)
+        }))
+      )
+    };
+  };
+  let best: VnOcrChar[] = [];
+  let most = -Infinity;
+
+  for (const grid of columnGrids(rows, across[1] - across[0])) {
+    const { chars, matches } = await readGrid(grid);
+    // A glyph too few or too many is a miss: a short column's wrong grid can read most of it.
+    const score = matches - (chars.length - matches) / 2;
+
+    if (score > most) [best, most] = [chars, score];
+    if (!hook.length || matches >= 0.9 * chars.length) break;
   }
-  return { data: strip, width: h, height };
+  return best;
 }
 
 /** vocr_onnx.read_region on the whole frame: its lines in reading order. `full`: the frame at its own size, `scale` from it to `g`; given, cells are fitted to its ink (more detail than `g`'s) and vertical lines read too. */
-async function readGrey(spotter: Spotter, recognizer: Recognizer, g: Grey, full?: Grey, scale = 1) {
-  const lines: VnOcrLine[] = [];
+async function readGrey(
+  spotter: Spotter,
+  recognizer: Recognizer,
+  g: Grey,
+  full?: Grey,
+  scale = 1,
+  hook: string[] = []
+) {
+  const lines: ReadLine[] = [];
 
   for (const [x, y, w, h, vertical, , dark, tag] of await spot(spotter, g)) {
     if (vertical && !full) continue;
-    const part = crop(g, x, y, w, h);
-    let strip: Grey | undefined = part;
-
-    if (vertical) {
-      const { ink, bg } = inkOf(part, !!dark);
-
-      strip = columnStrip(part, ink, bg);
-    }
-    if (!strip) continue;
-    const read = await readLine(recognizer, strip, !!dark);
-    const line: VnOcrLine = {
-      text: read.map((char) => char.text).join(''),
+    const chars =
+      vertical && full
+        ? await readColumn(recognizer, g, full, scale, [x, y, w, h], !!dark, hook)
+        : (await readLine(recognizer, crop(g, x, y, w, h), !!dark)).map((char) => ({
+            ...char,
+            x0: char.x0 + x,
+            x1: char.x1 + x
+          }));
+    const line: ReadLine = {
+      text: chars.map((char) => char.text).join(''),
       tag,
       box: [x, y, w, h],
-      chars: read.map((char) => ({
-        ...char,
-        x0: char.x0 + (vertical ? y : x),
-        x1: char.x1 + (vertical ? y : x)
-      }))
+      chars
     };
 
     if (full) fitLine(line, full, scale, !!vertical, !!dark);
@@ -1001,59 +1040,88 @@ async function readGrey(spotter: Spotter, recognizer: Recognizer, g: Grey, full?
   return lines;
 }
 
-/** A line's cells and across-extent from the ink of the full-size frame (in `g`'s px still). */
-function fitLine(line: VnOcrLine, full: Grey, scale: number, vertical: boolean, dark: boolean) {
+const measure = new OffscreenCanvas(1, 1).getContext('2d')!;
+const metrics = (text: string, font = 'sans-serif') => {
+  measure.font = `100px ${font}`;
+  return measure.measureText(text);
+};
+/** How games set half-width characters: each the same, or as these fonts do */
+const halfWidthFonts = [
+  () => 1,
+  ...['sans-serif', 'serif'].map((font) => (text: string) => metrics(text, font).width)
+];
+
+/** Where a font has the ink of a horizontal line's glyphs; `height`: the line's own ink's. */
+function glyphShapes(chars: VnOcrChar[], height: number): GlyphShapes {
+  const boxes = new Map(chars.map(({ text }) => [text, metrics(text)]));
+  const all = [...boxes.values()];
+  const reach =
+    Math.max(...all.map((box) => box.actualBoundingBoxAscent)) +
+    Math.max(...all.map((box) => box.actualBoundingBoxDescent));
+
+  return {
+    ink: (text) => {
+      const box = boxes.get(text)!;
+
+      return [-box.actualBoundingBoxLeft / 100, box.actualBoundingBoxRight / 100];
+    },
+    // Not from a 一 or …: its thickness differs too much between fonts.
+    size: reach > 50 ? (100 * height) / reach : undefined,
+    fonts: halfWidthFonts
+  };
+}
+
+/**
+ * A line's cells and across-extent from the ink of the full-size frame (in `g`'s px still), and
+ * `even`, which puts its final characters, in the frame's own px, on the line's even pitch.
+ */
+function fitLine(line: ReadLine, full: Grey, scale: number, vertical: boolean, dark: boolean) {
   const [x, y, w, h] = line.box;
-  const left = Math.floor(x / scale);
-  const top = Math.floor(y / scale);
-  const part = crop(
-    full,
-    left,
-    top,
-    Math.min(full.width - left, Math.ceil(w / scale)),
-    Math.min(full.height - top, Math.ceil(h / scale))
-  );
+  const { grey: part, left, top } = fullCrop(full, scale, line.box);
   const { ink } = inkOf(part, dark);
   const across = extent(inkCounts(part, ink, !vertical));
-  const start = vertical ? top : left;
   const side = vertical ? left : top;
 
   line.vertical = vertical;
   line.ink = across
     ? [(across[0] + side) * scale, (across[1] + side) * scale]
     : [vertical ? x : y, vertical ? x + w : y + h];
-  if (!across) return;
-  const cells = line.chars.map((char) => ({
-    ...char,
-    x0: char.x0 / scale - start,
-    x1: char.x1 / scale - start
-  }));
+  // A column's cells are its grid's, even already.
+  if (!across || vertical) return;
+  const counts = inkCounts(part, ink, false);
+  const moved = (chars: VnOcrChar[], by: number, times = 1) =>
+    chars.map((char) => ({ ...char, x0: (char.x0 + by) * times, x1: (char.x1 + by) * times }));
 
-  line.chars = fitCells(cells, inkCounts(part, ink, vertical), across[1] - across[0]).map(
-    (char) => ({ ...char, x0: (char.x0 + start) * scale, x1: (char.x1 + start) * scale })
-  );
+  line.even = (chars) =>
+    moved(evenCells(moved(chars, -left), counts, glyphShapes(chars, across[1] - across[0])), left);
+  line.chars = moved(fitCells(moved(line.chars, -left * scale, 1 / scale), counts), left, scale);
 }
 
-async function read({ models: urls, frame, hook, exact }: VnOcrRequest) {
+async function read({ models: urls, frame, hook, exact }: VnOcrRequest): Promise<VnOcrLine[]> {
   const { spotter, recognizer } = await loadModels(urls);
   const { grey, scale } = frameGrey(frame);
   const full = exact ? frameGrey(frame, 1).grey : undefined;
 
   frame.close();
-  const lines = (await readGrey(spotter, recognizer, grey, full, scale)).map((line) => ({
-    ...line,
-    box: line.box.map((v) => v / scale) as VnOcrLine['box'],
-    ink: line.ink?.map((v) => v / scale) as VnOcrLine['ink'],
-    chars: line.chars.map((char) => ({ ...char, x0: char.x0 / scale, x1: char.x1 / scale }))
-  }));
+  const lines = (await readGrey(spotter, recognizer, grey, full, scale, hookChars(hook ?? ''))).map(
+    (line) => ({
+      ...line,
+      box: line.box.map((v) => v / scale) as VnOcrLine['box'],
+      ink: line.ink?.map((v) => v / scale) as VnOcrLine['ink'],
+      chars: line.chars.map((char) => ({ ...char, x0: char.x0 / scale, x1: char.x1 / scale }))
+    })
+  );
+  const placed =
+    hook === undefined
+      ? lines
+      : placeHook(
+          hook,
+          // A choice or a misjudged line can be the hook's too when text goes on the glyphs.
+          exact ? lines : lines.filter(({ tag }) => tag <= 1)
+        );
 
-  return hook === undefined
-    ? lines
-    : placeHook(
-        hook,
-        // A choice or a misjudged line can be the hook's too when text goes on the glyphs.
-        exact ? lines : lines.filter(({ tag }) => tag <= 1)
-      );
+  // Last, with the hook's characters: one the OCR missed or misread has its own place too.
+  return placed.map(({ even, ...line }) => ({ ...line, chars: even?.(line.chars) ?? line.chars }));
 }
 
 self.onmessage = ({ data }: MessageEvent<VnOcrRequest>) => {

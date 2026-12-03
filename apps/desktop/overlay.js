@@ -15,6 +15,10 @@
 //   opaque strip then). setShape([]) empties a window for good on X11: never sent; hidden instead.
 // - The page reports its rects (`rects`) and whether it wants the whole window (`solid`: over a
 //   popup; on X11 also over the text while Yomitan is there, whose popup it can't measure).
+// - Linux: the window never has the keyboard, so Yomitan's Shift would go to the game (many hide
+//   their text box on it): while the pointer is on the text or a popup (`reading`) the helper keeps
+//   Shift from the game (`keepShift`), and Yomitan reads it off the mouse events. Not on Windows,
+//   where a key kept from the game is kept from those too.
 // Hidden while the game is minimized or not in front, except while its text box area is adjusted.
 // - Per game (`overlayMode` in native-games.json): Band shows the line on a background; Invisible
 //   draws it transparent on the game's own text (the page places it from a read of the game's
@@ -53,7 +57,7 @@ export function overlaySettings(value) {
   };
 }
 
-export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, platform }) {
+export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, platform, keepShift }) {
   let win;
   let game = {}; // the helper's last `window` message, in DIP
   let area = defaultArea;
@@ -62,6 +66,8 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
   let editing = false;
   let rects = [];
   let solid = false;
+  let reading = false;
+  let shiftKept = false;
 
   const alive = () => win && !win.isDestroyed();
   const send = () =>
@@ -88,6 +94,12 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
     };
   }
 
+  function holdShift(on) {
+    if (platform === 'win32' || on === shiftKept) return;
+    shiftKept = on;
+    keepShift(on);
+  }
+
   function apply() {
     if (!alive()) return;
     const { width, height } = win.getBounds();
@@ -98,6 +110,7 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
       editing || (game.width > 0 && game.active && !game.minimized && (whole || rects.length > 0));
     if (show && !win.isVisible()) win.showInactive();
     else if (!show && win.isVisible()) win.hide();
+    holdShift(show && reading);
   }
 
   return {
@@ -115,6 +128,7 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
       editing = false;
       rects = [];
       solid = false;
+      reading = false;
       win = new BrowserWindow({
         show: false,
         frame: false,
@@ -140,6 +154,7 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
     },
 
     close() {
+      holdShift(false);
       if (alive()) win.destroy();
       win = undefined;
     },
@@ -169,8 +184,11 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
       apply();
     },
 
-    /** From the overlay page: its line boxes and popup (window coordinates), and `solid`. */
-    rects(list, wholeWindow) {
+    /**
+     * From the overlay page: its line boxes and popup (window coordinates), `solid`, and whether the
+     * pointer is on either (`reading`).
+     */
+    rects(list, wholeWindow, onText) {
       if (!alive() || !Array.isArray(list)) return;
       const { width, height } = win.getBounds();
       rects = list
@@ -184,6 +202,7 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
         })
         .filter((rect) => rect.width > 0 && rect.height > 0);
       solid = wholeWindow === true;
+      reading = onText === true;
       apply();
     },
 

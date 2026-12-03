@@ -1,6 +1,6 @@
 <script lang="ts">
   import Switch from '$lib/components/switch.svelte';
-  import { acceptedParams } from '$lib/data/ai/ai-client';
+  import { acceptedParams, listedEfforts, nearestEffort } from '$lib/data/ai/ai-client';
   import {
     aiConnectionCache$,
     aiFeatureState$,
@@ -10,6 +10,7 @@
   import type { AiProvider } from '$lib/data/ai/ai-providers';
   import {
     aiFeatureDefaults,
+    reasoningEfforts,
     type AiSamplers,
     type AiTextFeature,
     type ReasoningEffort
@@ -115,12 +116,26 @@
     { name: 'stream', label: 'ai.stream', note: 'ai.streamNote', kind: 'switch' },
     { name: 'seed', label: 'ai.seed', note: 'ai.seedNote', kind: 'seed', step: 1, minor: true }
   ];
-  const efforts: { id: ReasoningEffort; text: MessageKey }[] = [
-    { id: 'off', text: 'ai.off' },
-    { id: 'low', text: 'ai.low' },
-    { id: 'medium', text: 'ai.medium' },
-    { id: 'high', text: 'ai.high' }
-  ];
+  const effortTexts: Record<ReasoningEffort, MessageKey> = {
+    off: 'ai.off',
+    minimal: 'ai.minimal',
+    low: 'ai.low',
+    medium: 'ai.medium',
+    high: 'ai.high',
+    xhigh: 'ai.xhigh',
+    max: 'ai.max'
+  };
+  /** Left out, the provider uses the model's own */
+  const modelsOwn = new Set<Name>([
+    'temperature',
+    'top_p',
+    'top_k',
+    'min_p',
+    'frequency_penalty',
+    'presence_penalty',
+    'max_tokens',
+    'reasoning'
+  ]);
   /** Not request parameters: always "sent" */
   const appSettings = new Set<Name>(['context', 'stream']);
 
@@ -131,12 +146,21 @@
   $: defaults = aiFeatureDefaults[feature] as Record<string, unknown>;
   $: params = $aiFeatureState$[feature].params as Record<string, unknown>;
   let accepted: string[] = [];
+  let listed: string[] | undefined;
 
   $: {
     // The model list may arrive later with the model's own parameters.
     $aiConnectionCache$;
     accepted = provider ? acceptedParams(provider, connectionId, model) : [];
+    listed = listedEfforts(connectionId, model);
   }
+  $: chosen = params.reasoning as ReasoningEffort | undefined;
+  $: effort = chosen && nearestEffort(chosen, listed);
+  // Off only where the model is known to take it.
+  $: efforts = reasoningEfforts.filter(
+    (id) =>
+      (listed ?? ['low', 'medium', 'high']).includes(id === 'off' ? 'none' : id) || id === effort
+  );
   $: contextNote =
     feature === 'lore' ? 'ai.contextSentLoreNote' : ('ai.contextSentNote' as MessageKey);
 
@@ -147,7 +171,9 @@
   function defaultText(name: Name) {
     const value = defaults[name];
 
-    if (value === undefined || value === 'off') {
+    if (modelsOwn.has(name)) return $t$('ai.modelsOwn');
+
+    if (value === undefined) {
       return name === 'seed' ? $t$('ai.random') : $t$('ai.off');
     }
 
@@ -187,8 +213,9 @@
       type="button"
       class="app-button app-button-quiet"
       on:click={() => setFeature(feature, { params: {} })}
-      >{$t$('ai.resetFeature', { feature: title })}</button
     >
+      {$t$('ai.resetFeature', { feature: title })}
+    </button>
   </header>
 
   <table class="app-table samplers">
@@ -205,22 +232,34 @@
         <tr class:minor={row.minor && !showAll}>
           <th scope="row">
             <label for="ai-{feature}-{row.name}">{$t$(row.label)}</label>
-            <span class="phone-default"
-              >{$t$('ai.defaultIs', { value: defaultText(row.name) })}</span
-            >
+            <span class="phone-default">
+              {$t$('ai.defaultIs', { value: defaultText(row.name) })}
+            </span>
           </th>
           <td>
             {#if row.kind === 'reasoning'}
               <div class="app-segmented" role="radiogroup" aria-label={$t$(row.label)}>
-                {#each efforts as effort}
+                <button
+                  type="button"
+                  role="radio"
+                  class="app-segment"
+                  class:app-segment-selected={!effort}
+                  aria-checked={!effort}
+                  on:click={() => set('reasoning', null)}
+                >
+                  {$t$('ai.modelsOwn')}
+                </button>
+                {#each efforts as id (id)}
                   <button
                     type="button"
                     role="radio"
                     class="app-segment"
-                    class:app-segment-selected={(params.reasoning ?? 'off') === effort.id}
-                    aria-checked={(params.reasoning ?? 'off') === effort.id}
-                    on:click={() => set('reasoning', effort.id)}>{$t$(effort.text)}</button
+                    class:app-segment-selected={effort === id}
+                    aria-checked={effort === id}
+                    on:click={() => set('reasoning', id)}
                   >
+                    {$t$(effortTexts[id])}
+                  </button>
                 {/each}
               </div>
             {:else if row.kind === 'switch'}
@@ -259,9 +298,9 @@
     </tbody>
   </table>
   <p class="phone-actions">
-    <button type="button" class="app-button app-button-quiet" on:click={() => (showAll = !showAll)}
-      >{$t$(showAll ? 'ai.fewerSettings' : 'ai.allSettings', { count: rows.length })}</button
-    >
+    <button type="button" class="app-button app-button-quiet" on:click={() => (showAll = !showAll)}>
+      {$t$(showAll ? 'ai.fewerSettings' : 'ai.allSettings', { count: rows.length })}
+    </button>
   </p>
 </div>
 

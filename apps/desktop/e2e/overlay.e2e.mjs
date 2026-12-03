@@ -19,6 +19,7 @@
 // /hook shows when it opens; hovering its text doesn't open the lookup popup (the shape
 // lets no pointer through); a click on the game off the text doesn't reach the game or lands in
 // the overlay; it stays up while the game is minimized or doesn't come back once it's restored;
+// a Shift pressed over the overlay's text reaches the game, or one pressed off it doesn't;
 // its X window isn't override-redirect (a window manager would stack it under a fullscreen game,
 // and gamescope would not paint it over one); it doesn't cover the game gone fullscreen, take
 // lookups there (also after a click on the fullscreen game: Wine then grabs the pointer, and the
@@ -35,6 +36,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import {
   createWriteStream,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -366,6 +368,35 @@ try {
 
   step('Hover over 台詞 opens the lookup popup');
   await lookup('overlay.png');
+
+  step('Shift over the text is the overlay’s, off it the game’s');
+  const gameShifts = () =>
+    existsSync(join(gameDir, 'shift.txt'))
+      ? readFileSync(join(gameDir, 'shift.txt'), 'utf8').length
+      : 0;
+  const pressShift = async () => {
+    xdo('keydown', 'shift');
+    await wait(300);
+    xdo('keyup', 'shift');
+    await wait(300);
+  };
+  // Yomitan reads the key off the mouse events.
+  await overlay.evaluate(() =>
+    document.addEventListener('mousemove', (event) => (window.e2eShift ||= event.shiftKey), true)
+  );
+  xdo('keydown', 'shift');
+  await wait(200);
+  xdo('mousemove_relative', 2, 0);
+  await wait(300);
+  xdo('keyup', 'shift');
+  await wait(300);
+  if (gameShifts()) fail('the game got a Shift pressed over the overlay’s text');
+  if (!(await overlay.evaluate(() => window.e2eShift))) fail('the overlay saw no Shift');
+  const off = geometry(xid);
+  xdo('mousemove', off.x + Math.round(off.width * 0.8), off.y + Math.round(off.height * 0.2));
+  await wait(600);
+  await pressShift();
+  if (gameShifts() !== 1) fail(`the game got ${gameShifts()} Shift(s) pressed off the text, not 1`);
 
   step('A click on the game off the text advances it; the overlay gets no click');
   await advance();

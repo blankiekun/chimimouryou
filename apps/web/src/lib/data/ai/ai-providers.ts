@@ -46,6 +46,8 @@ export interface AiProvider {
   free?: 'free' | 'trains';
   /** Settings its models accept, unless the model list says otherwise per model */
   params: SamplerName[];
+  /** Models endpoint, when not /models */
+  modelsPath?: string;
   /** Fixed model list for providers without a models endpoint */
   models?: string[];
   /** Model per feature when none is chosen; empty: the first listed model */
@@ -84,6 +86,26 @@ export const aiProviders: AiProvider[] = [
     defaultModels: { ask: '~google/gemini-flash-latest', recap: '~deepseek/deepseek-flash-latest' },
     suggested: ['~google/gemini-flash-latest', '~deepseek/deepseek-flash-latest'],
     keyUrl: 'https://openrouter.ai/settings/keys'
+  },
+  {
+    id: 'nanogpt',
+    label: 'NanoGPT',
+    hint: '600+ models, by subscription or per use',
+    group: 'aggregator',
+    kind: 'text',
+    baseUrl: 'https://nano-gpt.com/api/v1',
+    auth: 'bearer',
+    needsKey: true,
+    // Without `detailed` the list has ids only: no thinking levels, context or prices.
+    modelsPath: '/models?detailed=true',
+    params: everything,
+    // Explanations need the better reader; a story is long, and fiction trips refusals.
+    defaultModels: {
+      ask: 'google/gemini-4-neon',
+      recap: 'deepseek/deepseek-v4.1-flash-1017-uncensored'
+    },
+    suggested: ['google/gemini-4-neon', 'deepseek/deepseek-v4.1-flash-1017-uncensored'],
+    keyUrl: 'https://nano-gpt.com/api'
   },
   {
     id: 'gemini',
@@ -293,7 +315,8 @@ export const aiProviders: AiProvider[] = [
     baseUrl: '',
     auth: 'bearer',
     needsKey: false,
-    params: local
+    // Sent only once chosen, so servers without thinking levels are unaffected.
+    params: [...local, 'reasoning']
   },
   {
     id: 'elevenlabs',
