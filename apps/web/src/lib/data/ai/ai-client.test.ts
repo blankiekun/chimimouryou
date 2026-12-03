@@ -43,7 +43,15 @@ describe('chatBody', () => {
     const body = chatBody(
       groq,
       'm',
-      { ...aiFeatureDefaults.ask, top_k: 40, min_p: 0.1, seed: 7 },
+      {
+        ...aiFeatureDefaults.ask,
+        temperature: 0.7,
+        max_tokens: 1024,
+        frequency_penalty: 1,
+        top_k: 40,
+        min_p: 0.1,
+        seed: 7
+      },
       groq.params,
       []
     );
@@ -59,6 +67,15 @@ describe('chatBody', () => {
     expect(body).not.toHaveProperty('min_p');
     expect(body).not.toHaveProperty('frequency_penalty');
     expect(body).not.toHaveProperty('context');
+  });
+
+  // Catches: a setting of ours coming back as a default for every model.
+  it('sends no model settings the reader didn’t choose', () => {
+    for (const id of ['openrouter', 'nanogpt', 'openai', 'custom'])
+      for (const params of Object.values(aiFeatureDefaults))
+        expect(
+          Object.keys(chatBody(provider(id), 'm', params, provider(id).params, [], false, ['none']))
+        ).toEqual(['model', 'messages', 'stream']);
   });
 
   it('asks for reasoning in the provider’s own way, and not at all when off', () => {
@@ -86,6 +103,22 @@ describe('chatBody', () => {
     expect(off(false)).toMatchObject({ reasoning: { enabled: false } });
     expect(off(true)).not.toHaveProperty('reasoning');
     expect(off(undefined)).not.toHaveProperty('reasoning');
+  });
+
+  // Catches: a level the model's list doesn't have going out (refused), and NanoGPT models that
+  // think by default going on doing so with Off.
+  it('fits the thinking level to the ones a NanoGPT model takes', () => {
+    const nano = provider('nanogpt');
+    const sent = (reasoning: 'off' | 'medium' | 'high', efforts?: string[]) =>
+      chatBody(nano, 'm', { reasoning }, nano.params, [], undefined, efforts).reasoning_effort;
+
+    expect(sent('high', ['none', 'low', 'high'])).toBe('high');
+    expect(sent('medium', ['none', 'max'])).toBe('max');
+    expect(sent('medium')).toBe('medium');
+    expect(sent('off', ['none', 'high'])).toBe('none');
+    // It always thinks: as little as it can.
+    expect(sent('off', ['low', 'high'])).toBe('low');
+    expect(sent('off')).toBeUndefined();
   });
 });
 

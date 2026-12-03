@@ -69,7 +69,7 @@ contextBridge.exposeInMainWorld('chimiDesktop', {
   overlay: {
     settings: (changes) => ipcRenderer.invoke('overlay-settings', changes),
     edit: (on) => ipcRenderer.invoke('overlay-edit', on),
-    setRects: (rects, solid) => ipcRenderer.invoke('overlay-rects', rects, solid),
+    setRects: (rects, solid, reading) => ipcRenderer.invoke('overlay-rects', rects, solid, reading),
     setArea: (area) => ipcRenderer.invoke('overlay-area', area),
     frame: () => ipcRenderer.invoke('overlay-frame'),
     onState: (callback) => {

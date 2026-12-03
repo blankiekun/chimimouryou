@@ -1134,6 +1134,10 @@ export function registerGames({
       BrowserWindow,
       screen,
       url: overlayUrl,
+      keepShift: (on) => {
+        const stdin = ctx.session?.child?.stdin;
+        if (stdin?.writable) stdin.write(`shift ${on ? 1 : 0}\n`);
+      },
       preload,
       prepare,
       platform
@@ -1355,7 +1359,7 @@ export function registerGames({
   const fromOverlay = (event) => event.sender === overlay.webContents;
   handle(
     'overlay-rects',
-    (event, rects, solid) => fromOverlay(event) && overlay.rects(rects, solid)
+    (event, rects, solid, reading) => fromOverlay(event) && overlay.rects(rects, solid, reading)
   );
   handle('overlay-area', (event, area) => fromOverlay(event) && overlay.area(area));
   // The game's window now, for the overlay page's screen read (Invisible).

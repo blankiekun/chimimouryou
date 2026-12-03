@@ -57,7 +57,17 @@ export interface AiConnection {
 export type AiFeature = 'ask' | 'recap' | 'lore' | 'voice';
 export type AiTextFeature = Exclude<AiFeature, 'voice'>;
 
-export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high';
+/** From none to most thinking; a setting without one leaves it to the model. */
+export const reasoningEfforts = [
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max'
+] as const;
+export type ReasoningEffort = (typeof reasoningEfforts)[number];
 
 /** Advanced settings of a feature; a missing value is not sent. */
 export interface AiSamplers {
@@ -84,38 +94,15 @@ export interface AiFeatureSetting {
   params: AiSamplers;
 }
 
-/** Sent with every request unless the model doesn't take them. */
+/**
+ * Only what the app decides. Temperature, the other samplers, the answer's length and the thinking
+ * level are left out, so the provider uses the model's own: models want different ones.
+ */
 export const aiFeatureDefaults: Record<AiTextFeature, AiSamplers> = {
-  ask: {
-    temperature: 0.7,
-    top_p: 1,
-    frequency_penalty: 0,
-    presence_penalty: 0,
-    max_tokens: 1024,
-    context: 2000,
-    reasoning: 'off',
-    stream: true
-  },
-  recap: {
-    temperature: 0.3,
-    top_p: 1,
-    frequency_penalty: 0,
-    presence_penalty: 0,
-    max_tokens: 8192,
-    reasoning: 'off',
-    stream: true
-  },
-  lore: {
-    temperature: 0.2,
-    top_p: 1,
-    frequency_penalty: 0,
-    presence_penalty: 0,
-    max_tokens: 16_384,
-    context: 20_000,
-    reasoning: 'off',
-    // The answer is JSON.
-    stream: false
-  }
+  ask: { context: 2000, stream: true },
+  recap: { stream: true },
+  // The answer is JSON.
+  lore: { context: 20_000, stream: false }
 };
 
 export const defaultAiFeatures: Record<AiFeature, AiFeatureSetting> = {

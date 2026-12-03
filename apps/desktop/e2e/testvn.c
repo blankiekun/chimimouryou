@@ -363,6 +363,10 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
   static RECT windowed; static int full;
   if (msg == WM_TIMER && w == 5) { KillTimer(hwnd, 5); msg = WM_APP; }
   switch (msg) {
+  // The game's own Shift, for the overlay E2E: counted in shift.txt.
+  case WM_KEYDOWN:
+    if (w == VK_SHIFT && !(l & (1 << 30))) { FILE *f = _wfopen(L"shift.txt", L"ab"); fputc('s', f); fclose(f); }
+    return 0;
   case WM_PAINT: paint(hwnd); return 0;
   case WM_TIMER: case WM_LBUTTONDOWN:
     step++;

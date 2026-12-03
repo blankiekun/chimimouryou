@@ -109,7 +109,7 @@ Requests go from your browser (or your own server) straight to the service, and 
 policy applies:
 
 - AnkiConnect (Anki on your computer), for making cards;
-- AI providers whose API key you enter (such as OpenRouter, OpenAI, Anthropic, Google, Groq,
+- AI providers whose API key you enter (such as OpenRouter, NanoGPT, OpenAI, Anthropic, Google, Groq,
   Mistral) and ElevenLabs for speech, which receive the text you send them;
 - Audiobookshelf, through your own server;
 - AniList and VNDB, to look up a book's details or its Discord status cover, match it to a

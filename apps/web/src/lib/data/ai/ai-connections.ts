@@ -37,6 +37,8 @@ export interface AiModel {
   params?: string[];
   /** OpenRouter's reasoning.mandatory: the model rejects reasoning turned off */
   mandatory?: boolean;
+  /** The thinking levels it takes (OpenRouter, NanoGPT); 'none': it can be turned off */
+  efforts?: string[];
 }
 
 export interface AiConnectionTest {

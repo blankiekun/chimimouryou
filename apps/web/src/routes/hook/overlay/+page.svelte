@@ -10,7 +10,8 @@
    * Invisible mode draws the text transparent with no background, each character on the cell of
    * the glyph the game drew, from a read of the game's settled frame (`readVnScreen`). There is no
    * other place for it: a line that isn't found shows nothing, and /hook says why.
-   * Lookups here need no key: a game takes Shift for itself (Yomitan keeps its own setting).
+   * Lookups here need no key (Yomitan keeps its own setting; main keeps its Shift from the game
+   * while the pointer is on the text or a popup, `reading`, on Linux).
    */
   import LookupPopup from '$lib/components/dictionary/lookup-popup.svelte';
   import {
@@ -30,6 +31,7 @@
   let root = $state<HTMLElement>();
   let popup = $state<LookupPopup>();
   let solid = false;
+  let reading = false;
   let solidTimer: ReturnType<typeof setTimeout> | undefined;
   let awayTimer: ReturnType<typeof setTimeout> | undefined;
   let lastSent = '';
@@ -160,11 +162,17 @@
       const shown = root?.querySelector('.ov-notice')?.getBoundingClientRect();
       if (shown) boxes.push(shown);
       const rects = boxes.map(({ x, y, width, height }) => ({ x, y, width, height }));
-      const message = JSON.stringify([rects, solid]);
+      const message = JSON.stringify([rects, solid, reading]);
       if (message === lastSent) return;
       lastSent = message;
-      overlay?.setRects(rects, solid);
+      overlay?.setRects(rects, solid, reading);
     });
+  }
+
+  function setReading(value: boolean) {
+    if (reading === value) return;
+    reading = value;
+    report();
   }
 
   function setSolid(value: boolean) {
@@ -205,6 +213,7 @@
     const hit = document.elementFromPoint(event.clientX, event.clientY);
     const overPopup = !!hit?.closest('.ttu-dict') || foreignTop(hit);
     const overText = !!hit?.closest('.hook-text');
+    setReading(overPopup || overText);
     setSolid(overPopup || (view?.platform !== 'win32' && overText && hasYomitan()));
     awayFromLookup(!overPopup && !overText);
   }
@@ -284,6 +293,7 @@
     const resized = new ResizeObserver(report);
     if (textEl) resized.observe(textEl);
     document.addEventListener('mouseleave', () => {
+      setReading(false);
       setSolid(false);
       awayFromLookup(true);
     });
@@ -327,10 +337,11 @@
           style:left="{row.x}px"
           style:top="{row.y}px"
           style:font-size="{row.size}px"
-          >{#each row.chars as char, at (at)}<i style:letter-spacing="{char.spacing}px"
-              >{char.text}</i
-            >{/each}</span
         >
+          {#each row.chars as char, at (at)}<i style:letter-spacing="{char.spacing}px">
+              {char.text}
+            </i>{/each}
+        </span>
       {/each}
     </div>
   {/if}
@@ -350,16 +361,19 @@
         bind:this={textEl}
         style:font-size="{view?.fontSize ?? 28}px"
         style:--ov-opacity="{Math.round((view?.opacity ?? 0.75) * 100)}%"
-        >{text || (view?.editing ? 'テキストの場所' : '')}</span
       >
+        {text || (view?.editing ? 'テキストの場所' : '')}
+      </span>
     </p>
     {#if view?.editing}
       <button
         type="button"
         class="app-button ov-done"
         onclick={() => overlay?.edit(false)}
-        onpointerdown={(event) => event.stopPropagation()}>Done</button
+        onpointerdown={(event) => event.stopPropagation()}
       >
+        Done
+      </button>
       <div
         class="ov-handle"
         role="presentation"
@@ -435,6 +449,9 @@
     padding: 0;
     /* The advance per character is measured in this font (layRow). */
     font-family: monospace;
+    /* Else 。」, 」「 and って are set closer, and the rest of the line moves left. */
+    text-spacing-trim: space-all;
+    font-kerning: none;
     line-height: 1;
     white-space: pre;
   }

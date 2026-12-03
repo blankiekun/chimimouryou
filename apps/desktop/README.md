@@ -158,8 +158,10 @@ root install stays light for the web app and its Docker image; `fetch` downloads
   GPL-3.0-or-later and non-commercial, see NOTICE) and puts each character on the glyph the game
   drew. If the line can't be found there's no other place for it: nothing shows for that line and
   the texthooker page says why. The first read of a session loads the models (a few seconds).
-  Lookups on the overlay need no key (a game takes Shift for itself): hovering is enough with the
-  built-in popup. Yomitan keeps its own scan key: set it to no key in its settings to match.
+  Lookups on the overlay need no key: hovering is enough with the built-in popup. Yomitan keeps its
+  own scan key. On Linux a Shift pressed while the pointer is on the overlay's text or a popup
+  doesn't reach the game (`shift 1` to chimihook, whose keyboard hook keeps it until it's
+  released); on Windows it does, so set Yomitan to no key there.
   A lookup tints its word on the game's text. A click on the text itself still doesn't reach the game on X11: advance with a
   click anywhere else, or a key.
   Fullscreen: the overlay follows the game's window, so a game that goes fullscreen by its own
