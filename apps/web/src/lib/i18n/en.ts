@@ -152,6 +152,14 @@ export const en = {
   'home.remove': 'Remove from Home',
   'home.add': 'Add to Home',
   'home.addSelected': 'Add selected books to Home',
+  'home.removeSelected': 'Remove selected books from Home (progress is kept)',
+  'home.removeSeries': 'Remove {series} from Home?',
+  'home.removeSeriesText':
+    'Books taken off Home: {count}. They stay in the library, with your reading progress, statistics and highlights.',
+  'home.view': 'My books view',
+  'home.allTypes': 'All',
+  'home.showAll': 'Show all of My books',
+  'home.noMatches': 'No books match.',
   'home.startReading': 'Start reading',
   'home.importBook': 'Import a book',
   'home.myBooksEmpty': 'Add books here from the Store.',
@@ -167,7 +175,7 @@ export const en = {
   'store.series': 'Series',
   'store.seriesMeta': '{count} volumes · {started} started · {missing} not on Home',
   'store.addAll': 'Add all {count} to Home',
-  'store.allOnHome': 'All on Home',
+  'store.removeAll': 'Remove all {count} from Home',
   'store.titles': '{count} titles',
   'store.titlesOne': '{count} title',
 

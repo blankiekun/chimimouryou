@@ -49,6 +49,9 @@ export function takePendingImport() {
 /** Store → Books or Series */
 export const storeView$ = writableStringLocalStorageSubject()('libraryStoreView', 'books');
 
+/** Home → My books: Books or Series */
+export const homeView$ = writableStringLocalStorageSubject()('libraryHomeView', 'books');
+
 /** Titles added to Home from the Store (titles are how books are identified across devices). */
 export const homeBookTitles$ = writableObjectLocalStorageSubject<string[]>()(
   'homeBookTitles',
@@ -125,11 +128,18 @@ export function addImportsToHome(titles: string[]) {
   if (titles.length <= maxImportsToHome) addToHome(titles);
 }
 
-export function removeFromHome(title: string) {
-  homeBookTitles$.next(homeBookTitles$.getValue().filter((t) => t !== title));
-  homeRemovedTitles$.next({ ...homeRemovedTitles$.getValue(), [title]: Date.now() });
-  deleteVnCache(title).catch(() => {});
-  deleteCachedReadings(title).catch(() => {});
+/** Off Home only: the book, its progress, statistics and highlights stay; caches are freed. */
+export function removeFromHome(titles: string[]) {
+  const gone = new Set(titles);
+  const removed = { ...homeRemovedTitles$.getValue() };
+
+  titles.forEach((title) => (removed[title] = Date.now()));
+  homeBookTitles$.next(homeBookTitles$.getValue().filter((title) => !gone.has(title)));
+  homeRemovedTitles$.next(removed);
+  titles.forEach((title) => {
+    deleteVnCache(title).catch(() => {});
+    deleteCachedReadings(title).catch(() => {});
+  });
 }
 
 export interface SeriesMatch {

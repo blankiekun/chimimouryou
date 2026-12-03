@@ -178,7 +178,7 @@
 
   function toggleHome() {
     if (onHome) {
-      removeFromHome(book.title);
+      removeFromHome([book.title]);
     } else {
       addToHome([book.title]);
     }
@@ -207,12 +207,12 @@
   <div class="details-body">
     <div class="details-aside">
       <div class="details-cover">
-        <span class="details-cover-image"
-          ><BookCard imagePath={book.imagePath} title={book.title} full /></span
-        >
-        <span class="details-track" aria-hidden="true"
-          ><span style:width="{Math.round((book.progress || 0) * 100)}%" /></span
-        >
+        <span class="details-cover-image">
+          <BookCard imagePath={book.imagePath} title={book.title} full />
+        </span>
+        <span class="details-track" aria-hidden="true">
+          <span style:width="{Math.round((book.progress || 0) * 100)}%" />
+        </span>
         {#if isReading(book)}
           <span class="details-percent">{Math.round(book.progress * 100)}%</span>
         {/if}
@@ -421,14 +421,14 @@
           <p class="details-server-note">
             {#if analysisToolsSupported()}
               {$t$('book.needsAnalysisTools')}
-              <a href="{pagePath}/settings?section=general#general-analysis"
-                >{$t$('book.downloadAnalysisTools')}</a
-              >
+              <a href="{pagePath}/settings?section=general#general-analysis">
+                {$t$('book.downloadAnalysisTools')}
+              </a>
             {:else}
               {$t$('book.needsDesktopOrServer')}
-              <a href={selfHostingGuideUrl} target="_blank" rel="noreferrer"
-                >{$t$('book.selfHosting')}</a
-              >
+              <a href={selfHostingGuideUrl} target="_blank" rel="noreferrer">
+                {$t$('book.selfHosting')}
+              </a>
             {/if}
           </p>
         {/if}

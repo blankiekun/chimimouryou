@@ -1,11 +1,12 @@
 <script lang="ts">
   import { faCheck, faPlus } from '@fortawesome/free-solid-svg-icons';
   import BookCard from '$lib/components/book-card/book-card.svelte';
-  import { addToHome, homeBookTitles$, type SeriesMatch } from '$lib/data/library/library-home';
+  import { homeBookTitles$, type SeriesMatch } from '$lib/data/library/library-home';
+  import { toggleSeriesOnHome } from '$lib/data/library/series-on-home';
   import { createEventDispatcher } from 'svelte';
   import Fa from 'svelte-fa';
 
-  /** Store search: whole series matching the search, each addable to Home at once. Not part of upstream. */
+  /** Store search: whole series matching the search, each added to or removed from Home at once. Not part of upstream. */
   export let matches: SeriesMatch[];
 
   const dispatch = createEventDispatcher<{ showSeries: string }>();
@@ -21,9 +22,9 @@
       <div class="series-row">
         <span class="series-covers">
           {#each match.books.slice(0, 3) as book (book.id)}
-            <span class="series-cover"
-              ><BookCard imagePath={book.imagePath} title={book.title} /></span
-            >
+            <span class="series-cover">
+              <BookCard imagePath={book.imagePath} title={book.title} />
+            </span>
           {/each}
         </span>
         <button
@@ -39,14 +40,15 @@
         </button>
         <button
           class="app-button series-add"
-          disabled={!missing.length}
-          title={missing.length ? 'Add every book of the series to Home' : 'All on Home'}
-          on:click={() => addToHome(missing.map((book) => book.title))}
+          title={missing.length
+            ? 'Add every book of the series to Home'
+            : 'Remove every book of the series from Home'}
+          on:click={() => toggleSeriesOnHome(match.series, match.books)}
         >
           <Fa icon={missing.length ? faPlus : faCheck} />
-          <span class="hidden sm:inline"
-            >{missing.length ? `Add all ${missing.length}` : 'On Home'}</span
-          >
+          <span class="hidden sm:inline">
+            {missing.length ? `Add all ${missing.length}` : 'On Home'}
+          </span>
         </button>
       </div>
     {/each}

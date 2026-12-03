@@ -10,6 +10,8 @@
   export let selectedBookIds: ReadonlySet<number>;
   export let selectMode = false;
   export let compact = false;
+  /** The cover's remove button (Home: off Home, not deleted) */
+  export let removeTitle = 'Delete book';
 
   const dispatch = createEventDispatcher<{
     bookClick: {
@@ -48,7 +50,7 @@
       {compact}
       current={bookCard.id === currentBookId}
       selected={selectMode ? selectedBookIds.has(bookCard.id) : undefined}
-      removeTitle="Delete book"
+      {removeTitle}
       on:open={() => dispatch('bookClick', { id: bookCard.id })}
       on:select={() => dispatch('bookSelect', { id: bookCard.id })}
       on:remove={() => dispatch('removeBookClick', { id: bookCard.id })}

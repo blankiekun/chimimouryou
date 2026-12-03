@@ -1,11 +1,12 @@
 <script lang="ts">
   import { faCheck, faPlus } from '@fortawesome/free-solid-svg-icons';
   import BookCard from '$lib/components/book-card/book-card.svelte';
-  import { addToHome, homeBookTitles$, type SeriesGroup } from '$lib/data/library/library-home';
+  import { homeBookTitles$, type SeriesGroup } from '$lib/data/library/library-home';
+  import { toggleSeriesOnHome } from '$lib/data/library/series-on-home';
   import { createEventDispatcher } from 'svelte';
   import Fa from 'svelte-fa';
 
-  /** Store → Series: one card per series, shown with its first book's cover. Not part of upstream. */
+  /** Store → Series and Home's My books → Series: one card per series, shown with its first book's cover. Not part of upstream. */
   export let groups: SeriesGroup[];
 
   const dispatch = createEventDispatcher<{ showSeries: string }>();
@@ -34,9 +35,9 @@
           <BookCard imagePath={group.books[0].imagePath} title={group.books[0].title} />
           <span class="series-count">{group.books.length}</span>
         </span>
-        <span class="series-track" aria-hidden="true"
-          ><span style:width="{(group.started / group.books.length) * 100}%" /></span
-        >
+        <span class="series-track" aria-hidden="true">
+          <span style:width="{(group.started / group.books.length) * 100}%" />
+        </span>
         <span class="series-name" lang="ja">{group.series}</span>
         <span class="series-meta">
           {group.started ? `${group.started} of ${group.books.length} started` : 'Not started'}
@@ -45,10 +46,13 @@
       <button
         type="button"
         class="series-add"
-        disabled={!missing.length}
-        title={missing.length ? 'Add every book of the series to Home' : 'All on Home'}
-        aria-label={missing.length ? `Add ${group.series} to Home` : `${group.series} is on Home`}
-        on:click={() => addToHome(missing.map((book) => book.title))}
+        title={missing.length
+          ? 'Add every book of the series to Home'
+          : 'Remove every book of the series from Home'}
+        aria-label={missing.length
+          ? `Add ${group.series} to Home`
+          : `Remove ${group.series} from Home`}
+        on:click={() => toggleSeriesOnHome(group.series, group.books)}
       >
         <Fa icon={missing.length ? faPlus : faCheck} />
       </button>
@@ -178,10 +182,5 @@
     background: var(--background-color);
     color: var(--accent-strong-color);
     font-size: var(--type-label);
-  }
-
-  .series-add:disabled {
-    border-color: var(--border-color);
-    color: var(--app-muted-fg);
   }
 </style>

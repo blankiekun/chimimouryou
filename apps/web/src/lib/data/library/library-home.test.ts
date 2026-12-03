@@ -50,8 +50,8 @@ describe('home titles', () => {
   it('adds without duplicates and removes', () => {
     homeBookTitles$.next([]);
     addToHome(['a', 'b']);
-    addToHome(['b', 'c']);
-    removeFromHome('a');
+    addToHome(['b', 'c', 'd']);
+    removeFromHome(['a', 'd']);
 
     expect(homeBookTitles$.getValue()).toEqual(['b', 'c']);
   });
@@ -65,7 +65,7 @@ describe('home titles', () => {
     } as BookCardProps;
 
     expect(isContinueReading(reading, homeRemovedTitles$.getValue())).toBe(true);
-    removeFromHome('r');
+    removeFromHome(['r']);
     expect(isContinueReading(reading, homeRemovedTitles$.getValue())).toBe(false);
     expect(
       isContinueReading({ ...reading, lastBookOpen: Date.now() + 1 }, homeRemovedTitles$.getValue())
