@@ -4,6 +4,32 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.25.0 (2026-12-03)
+
+### Added
+
+- AI: NanoGPT as a provider (Settings → AI), with the thinking levels each model takes. Ask AI
+  defaults to Gemini 4 Neon, Story so far and Lorebook to DeepSeek V4.1 Flash Uncensored; both are
+  charged per use.
+- AI: a thinking level for custom endpoints, and the levels Minimal, Very high and Max where a model
+  lists them.
+
+### Changed
+
+- AI: temperature, top P, penalties, answer length and thinking are left to the model unless you set
+  them, for every provider. Settings you changed stay. Models that think by default now do, which can
+  be slower and cost more; choose Off where the model allows it.
+- Desktop: Electron 45.6.0.
+
+### Fixed
+
+- Desktop overlay (Invisible) and Windows visual novels in the browser: the text sits on the game's
+  own much more exactly. Touching characters no longer split に or 飲, short lines like うん。 are
+  placed right, and lines no longer shift after 。」 or って.
+- Desktop overlay: vertical text is read and placed better.
+- Desktop overlay on Linux: holding Shift over the text (Yomitan's scan key) no longer reaches the
+  game.
+
 ## v3.24.0 (2026-12-01)
 
 ### Changed
