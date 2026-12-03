@@ -22,6 +22,7 @@
     libraryTab$,
     matchingSeries,
     readNextPool,
+    removeFromHome,
     seriesGroups,
     storeView$,
     takePendingImport
@@ -262,10 +263,13 @@
         .map((card) => card.calibreId!)
     );
   }
-  function addSelectedToHome() {
-    addToHome(
-      ($bookCards$ ?? []).filter((card) => selectedBookIds.has(card.id)).map((card) => card.title)
-    );
+  function toggleSelectedOnHome() {
+    const titles = ($bookCards$ ?? [])
+      .filter((card) => selectedBookIds.has(card.id))
+      .map((card) => card.title);
+
+    if (isHome) removeFromHome(titles);
+    else addToHome(titles);
     selectMode = false;
   }
 
@@ -1218,7 +1222,7 @@
           {isHome}
           onselectall={onSelectAllBooks}
           oncancel={() => (selectMode = false)}
-          onaddtohome={addSelectedToHome}
+          ontogglehome={toggleSelectedOnHome}
           onread={readSelected}
           onmakeseries={onMakeSeries}
           onclearprogress={onClearProgress}
@@ -1233,9 +1237,9 @@
       {#if $libraryOffline$ && $storageSource$ === StorageKey.CALIBRE && !isLoading}
         <div class="library-banner" role="status">
           <p>{$t$('home.offline')}</p>
-          <button type="button" class="app-button" on:click={retryLibrary}
-            >{$t$('home.retry')}</button
-          >
+          <button type="button" class="app-button" on:click={retryLibrary}>
+            {$t$('home.retry')}
+          </button>
         </div>
       {/if}
       {#if standalone && $backgroundAnalysis$}
@@ -1253,6 +1257,7 @@
           oncoverclick={onCoverClick}
           onbookread={onBookClick}
           onbookselect={selectBook}
+          onselect={() => (selectMode = true)}
           onfiles={onFilesChange}
         />
       {:else if $bookCards$.length && showSeriesGrid}

@@ -1,10 +1,11 @@
 <script lang="ts">
   import type { BookCardProps } from '$lib/components/book-card/book-card-props';
-  import { addToHome, homeBookTitles$ } from '$lib/data/library/library-home';
+  import { homeBookTitles$ } from '$lib/data/library/library-home';
+  import { toggleSeriesOnHome } from '$lib/data/library/series-on-home';
   import { t$ } from '$lib/i18n';
 
   /**
-   * Store → one series (routes/manage): its name, author and counts, and Add all to Home.
+   * Store → one series (routes/manage): its name, author and counts, and Add all to Home (Remove all when they are there).
    */
 
   interface Props {
@@ -36,11 +37,13 @@
   </div>
   <button
     type="button"
-    class="app-button app-button-primary"
-    disabled={!missing.length}
-    onclick={() => addToHome(missing.map((card) => card.title))}
+    class="app-button"
+    class:app-button-primary={missing.length}
+    onclick={() => toggleSeriesOnHome(series, cards)}
   >
-    {missing.length ? $t$('store.addAll', { count: missing.length }) : $t$('store.allOnHome')}
+    {missing.length
+      ? $t$('store.addAll', { count: missing.length })
+      : $t$('store.removeAll', { count: cards.length })}
   </button>
 </div>
 

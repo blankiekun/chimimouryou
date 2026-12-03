@@ -148,6 +148,14 @@ export const ja: Record<MessageKey, string> = {
   'home.remove': 'ホームから削除',
   'home.add': 'ホームに追加',
   'home.addSelected': '選択した本をホームに追加',
+  'home.removeSelected': '選択した本をホームから削除（進捗は残ります）',
+  'home.removeSeries': '「{series}」をホームから削除しますか？',
+  'home.removeSeriesText':
+    '{count}冊をホームから外します。本はライブラリに残り、読書の進捗・統計・ハイライトも保持されます。',
+  'home.view': 'マイブックの表示切替',
+  'home.allTypes': 'すべて',
+  'home.showAll': 'マイブックをすべて表示',
+  'home.noMatches': '一致する本がありません。',
   'home.startReading': '読み始める',
   'home.importBook': '本を取り込む',
   'home.myBooksEmpty': 'ストアから本をここに追加できます。',
@@ -163,7 +171,7 @@ export const ja: Record<MessageKey, string> = {
   'store.series': 'シリーズ',
   'store.seriesMeta': '全{count}巻 · {started}冊読書中 · ホーム未追加{missing}冊',
   'store.addAll': '{count}冊をすべてホームに追加',
-  'store.allOnHome': 'すべてホームに追加済み',
+  'store.removeAll': '{count}冊をすべてホームから削除',
   'store.titles': '{count}タイトル',
   'store.titlesOne': '{count}タイトル',
 

@@ -6,6 +6,7 @@
     faCloudArrowUp,
     faGaugeHigh,
     faLayerGroup,
+    faMinus,
     faPlus,
     faRotateLeft,
     faTrash
@@ -28,7 +29,8 @@
     isHome: boolean;
     onselectall: () => void;
     oncancel: () => void;
-    onaddtohome: () => void;
+    /** Home: take the selection off it; Store: add it */
+    ontogglehome: () => void;
     onread: () => void;
     onmakeseries: () => void;
     onclearprogress: () => void;
@@ -44,7 +46,7 @@
     isHome,
     onselectall,
     oncancel,
-    onaddtohome,
+    ontogglehome,
     onread,
     onmakeseries,
     onclearprogress,
@@ -83,12 +85,12 @@
     <button
       type="button"
       class="library-toolbar-button library-toolbar-button-primary"
-      title={$t$('home.addSelected')}
+      title={$t$(isHome ? 'home.removeSelected' : 'home.addSelected')}
       disabled={!count}
-      onclick={onaddtohome}
+      onclick={ontogglehome}
     >
-      <Fa icon={faPlus} />
-      <span class="library-toolbar-label">{$t$('home.add')}</span>
+      <Fa icon={isHome ? faMinus : faPlus} />
+      <span class="library-toolbar-label">{$t$(isHome ? 'home.remove' : 'home.add')}</span>
     </button>
     <button
       type="button"
