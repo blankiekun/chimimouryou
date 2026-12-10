@@ -224,7 +224,8 @@
         startDate: deleteAllData ? '' : $lastStatisticsStartDate$,
         endDate: deleteAllData ? '' : $lastStatisticsEndDate$,
         titlesToCheck: new Set<string>(),
-        takeAsIs: true
+        takeAsIs: true,
+        alwaysConfirm: deleteAllData
       };
 
       for (let index = 0, { length } = dataList; index < length; index += 1) {
@@ -363,7 +364,7 @@
   }
 
   async function handleDeleteRequest({
-    detail: { startDate, endDate, titlesToCheck, takeAsIs }
+    detail: { startDate, endDate, titlesToCheck, takeAsIs, alwaysConfirm }
   }: CustomEvent<StatisticsDeleteRequest>) {
     let titlesToDelete = new Set<string>();
 
@@ -394,7 +395,7 @@
 
     let wasCanceled = false;
 
-    if ($confirmStatisticsDeletion$) {
+    if ($confirmStatisticsDeletion$ || alwaysConfirm) {
       wasCanceled = await new Promise((resolver) => {
         dialogManager.dialogs$.next([
           {
@@ -407,6 +408,8 @@
                 ...titlesToDelete
               ].join('\n\n')}`,
               contentStyles: 'white-space: pre-line;max-height: 20rem;overflow: auto;',
+              confirmLabel: 'Delete',
+              danger: true,
               resolver
             },
             disableCloseOnClick: true,

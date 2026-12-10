@@ -11,6 +11,8 @@ export interface StatisticsDeleteRequest {
   endDate: string;
   titlesToCheck: Set<string>;
   takeAsIs?: boolean;
+  /** Asks even when the confirm setting is off (Delete All) */
+  alwaysConfirm?: boolean;
 }
 
 export interface StatisticsEditRequest {

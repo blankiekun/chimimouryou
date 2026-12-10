@@ -77,17 +77,22 @@
     <Fa icon={faXmark} />
   </button>
   <div class="flex flex-1 justify-end">
-    <button class="mr-2 sm:mr-4 hover:text-accent-strong" on:click={() => exportStatisticsData(false)}>
+    <button
+      class="mr-2 sm:mr-4 hover:text-accent-strong"
+      on:click={() => exportStatisticsData(false)}
+    >
       Export Selection
     </button>
-    <button class="mr-2 sm:mr-4 hover:text-accent-strong" on:click={() => deleteStatisticsData(false)}>
-      Delete Selection
-    </button>
-    <button class="mr-2 sm:mr-4 hover:text-accent-strong" on:click={() => exportStatisticsData()}>
+    <button class="hover:text-accent-strong" on:click={() => exportStatisticsData()}>
       Export All
     </button>
-    <button class="hover:text-accent-strong" on:click={() => deleteStatisticsData()}>Delete All</button>
   </div>
+</div>
+<div class="flex flex-wrap justify-end gap-2 px-4 pb-4">
+  <button class="app-button" on:click={() => deleteStatisticsData(false)}>Delete Selection</button>
+  <button class="app-button app-button-danger" on:click={() => deleteStatisticsData()}>
+    Delete All
+  </button>
 </div>
 <div class="flex-1 p-4 overflow-auto">
   <div class="flex flex-col mb-6">
@@ -232,10 +237,7 @@
       <Fa icon={faCircleQuestion} slot="icon" class="mx-2" />
       <label for="primaryAggregration">Primary Aggregration</label>
     </Popover>
-    <select
-      id="primaryAggregration"
-      bind:value={$lastPrimaryReadingDataAggregationMode$}
-    >
+    <select id="primaryAggregration" bind:value={$lastPrimaryReadingDataAggregationMode$}>
       {#each statisticsDataAggregrationModes as statisticsDataAggregrationMode (statisticsDataAggregrationMode)}
         <option value={statisticsDataAggregrationMode}>
           {statisticsDataAggregrationMode}
