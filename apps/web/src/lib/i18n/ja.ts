@@ -1094,6 +1094,8 @@ export const ja: Record<MessageKey, string> = {
   'library.deleteHeader': '{count}冊を削除しますか？',
   'library.deleteBrowserText': 'このブラウザから読書データと一緒に削除します。\n\n元に戻せません。',
   'library.deleteSourceText': 'ストレージから読書データと一緒に削除します。\n\n元に戻せません。',
+  'library.deleteDeviceText':
+    'この端末だけに保存したゲームとビジュアルノベルは読書データと一緒に完全に削除されます。ライブラリの本はこの端末のコピーだけが削除され、もう一度ダウンロードできます。\n\n元に戻せません。',
   'library.removeDownload': 'ダウンロードを削除',
   'library.removeDownloadSelected': '選択した本のダウンロードを削除',
   'library.removeDownloadTitle': '「{title}」のダウンロードを削除',

@@ -223,6 +223,12 @@
   $: isHome = $libraryTab$ !== 'store';
   // Not part of upstream: without admin, Calibre "Delete" only drops this device's copies
   $: removesDownload = $storageSource$ === StorageKey.CALIBRE && !$account$?.admin;
+  // Games and visual novels kept only on this device (no catalog id) are deleted for good.
+  $: selectionRemovesDownload =
+    removesDownload &&
+    ($bookCards$ ?? []).every(
+      (card) => !selectedBookIds.has(card.id) || card.calibreId !== undefined
+    );
   $: showSeriesGrid = !isHome && $storeView$ === 'series' && activeFilter !== 'vn';
   $: seriesMatches = isHome || showSeriesGrid ? [] : matchingSeries($bookCards$ ?? [], searchTerm);
 
@@ -722,7 +728,8 @@
           dialogMessage: `This removes them from the Calibre library for every reader, with their shared reader data.\n\nBooks go to Calibre's recycle bin; visual novel folders are deleted for good.`,
           confirmLabel: `Delete ${pluralize(cards.length, 'title')}`
         }
-      : $storageSource$ === StorageKey.CALIBRE
+      : $storageSource$ === StorageKey.CALIBRE &&
+          cards.every((card) => card.calibreId !== undefined)
         ? {
             dialogHeader: tr('library.removeDownloadHeader', params),
             dialogMessage: tr('library.removeDownloadText', params),
@@ -733,7 +740,9 @@
             dialogMessage: tr(
               $storageSource$ === StorageKey.BROWSER
                 ? 'library.deleteBrowserText'
-                : 'library.deleteSourceText',
+                : $storageSource$ === StorageKey.CALIBRE
+                  ? 'library.deleteDeviceText'
+                  : 'library.deleteSourceText',
               params
             ),
             confirmLabel: tr('library.delete')
@@ -1255,7 +1264,7 @@
           ondeletestatistics={onDeleteStatistics}
           ondifficulty={onDifficultyClick}
           ondelete={() => removeBooks(Array.from(selectedBookIds))}
-          removeDownload={removesDownload}
+          removeDownload={selectionRemovesDownload}
         />
       {/if}
 
@@ -1318,7 +1327,8 @@
             {selectedBookIds}
             {selectMode}
             compact={$libraryDisplayMode$ === 'covers-compact'}
-            removeTitle={$t$(removesDownload ? 'library.removeDownload' : 'library.deleteBook')}
+            removeTitle={$t$('library.deleteBook')}
+            removeDownload={removesDownload}
             bookCards={renderedBookCards}
             on:bookClick={(ev) => onCoverClick(ev.detail.id)}
             on:bookSelect={(ev) => selectBook(ev.detail.id)}

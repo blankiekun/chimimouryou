@@ -26,6 +26,9 @@ export function offerUndo(offer: UndoOffer) {
   timer = setTimeout(() => closeUndo(false), undoToastMs);
 }
 
+// A pending onexpire (cache cleanup) would be lost with the page; best effort, as it may be async.
+if (typeof window !== 'undefined') addEventListener('pagehide', () => closeUndo(false));
+
 /** Closes the toast, running the offer's undo or, without it, its onexpire. */
 export function closeUndo(undo: boolean) {
   const offer = undoOffer$.getValue();

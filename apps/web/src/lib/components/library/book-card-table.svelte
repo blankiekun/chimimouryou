@@ -149,9 +149,15 @@
           <button
             type="button"
             class="library-list-action-button"
-            title={$t$(removeDownload ? 'library.removeDownload' : 'library.deleteBook')}
+            title={$t$(
+              removeDownload && bookCard.calibreId !== undefined
+                ? 'library.removeDownload'
+                : 'library.deleteBook'
+            )}
             aria-label={$t$(
-              removeDownload ? 'library.removeDownloadTitle' : 'library.deleteTitle',
+              removeDownload && bookCard.calibreId !== undefined
+                ? 'library.removeDownloadTitle'
+                : 'library.deleteTitle',
               {
                 title: bookCard.title
               }

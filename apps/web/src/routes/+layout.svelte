@@ -218,9 +218,12 @@
 
 <ThemeStyle />
 
-<slot />
+<!-- The open dialog is modal: the page behind leaves the Tab order and the accessibility tree. -->
+<div class="contents" inert={dialogs.length > 0}>
+  <slot />
 
-<UndoToast />
+  <UndoToast />
+</div>
 
 {#if dialogs.length > 0}
   <div class="writing-horizontal-tb fixed inset-0 z-50 h-full w-full" style:z-index={zIndex}>

@@ -1099,6 +1099,8 @@ export const en = {
     'This deletes them and their reading data from this browser.\n\nThis cannot be undone.',
   'library.deleteSourceText':
     'This deletes them from the storage source with their reading data.\n\nThis cannot be undone.',
+  'library.deleteDeviceText':
+    "Games and visual novels kept only on this device are deleted for good, with their reading data. Library books only lose this device's copy and can be downloaded again.\n\nThis cannot be undone.",
   'library.removeDownload': 'Remove download',
   'library.removeDownloadSelected': 'Remove the downloads of the selected books',
   'library.removeDownloadTitle': 'Remove the download of {title}',
