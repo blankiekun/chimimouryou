@@ -1,20 +1,24 @@
 <script lang="ts">
-  /** The header's Import menu (files, folders, backup), shared by the library and /words. */
+  /** The header's Import menu (books and manga, folders, games, sources, backup), shared by the library and /words. */
   import { mergeEntries } from '$lib/components/merged-header-icon/merged-entries';
   import Popover from '$lib/components/popover/popover.svelte';
   import { inputAllowDirectory } from '$lib/functions/file-dom/input-allow-directory';
   import { inputFile } from '$lib/functions/file-dom/input-file';
+  import { acceptFor } from '$lib/functions/file-loaders/formats';
   import { isMobile$ } from '$lib/functions/utils';
   import { t$, type MessageKey } from '$lib/i18n';
   import { goto } from '$app/navigation';
   import { account$, hasPermission } from '$lib/data/account/account';
   import { pagePath, standalone } from '$lib/data/env';
+  import { StorageKey } from '$lib/data/storage/storage-types';
+  import { storageSource$ } from '$lib/data/storage/storage-view';
   import { desktopGames } from '$lib/data/vn/native-games';
   import {
     faChevronDown,
     faDesktop,
     faFileImport,
-    faGlobe
+    faGlobe,
+    type IconDefinition
   } from '@fortawesome/free-solid-svg-icons';
   import { createEventDispatcher } from 'svelte';
   import Fa from 'svelte-fa';
@@ -29,56 +33,83 @@
     windowsGame: void;
     installedGame: void;
   }>();
-  const windowsGameEntry = { label: 'Windows game', icon: faDesktop };
+  // Each entry is named by what it adds, with a line of what it takes.
+  type Entry = { id: string; label: MessageKey; hint: MessageKey; icon: IconDefinition };
+  // Calibre takes a manga's .mokuro on its page, not here (import-files.ts).
+  $: toCalibre = $storageSource$ === StorageKey.CALIBRE;
+  $: filesEntry = {
+    id: 'files',
+    label: 'library.importFiles',
+    hint: toCalibre ? 'library.importFilesHintCalibre' : 'library.importFilesHint',
+    icon: mergeEntries.FILE_IMPORT.icon
+  } satisfies Entry;
+  const folderEntry: Entry = {
+    id: 'folder',
+    label: 'library.importFolders',
+    hint: 'library.importFoldersHint',
+    icon: mergeEntries.FOLDER_IMPORT.icon
+  };
+  const windowsGameEntry: Entry = {
+    id: 'windowsGame',
+    label: 'library.importWindowsGame',
+    hint: 'library.importGameHint',
+    icon: faDesktop
+  };
   // The desktop app: a game installed on this computer, played natively (native-games.ts).
-  const installedGameEntry = { label: 'Installed game', icon: faDesktop };
+  const installedGameEntry: Entry = {
+    id: 'installedGame',
+    label: 'library.importInstalledGame',
+    hint: 'library.importGameHint',
+    icon: faDesktop
+  };
   // Sources (routes/sources): on the server with the import permission; standalone: on this device.
-  const sourcesEntry = { label: 'Sources', icon: faGlobe };
+  const sourcesEntry: Entry = {
+    id: 'sources',
+    label: 'library.importSources',
+    hint: 'library.importSourcesHint',
+    icon: faGlobe
+  };
+  const backupEntry: Entry = {
+    id: 'backup',
+    label: 'library.importBackup',
+    hint: 'library.importBackupHint',
+    icon: mergeEntries.BACKUP_IMPORT.icon
+  };
 
   let fileImportElm: HTMLElement;
   let folderImportElm: HTMLElement;
   let backupImportElm: HTMLElement;
   let importMenuElm: Popover;
 
-  // triggerImport tells the entries apart by their English label
-  const importLabels: Record<string, MessageKey> = {
-    [mergeEntries.FILE_IMPORT.label]: 'library.importFiles',
-    [mergeEntries.FOLDER_IMPORT.label]: 'library.importFolders',
-    [mergeEntries.BACKUP_IMPORT.label]: 'library.importBackup',
-    [windowsGameEntry.label]: 'library.importWindowsGame',
-    [installedGameEntry.label]: 'library.importInstalledGame',
-    [sourcesEntry.label]: 'library.importSources'
-  };
-
   $: importMenuItems = [
-    mergeEntries.FILE_IMPORT,
-    ...($isMobile$ ? [] : [mergeEntries.FOLDER_IMPORT]),
+    filesEntry,
+    ...($isMobile$ ? [] : [folderEntry]),
     // The desktop app has no VNBox to play a game copied into it: it plays installed ones.
     ...(windowsGames && !desktopGames() ? [windowsGameEntry] : []),
     ...(windowsGames && desktopGames() ? [installedGameEntry] : []),
     ...(standalone || hasPermission($account$, 'import') ? [sourcesEntry] : []),
-    mergeEntries.BACKUP_IMPORT
+    backupEntry
   ];
 
-  function triggerImport(label: string) {
-    switch (label) {
-      case mergeEntries.FOLDER_IMPORT.label:
+  function triggerImport(id: string) {
+    switch (id) {
+      case folderEntry.id:
         folderImportElm.click();
         break;
 
-      case mergeEntries.BACKUP_IMPORT.label:
+      case backupEntry.id:
         backupImportElm.click();
         break;
 
-      case windowsGameEntry.label:
+      case windowsGameEntry.id:
         dispatch('windowsGame');
         break;
 
-      case installedGameEntry.label:
+      case installedGameEntry.id:
         dispatch('installedGame');
         break;
 
-      case sourcesEntry.label:
+      case sourcesEntry.id:
         goto(`${pagePath}/sources`);
         break;
 
@@ -95,7 +126,7 @@
   hidden
   multiple
   type="file"
-  accept="application/epub+zip,.epub,.htmlz,plain/text,.txt,.cbz,.zip"
+  accept={acceptFor(toCalibre ? ['book', 'manga'] : ['book', 'manga', 'mokuro'])}
   use:inputFile={(fileList) => dispatch('filesChange', fileList)}
   bind:this={fileImportElm}
 />
@@ -135,10 +166,13 @@
     <Fa icon={faChevronDown} size="xs" class="hidden opacity-70 md:block" />
   </button>
   <div slot="content" class="flex flex-col">
-    {#each importMenuItems as item (item.label)}
-      <button type="button" class="app-popover-item" on:click={() => triggerImport(item.label)}>
+    {#each importMenuItems as item (item.id)}
+      <button type="button" class="app-popover-item" on:click={() => triggerImport(item.id)}>
         <Fa icon={item.icon} fw />
-        {$t$(importLabels[item.label])}
+        <span class="flex flex-col">
+          {$t$(item.label)}
+          <span class="text-muted text-[length:var(--type-label)]">{$t$(item.hint)}</span>
+        </span>
       </button>
     {/each}
   </div>

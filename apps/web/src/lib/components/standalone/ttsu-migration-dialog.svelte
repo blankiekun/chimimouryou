@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * First run → "Coming from ッツ Reader?": how to bring books over with ッツ Reader's Zip File
-   * export and Import Backup here (the same backup format, upstream-backup-import.test.ts).
+   * export and Restore backup here (the same backup format, upstream-backup-import.test.ts).
    */
   import DialogTemplate from '$lib/components/dialog-template.svelte';
   import { dialogManager } from '$lib/data/dialog-manager';

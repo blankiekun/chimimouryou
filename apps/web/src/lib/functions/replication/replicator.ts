@@ -10,13 +10,9 @@ import { storage } from '$lib/data/window/navigator/storage';
 import { StorageDataType, StorageKey } from '$lib/data/storage/storage-types';
 import { database, requestPersistentStorage$ } from '$lib/data/store';
 import { pluralize } from '$lib/functions/utils';
-import loadEpub from '$lib/functions/file-loaders/epub/load-epub';
-import loadHtmlz from '$lib/functions/file-loaders/htmlz/load-htmlz';
-import loadTxt from '$lib/functions/file-loaders/txt/load-txt';
-import loadCbz from '$lib/functions/file-loaders/cbz/load-cbz';
+import { loadBookFile } from '$lib/functions/file-loaders/load-book-file';
 import { loadVnFiles } from '$lib/functions/file-loaders/vn/load-vn';
 import type { VnFolder } from '$lib/data/vn/vn-upload';
-import { isMangaFileName } from '$lib/data/manga/manga';
 import { isVn } from '$lib/data/vn/vn';
 import type { GDriveStorageHandler } from '$lib/data/storage/handler/gdrive-handler';
 import type { LoadData } from '$lib/functions/file-loaders/types';
@@ -139,14 +135,8 @@ export async function importData(
             bookContent = file;
           } else if (!(file instanceof File)) {
             bookContent = await loadVnFiles(file.name, file.files, lastBookModified);
-          } else if (file.name.endsWith('.epub')) {
-            bookContent = await loadEpub(file, document, lastBookModified);
-          } else if (file.name.endsWith('.txt')) {
-            bookContent = await loadTxt(file, lastBookModified);
-          } else if (isMangaFileName(file.name)) {
-            bookContent = await loadCbz(file, lastBookModified, cancelSignal);
           } else {
-            bookContent = await loadHtmlz(file, document, lastBookModified);
+            bookContent = await loadBookFile(file, document, lastBookModified, { cancelSignal });
           }
 
           if (fileCountData) {

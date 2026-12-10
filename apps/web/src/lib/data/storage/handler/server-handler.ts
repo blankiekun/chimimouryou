@@ -71,10 +71,7 @@ import { logger } from '$lib/data/logger';
 import { MergeMode } from '$lib/data/merge-mode';
 import { deletedGoal, isDeletedGoal, mergeReadingGoals } from '$lib/data/reading-goal';
 import { storage } from '$lib/data/window/navigator/storage';
-import loadEpub from '$lib/functions/file-loaders/epub/load-epub';
-import loadHtmlz from '$lib/functions/file-loaders/htmlz/load-htmlz';
-import loadTxt from '$lib/functions/file-loaders/txt/load-txt';
-import loadCbz from '$lib/functions/file-loaders/cbz/load-cbz';
+import { loadBookFile } from '$lib/functions/file-loaders/load-book-file';
 import { loadVnFolder } from '$lib/functions/file-loaders/vn/load-vn';
 import { deleteOrphanVnCaches, isVn, vnInfo } from '$lib/data/vn/vn';
 import { isManga } from '$lib/data/manga/manga';
@@ -1082,23 +1079,10 @@ export class ServerStorageHandler extends BaseStorageHandler {
     const file = await downloadCalibreBook(calibreBook);
     const { document } = this.window;
 
-    let bookContent;
-
-    switch (calibreBook.format) {
-      case 'EPUB':
-        bookContent = await loadEpub(file, document, lastBookModified);
-        break;
-      case 'TXT':
-        bookContent = await loadTxt(file, lastBookModified);
-        break;
-      case 'CBZ':
-      case 'ZIP':
-        bookContent = await loadCbz(file, lastBookModified);
-        break;
-      default:
-        bookContent = await loadHtmlz(file, document, lastBookModified);
-        break;
-    }
+    // Calibre's format names the loader, not the downloaded file's name.
+    const bookContent = await loadBookFile(file, document, lastBookModified, {
+      ext: calibreBook.format.toLowerCase()
+    });
 
     // Keep the Calibre title rather than the one in the file, since titles identify books.
     bookContent.title = title;

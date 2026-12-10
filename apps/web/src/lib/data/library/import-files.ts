@@ -49,6 +49,7 @@ import {
   zipVnFolder,
   type VnUpload
 } from '$lib/data/vn/vn-upload';
+import { formatList, formatOf } from '$lib/functions/file-loaders/formats';
 import type { LoadData } from '$lib/functions/file-loaders/types';
 import { importData } from '$lib/functions/replication/replicator';
 import { replicationProgress$ } from '$lib/functions/replication/replication-progress';
@@ -76,23 +77,42 @@ export async function onFilesChange(page: ImportPage, fileList: FileList | File[
 
   page.initializeReplicationProgressData();
 
-  const supportedExtRegex = /\.(?:htmlz|epub|txt|cbz|zip)$/;
   // Unpacked game folders become one visual novel each, like a ZIP of them.
   const { games, rest } = vnFolders(Array.from(fileList));
-  const files = rest.filter((f) => supportedExtRegex.test(f.name));
-  // A .mokuro beside its CBZ is that manga's text (mokuro.ts).
-  const mokuroFiles = rest.filter((f) => /\.mokuro$/i.test(f.name));
+  const toCalibre = storageSource$.getValue() === StorageKey.CALIBRE;
+  const files = rest.filter((f) => ['book', 'manga'].includes(formatOf(f.name)?.kind ?? ''));
+  // A .mokuro beside its CBZ is that manga's text (mokuro.ts); Calibre takes it on the book's page.
+  const mokuroFiles = toCalibre ? [] : rest.filter((f) => formatOf(f.name)?.kind === 'mokuro');
+  // Only files picked or dropped on their own: a folder's other files (covers, .opf) are expected.
+  const skipped: SkippedFile[] = rest
+    .filter((f) => !files.includes(f) && !mokuroFiles.includes(f))
+    .filter((f) => !f.webkitRelativePath?.includes('/'))
+    .map(({ name }) => ({
+      name,
+      reason:
+        formatOf(name)?.kind === 'mokuro'
+          ? 'add manga text on the manga’s page'
+          : 'unsupported format'
+    }));
   const errorTitle = 'Bookimport failed';
 
   if (!files.length && !games.length) {
     page.resetProgress();
 
-    page.showError(errorTitle, 'File(s) must be HTMLZ, TXT, EPUB, CBZ or ZIP', '');
+    page.showError(
+      errorTitle,
+      `File(s) must be ${formatList(['book', 'manga'])}${skippedText(skipped)}`,
+      ''
+    );
     return;
   }
 
-  if (storageSource$.getValue() === StorageKey.CALIBRE) {
-    await addFilesToCalibre(page, [...files, ...(await Promise.all(games.map(zipVnFolder)))]);
+  if (toCalibre) {
+    await addFilesToCalibre(
+      page,
+      [...files, ...(await Promise.all(games.map(zipVnFolder)))],
+      skipped
+    );
     return;
   }
 
@@ -128,10 +148,45 @@ export async function onFilesChange(page: ImportPage, fileList: FileList | File[
   addImportsToHome(importedTitles);
   page.resetProgress();
 
-  if (textError && !error) page.showError(errorTitle, textError, textError);
   if (error) {
     page.showError(errorTitle, error, 'Error(s) occurred during bookimport');
+  } else if (textError || skipped.length) {
+    // One dialog: a second would replace the first.
+    const message = [
+      textError,
+      skipped.length ? `Some files were skipped${skippedText(skipped)}` : ''
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    page.showError(textError ? errorTitle : 'Some files were skipped', message, message);
   }
+}
+
+export interface SkippedFile {
+  name: string;
+  reason: string;
+}
+
+/** ": a.pdf, b.docx (unsupported format) and 3 more", or nothing: the first 10 names by reason. */
+export function skippedText(skipped: SkippedFile[]) {
+  if (!skipped.length) {
+    return '';
+  }
+
+  const shown = skipped.slice(0, 10);
+  const reasons = [...new Set(shown.map((file) => file.reason))];
+  const more = skipped.length - shown.length;
+
+  return `: ${reasons
+    .map(
+      (reason) =>
+        `${shown
+          .filter((file) => file.reason === reason)
+          .map((file) => file.name)
+          .join(', ')} (${reason})`
+    )
+    .join('; ')}${more ? ` and ${more} more` : ''}`;
 }
 
 /** Import → Windows game: the dialog copies the folder, this adds the game to the library. */
@@ -220,7 +275,7 @@ export async function vnSizes(titles: string[]) {
  * library by the server's import queue (data/remote/calibre-import.ts), which skips books
  * already there. The library is refreshed once they are in the catalog.
  */
-async function addFilesToCalibre(page: ImportPage, files: File[]) {
+async function addFilesToCalibre(page: ImportPage, files: File[], skipped: SkippedFile[]) {
   if (!hasPermission(currentAccount(), 'import')) {
     page.resetProgress();
     page.showError(
@@ -313,9 +368,10 @@ async function addFilesToCalibre(page: ImportPage, files: File[]) {
 
   await offerSeriesForImports(page, books, newTitles);
 
-  if (failures.length || duplicates.length) {
+  if (failures.length || duplicates.length || skipped.length) {
     const summary = [
       added.length ? `Added ${pluralize(added.length, 'book')}.` : '',
+      skipped.length ? `Skipped${skippedText(skipped)}.` : '',
       duplicates.length
         ? `Already in Calibre: ${duplicates.map((job) => job.name).join(', ')}.`
         : '',
