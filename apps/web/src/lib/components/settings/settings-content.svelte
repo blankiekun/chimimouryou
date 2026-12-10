@@ -52,7 +52,7 @@
     ReplicationSaveBehavior,
     AutoReplicationType
   } from '$lib/functions/replication/replication-options';
-  import { t$ } from '$lib/i18n';
+  import { t$, type MessageKey } from '$lib/i18n';
   import { map } from 'rxjs';
   import Fa from 'svelte-fa';
   import { onDestroy } from 'svelte';
@@ -189,6 +189,8 @@
 
   onDestroy(() => dialogManager.dialogs$.next([]));
 
+  /** Titles of rows shown only by another setting, so the search finds that setting. */
+  $: searchAlso = (...keys: MessageKey[]) => keys.map((key) => $t$(key)).join(' ');
   $: toggle = [
     { id: false, text: $t$('settings.off') },
     { id: true, text: $t$('settings.on') }
@@ -460,7 +462,7 @@
       }}
     />
   </SettingsItemGroup>
-  <SettingsItemGroup title={$t$('prefs.marginMode')}>
+  <SettingsItemGroup title={$t$('prefs.marginMode')} keywords={searchAlso('prefs.margins')}>
     <ButtonToggleGroup options={optionsForTextMarginMode} bind:selectedOptionId={textMarginMode} />
   </SettingsItemGroup>
   {#if textMarginMode === 'manual'}
@@ -492,7 +494,10 @@
   </SettingsItemGroup>
 </SettingsSection>
 <SettingsSection id="reader-writing">
-  <SettingsItemGroup title={$t$('prefs.writingMode')}>
+  <SettingsItemGroup
+    title={$t$('prefs.writingMode')}
+    keywords={searchAlso('prefs.kerning', 'prefs.vpal', 'prefs.orientation', 'prefs.columns')}
+  >
     <ButtonToggleGroup options={optionsForWritingMode} bind:selectedOptionId={writingMode} />
   </SettingsItemGroup>
   {#if verticalMode}
@@ -509,7 +514,7 @@
       />
     </SettingsItemGroup>
   {/if}
-  <SettingsItemGroup title={$t$('prefs.hideFurigana')}>
+  <SettingsItemGroup title={$t$('prefs.hideFurigana')} keywords={searchAlso('prefs.furiganaStyle')}>
     <ButtonToggleGroup options={toggle} bind:selectedOptionId={hideFurigana} />
   </SettingsItemGroup>
   <!-- Generated furigana come from the server's difficulty service, or standalone the analysis tools;
@@ -548,7 +553,17 @@
   {/if}
 </SettingsSection>
 <SettingsSection id="reader-layout">
-  <SettingsItemGroup title={$t$('prefs.viewMode')}>
+  <SettingsItemGroup
+    title={$t$('prefs.viewMode')}
+    keywords={searchAlso(
+      'prefs.avoidBreak',
+      'prefs.columns',
+      'prefs.readingPoint',
+      'prefs.autoPosition',
+      'prefs.selectionBookmark',
+      'prefs.tapFlip'
+    )}
+  >
     <ButtonToggleGroup options={optionsForViewMode} bind:selectedOptionId={viewMode} />
   </SettingsItemGroup>
   <SettingsItemGroup title={$t$(verticalMode ? 'prefs.marginLeftRight' : 'prefs.marginTopBottom')}>
@@ -578,7 +593,7 @@
       </SettingsItemGroup>
     {/if}
   {/if}
-  <SettingsItemGroup title={$t$('prefs.blur')}>
+  <SettingsItemGroup title={$t$('prefs.blur')} keywords={searchAlso('prefs.blurMode')}>
     <ButtonToggleGroup options={toggle} bind:selectedOptionId={blurImage} />
   </SettingsItemGroup>
   {#if blurImage}
@@ -603,7 +618,10 @@
   <SettingsItemGroup title={$t$('prefs.manualBookmark')} tooltip={$t$('prefs.manualBookmarkHint')}>
     <ButtonToggleGroup options={toggle} bind:selectedOptionId={manualBookmark} />
   </SettingsItemGroup>
-  <SettingsItemGroup title={$t$('prefs.autoBookmark')}>
+  <SettingsItemGroup
+    title={$t$('prefs.autoBookmark')}
+    keywords={searchAlso('prefs.autoBookmarkTime')}
+  >
     <ButtonToggleGroup options={toggle} bind:selectedOptionId={autoBookmark} />
   </SettingsItemGroup>
   {#if autoBookmark}
@@ -684,7 +702,24 @@
   </SettingsItemGroup>
 </SettingsSection>
 <SettingsSection id="tracking-statistics">
-  <SettingsItemGroup title={$t$('prefs.statistics')}>
+  <SettingsItemGroup
+    title={$t$('prefs.statistics')}
+    keywords={searchAlso(
+      'prefs.pointPauses',
+      'prefs.autoPause',
+      'prefs.openOnCompletion',
+      'prefs.updateOnCompletion',
+      'prefs.startOnOpen',
+      'prefs.autostart',
+      'prefs.idle',
+      'prefs.forwardSkip',
+      'prefs.backwardSkip',
+      'prefs.thresholdAction',
+      'prefs.dictionary',
+      'prefs.rollback',
+      'prefs.goals'
+    )}
+  >
     <ButtonToggleGroup options={toggle} bind:selectedOptionId={statisticsEnabled} />
   </SettingsItemGroup>
   {#if statisticsEnabled}
@@ -883,7 +918,7 @@
   <SettingsLibrarySource />
 </SettingsSection>
 <SettingsSection id="data-import">
-  <SettingsItemGroup title={$t$('prefs.importFixes')}>
+  <SettingsItemGroup title={$t$('prefs.importFixes')} keywords={searchAlso('prefs.restrictLinks')}>
     <ButtonToggleGroup
       options={optionsForImportHTMLFixes}
       bind:selectedOptionId={importHTMLFixMode}
