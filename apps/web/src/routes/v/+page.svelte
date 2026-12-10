@@ -244,7 +244,7 @@
       }
     },
     windows && native && { label: 'Play natively', onclick: playNatively },
-    { label: 'Saves', onclick: openSaves },
+    { label: 'Saves (stops the game)', onclick: openSaves },
     { label: 'Statistics', onclick: openStatistics }
   ].filter(Boolean) as { label: string; onclick: () => void }[];
   // What is open, for the plugins (Discord status).

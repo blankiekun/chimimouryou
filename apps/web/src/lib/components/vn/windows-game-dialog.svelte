@@ -140,6 +140,8 @@
   // A new game's install, freed on Cancel: its OPFS folder (discs, installer copy) and, when it
   // held nothing before, the files the installer wrote into VNBox's game-folder layer.
   let discard: { folder: string; layer: boolean } | undefined;
+  /** Discard install was clicked once: the next click stops the install and deletes it */
+  let discarding = $state(false);
   /** Finish was clicked once during a silent install: the next click finishes anyway */
   let finishEarly = $state(false);
   let found = $state<InstalledProgram[]>([]);
@@ -575,8 +577,10 @@
         class="app-button-quiet wg-link"
         href="https://github.com/0xDC00/scripts"
         target="_blank"
-        rel="noreferrer">Find a script</a
+        rel="noreferrer"
       >
+        Find a script
+      </a>
     </p>
     {#if scripts.length}
       <input
@@ -662,6 +666,21 @@
   {/if}
 {/snippet}
 
+{#snippet discardButtons()}
+  <button
+    type="button"
+    class="app-button app-button-danger"
+    onclick={() => (discarding ? close() : (discarding = true))}
+  >
+    {discarding ? 'Delete the install for good' : 'Discard install'}
+  </button>
+  {#if discarding}
+    <button type="button" class="app-button app-button-quiet" onclick={() => (discarding = false)}>
+      Keep installing
+    </button>
+  {/if}
+{/snippet}
+
 <svelte:window onmessage={frameMessage} />
 
 <section class="wg" class:wg-wide={phase === 'installing'} aria-labelledby="wg-title">
@@ -714,7 +733,7 @@
       <p class="wg-error" role="alert">{error}</p>
     {/if}
     <footer class="wg-actions">
-      <button type="button" class="app-button" onclick={close}>Cancel</button>
+      {@render discardButtons()}
       <button
         type="button"
         class="app-button app-button-primary"
@@ -779,7 +798,7 @@
     {/if}
     {@render copyProgress()}
     <footer class="wg-actions">
-      <button type="button" class="app-button" onclick={close}>Cancel</button>
+      {@render discardButtons()}
       <button
         type="button"
         class="app-button app-button-primary"
@@ -814,8 +833,8 @@
             {folderName}<span class="wg-dim">
               · {formatBytes(folderSize)}{discs.length
                 ? ` · ${discs.length} ${discs.length === 1 ? 'disc' : 'discs'}`
-                : ` · ${count} files`}</span
-            >
+                : ` · ${count} files`}
+            </span>
           </span>
         {/if}
       </div>
@@ -878,8 +897,8 @@
         <SectionHead number={2} title="Installer" level="h3" count={installers.length} />
         {#if protection.length}
           <p class="wg-error" role="alert">
-            This disc has {protection.join(' and ')} files. Copy protection doesn't run in VNBox, so
-            the game may not start once it is installed.
+            This disc has {protection.join(' and ')} files. Copy protection doesn't run in VNBox, so the
+            game may not start once it is installed.
           </p>
         {/if}
         <ul class="wg-programs">

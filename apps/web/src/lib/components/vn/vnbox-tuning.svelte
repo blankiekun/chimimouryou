@@ -35,6 +35,8 @@
   }
 
   let { tuning, frame, onapply }: Props = $props();
+  /** Reset was clicked once: the next click wipes the tuning and restarts */
+  let resetting = $state(false);
 
   const pairs = untrack(() => tuning)
     .split('&')
@@ -383,10 +385,20 @@
   </SettingsItemGroup>
 
   <div class="tuning-actions">
-    <button class="app-button app-button-primary" disabled={!knobs} onclick={apply}
-      >Apply and restart</button
+    <button class="app-button app-button-primary" disabled={!knobs} onclick={apply}>
+      Apply and restart
+    </button>
+    <button
+      class="app-button app-button-danger"
+      onclick={() => (resetting ? onapply('') : (resetting = true))}
     >
-    <button class="app-button" onclick={() => onapply('')}>Reset</button>
+      {resetting ? 'Reset all and restart now' : 'Reset and restart'}
+    </button>
+    {#if resetting}
+      <button class="app-button app-button-quiet" onclick={() => (resetting = false)}>
+        Cancel
+      </button>
+    {/if}
   </div>
   <p class="tuning-muted tuning-note">Restarting starts the game over: save in the game first.</p>
 </div>
