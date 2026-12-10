@@ -13,7 +13,7 @@ export default async function loadTxt(file: File, lastBookModified: number): Pro
   const { element, characters } = getFormattedElementTxt(data);
 
   return {
-    title: file.name.replace(/\.txt$/, ''),
+    title: file.name.replace(/\.txt$/i, ''),
     styleSheet: '',
     elementHtml: element.innerHTML,
     blobs: {},
