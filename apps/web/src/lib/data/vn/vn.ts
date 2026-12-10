@@ -84,6 +84,30 @@ export function vnCacheName(title: string) {
   return `${vnCachePrefix}${title}`;
 }
 
+const keepDeclinedKey = 'ttu-vn-keep-declined';
+
+function keepDeclinedTitles(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(keepDeclinedKey) ?? '[]');
+  } catch {
+    return [];
+  }
+}
+
+/** "Not now" to keeping a game's files: the /v page doesn't ask again for it in this browser. */
+export function vnKeepDeclined(title: string) {
+  return keepDeclinedTitles().includes(title);
+}
+
+export function declineVnKeep(title: string) {
+  if (vnKeepDeclined(title)) return;
+  try {
+    localStorage.setItem(keepDeclinedKey, JSON.stringify([...keepDeclinedTitles(), title]));
+  } catch {
+    // Not stored (storage is off): the page asks again next time.
+  }
+}
+
 /** Frees kept files of games no longer in the library (removed from the server or elsewhere). */
 export async function deleteOrphanVnCaches(titles: Set<string>) {
   if (!('caches' in window)) return;

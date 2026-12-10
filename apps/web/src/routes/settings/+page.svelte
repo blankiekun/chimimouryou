@@ -453,6 +453,16 @@
           <button type="button" class="app-button" on:click={() => (query = '')}>
             {$t$('settings.clearSearch')}
           </button>
+          {#if hiddenPluginAreas}
+            <p>{$t$('settings.noResultsPlugins')}</p>
+            <button
+              type="button"
+              class="app-button"
+              on:click={() => showSection('general-plugins')}
+            >
+              {$t$('settings.section.general-plugins')}
+            </button>
+          {/if}
         </div>
       {/if}
       <div class="settings-sections" bind:this={sectionsElement}>

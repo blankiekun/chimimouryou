@@ -8,7 +8,8 @@
     wordMarks$,
     type WordStatus
   } from '$lib/data/words/word-marks';
-  import { t$ } from '$lib/i18n';
+  import { offerUndo } from '$lib/data/undo-toast';
+  import { t$, tr } from '$lib/i18n';
 
   /** Words marked known or ignored by hand (word-marks.ts), with search and unmark. Not part of upstream. */
 
@@ -38,6 +39,17 @@
 
   const date = (ms: number) =>
     new Date(ms).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' });
+
+  async function unmark(form: string, reading: string, status: WordStatus) {
+    const word: [string, string | null] = [form, reading || null];
+
+    await setWordMarks([word], null);
+    // The restore is newer than the unmark, so it wins on every device the unmark reached.
+    offerUndo({
+      message: tr('undo.wordUnmarked', { word: form }),
+      undo: () => setWordMarks([word], status)
+    });
+  }
 
   function exportCsv() {
     downloadCsv('marked words.csv', markedWordsCsv(shown));
@@ -107,7 +119,7 @@
               type="button"
               class="app-button app-button-quiet"
               title={$t$('book.unmarkWord', { word: form })}
-              on:click={() => setWordMarks([[form, reading || null]], null)}
+              on:click={() => unmark(form, reading, status)}
             >
               {$t$('anki.unmark')}
             </button>
@@ -121,12 +133,12 @@
 
   <p class="marked-footer">
     {#if shown.length}
-      <span
-        >{$t$('words.showing', {
+      <span>
+        {$t$('words.showing', {
           shown: Math.min(limit, shown.length).toLocaleString('en-US'),
           total: shown.length.toLocaleString('en-US')
-        })}</span
-      >
+        })}
+      </span>
       {#if shown.length > limit}
         ·
         <button

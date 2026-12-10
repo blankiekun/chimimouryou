@@ -329,19 +329,34 @@
         {/if}
       </p>
       <p class="theme-card-actions">
+        <!-- Following the system, a click sets only the current mode's theme; these set the other. -->
+        {#if $followSystemTheme$ && $theme$ !== definition.id}
+          <button type="button" on:click={() => theme$.next(definition.id)}>
+            {$t$('prefs.themes.useForLight')}
+          </button>
+        {/if}
+        {#if $followSystemTheme$ && $darkTheme$ !== definition.id}
+          <button type="button" on:click={() => darkTheme$.next(definition.id)}>
+            {$t$('prefs.themes.useForDark')}
+          </button>
+        {/if}
         {#if custom}
           <button type="button" on:click={() => startEdit(definition)}>{$t$('prefs.edit')}</button>
         {/if}
         <button
           type="button"
           title={$t$('prefs.themes.duplicate')}
-          on:click={() => startNew(resolved)}>{$t$('prefs.themes.duplicateShort')}</button
+          on:click={() => startNew(resolved)}
         >
+          {$t$('prefs.themes.duplicateShort')}
+        </button>
         <button
           type="button"
           title={$t$('prefs.themes.downloadJson')}
-          on:click={() => download(definition)}>JSON</button
+          on:click={() => download(definition)}
         >
+          JSON
+        </button>
         {#if custom}
           <button type="button" on:click={() => remove(definition)}>{$t$('prefs.delete')}</button>
         {/if}
@@ -410,11 +425,9 @@
                 }
               }}
             >
-              <option value="inherit"
-                >{$t$(
-                  parent.dark ? 'prefs.themes.sameAsBaseDark' : 'prefs.themes.sameAsBaseLight'
-                )}</option
-              >
+              <option value="inherit">
+                {$t$(parent.dark ? 'prefs.themes.sameAsBaseDark' : 'prefs.themes.sameAsBaseLight')}
+              </option>
               <option value="true">{$t$('prefs.themes.darkGroup')}</option>
               <option value="false">{$t$('prefs.themes.lightGroup')}</option>
             </select>
@@ -432,11 +445,11 @@
             />
           </label>
           <label class="theme-field">
-            <span
-              >{$t$('prefs.themes.roundness', {
+            <span>
+              {$t$('prefs.themes.roundness', {
                 value: (editing.radius ?? parent.radius).toFixed(2)
-              })}</span
-            >
+              })}
+            </span>
             <input
               type="range"
               min="0"
@@ -531,9 +544,9 @@
           />
         </div>
         <div class="theme-live-buttons">
-          <button type="button" class="app-button app-button-primary"
-            >{$t$('prefs.themes.primary')}</button
-          >
+          <button type="button" class="app-button app-button-primary">
+            {$t$('prefs.themes.primary')}
+          </button>
           <button type="button" class="app-button">{$t$('prefs.themes.secondary')}</button>
         </div>
         <div class="theme-live-page" lang="ja">
@@ -542,8 +555,10 @@
           <p class="theme-live-text">
             吾輩は<ruby>猫<rt>ねこ</rt></ruby>である。名前はまだ無い。<mark
               style:background="var(--highlight-yellow)"
-              style:color="inherit">どこで生れたか</mark
-            >とんと見当がつかぬ。
+              style:color="inherit"
+            >
+              どこで生れたか
+            </mark>とんと見当がつかぬ。
           </p>
         </div>
       </aside>

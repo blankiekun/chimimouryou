@@ -6,6 +6,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import {
+  declineVnKeep,
   deleteOrphanVnCaches,
   decodeScript,
   decodeText,
@@ -16,6 +17,7 @@ import {
   newerSaveEngine,
   sameVnSaves,
   toBase64,
+  vnKeepDeclined,
   newText,
   overlayLines,
   parseVnPage,
@@ -164,5 +166,15 @@ describe('vn', () => {
     vi.unstubAllGlobals();
 
     expect(deleted).toEqual(['ttu-vn:消えたゲーム']);
+  });
+
+  it('remembers "Not now" to keeping files per game', () => {
+    localStorage.clear();
+    declineVnKeep('ゲーム');
+    declineVnKeep('ゲーム');
+
+    expect(vnKeepDeclined('ゲーム')).toBe(true);
+    expect(vnKeepDeclined('別のゲーム')).toBe(false);
+    expect(JSON.parse(localStorage.getItem('ttu-vn-keep-declined')!)).toEqual(['ゲーム']);
   });
 });

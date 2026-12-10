@@ -20,6 +20,8 @@ import { writableStringLocalStorageSubject } from '$lib/data/internal/writable-s
 import { deleteCachedReadings } from '$lib/data/words/generated-furigana';
 import { deleteVnCache } from '$lib/data/vn/vn';
 import { record, strings } from '$lib/data/setting-parsers';
+import { offerUndo } from '$lib/data/undo-toast';
+import { tr } from '$lib/i18n';
 
 export type LibraryTab = 'home' | 'store';
 
@@ -128,17 +130,35 @@ export function addImportsToHome(titles: string[]) {
   if (titles.length <= maxImportsToHome) addToHome(titles);
 }
 
-/** Off Home only: the book, its progress, statistics and highlights stay; caches are freed. */
+/**
+ * Off Home only: the book, its progress, statistics and highlights stay. An Undo toast puts the
+ * books back; caches are freed only once it goes without Undo.
+ */
 export function removeFromHome(titles: string[]) {
   const gone = new Set(titles);
   const removed = { ...homeRemovedTitles$.getValue() };
+  const wasHome = homeBookTitles$.getValue().filter((title) => gone.has(title));
 
   titles.forEach((title) => (removed[title] = Date.now()));
   homeBookTitles$.next(homeBookTitles$.getValue().filter((title) => !gone.has(title)));
   homeRemovedTitles$.next(removed);
-  titles.forEach((title) => {
-    deleteVnCache(title).catch(() => {});
-    deleteCachedReadings(title).catch(() => {});
+  offerUndo({
+    message:
+      titles.length === 1
+        ? tr('undo.removedFromHomeOne')
+        : tr('undo.removedFromHome', { count: titles.length }),
+    undo: () => {
+      addToHome(wasHome);
+      // Continue reading only: a newer add time shows it again without pinning it to My books.
+      const back = { ...homeRemovedTitles$.getValue() };
+      titles.filter((title) => !wasHome.includes(title)).forEach((t) => (back[t] = -Date.now()));
+      homeRemovedTitles$.next(back);
+    },
+    onexpire: () =>
+      titles.forEach((title) => {
+        deleteVnCache(title).catch(() => {});
+        deleteCachedReadings(title).catch(() => {});
+      })
   });
 }
 

@@ -11,6 +11,8 @@
   export let card = true;
   /** Control below the label instead of beside it (editors, lists, long inputs) */
   export let wide = false;
+  /** Extra words the settings search matches: the titles of the rows this one shows or hides. */
+  export let keywords = '';
 
   // Names the switch or segmented control inside (button-toggle-group.svelte).
   setContext('settings-item-label', title);
@@ -21,7 +23,7 @@
     class="settings-item"
     class:settings-item-wide={wide}
     data-settings-item
-    data-settings-search="{title} {tooltip}"
+    data-settings-search="{title} {tooltip} {keywords}"
   >
     <div class="settings-item-text">
       <div class="settings-item-heading">

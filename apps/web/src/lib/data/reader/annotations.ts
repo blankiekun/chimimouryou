@@ -188,6 +188,18 @@ export class AnnotationsController {
     this.persist();
   }
 
+  /** Undoes a remove: the highlight comes back with its note, newer than its tombstone. */
+  restore(highlight: Highlight) {
+    this.setAll(
+      this.all.map((h) =>
+        h.id === highlight.id
+          ? { ...highlight, deleted: undefined, modified: Math.max(Date.now(), h.modified + 1) }
+          : h
+      )
+    );
+    this.persist();
+  }
+
   async flush() {
     if (this.syncTimer) {
       clearTimeout(this.syncTimer);

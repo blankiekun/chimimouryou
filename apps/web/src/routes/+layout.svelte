@@ -4,6 +4,7 @@
   import { Capacitor } from '@capacitor/core';
   import { page } from '$lib/data/page-store';
   import ThemeStyle from '$lib/components/theme/theme-style.svelte';
+  import UndoToast from '$lib/components/undo-toast.svelte';
   import { accountReady } from '$lib/data/account/account';
   import { startSettingsSync } from '$lib/data/account/account-settings-sync';
   import { releaseReaderData } from '$lib/data/account/reader-data-owner';
@@ -15,12 +16,14 @@
   import { watchYomitan } from '$lib/data/dictionary/yomitan';
   import { hasDeviceFollows } from '$lib/data/sources/sources-settings';
   import { dialogManager, type Dialog } from '$lib/data/dialog-manager';
+  import ConfirmDialog from '$lib/components/confirm-dialog.svelte';
   import { userFontsCacheName, type UserFont } from '$lib/data/fonts';
   import { fontFamilyGroupOne$, isOnline$, userFonts$ } from '$lib/data/store';
   import { reloadOnStaleBuild } from '$lib/functions/reload-on-stale-build';
   import { needsFullLoad } from '$lib/data/reader/reader-route';
   import { waitingChanges } from '$lib/data/sync/sync-status';
-  import { dummyFn, isMobile, isMobile$ } from '$lib/functions/utils';
+  import { isMobile, isMobile$ } from '$lib/functions/utils';
+  import { tick } from 'svelte';
   import { distinctUntilChanged, filter } from 'rxjs';
   import '$lib/assets/fonts/biz-udpgothic/biz-udpgothic.css';
   import '../tailwind.css';
@@ -151,7 +154,35 @@
     zIndex = '';
   }
 
+  /** Backdrop or Escape: settle a pending resolver as cancelled, so no awaited dialog hangs */
+  function cancelDialogs() {
+    if (clickOnCloseDisabled || !dialogs.length) return;
+    const { component, props } = dialogs[0];
+    props?.resolver?.(component === ConfirmDialog ? true : undefined);
+    closeAllDialogs();
+  }
+
+  let returnFocus: HTMLElement | undefined;
+
+  /** Moves focus into the dialog unless the dialog already focused one of its own controls */
+  function focusDialog(node: HTMLElement) {
+    tick().then(() => {
+      if (node.contains(document.activeElement)) return;
+      const first = node.querySelector<HTMLElement>(
+        'button:not(:disabled), [href], input:not(:disabled), select, textarea, [tabindex]:not([tabindex="-1"])'
+      );
+      (first ?? node).focus();
+    });
+  }
+
   dialogManager.dialogs$.subscribe((d) => {
+    if (browser && d.length && !dialogs.length) {
+      returnFocus = document.activeElement as HTMLElement | undefined;
+    } else if (browser && !d.length && dialogs.length) {
+      const el = returnFocus;
+      returnFocus = undefined;
+      tick().then(() => el?.isConnected && el.focus());
+    }
     clickOnCloseDisabled = d[0]?.disableCloseOnClick ?? false;
     zIndex = d[0]?.zIndex ?? '';
     dialogs = d;
@@ -160,7 +191,10 @@
   page.subscribe((p) => (path = p.url.pathname));
 </script>
 
-<svelte:window bind:online={$isOnline$} />
+<svelte:window
+  bind:online={$isOnline$}
+  on:keydown={(ev) => ev.key === 'Escape' && cancelDialogs()}
+/>
 
 <svelte:head>
   {#if !wordTest}
@@ -184,24 +218,27 @@
 
 <ThemeStyle />
 
-<slot />
+<!-- The open dialog is modal: the page behind leaves the Tab order and the accessibility tree. -->
+<div class="contents" inert={dialogs.length > 0}>
+  <slot />
+
+  <UndoToast />
+</div>
 
 {#if dialogs.length > 0}
   <div class="writing-horizontal-tb fixed inset-0 z-50 h-full w-full" style:z-index={zIndex}>
     <div
-      tabindex="0"
-      role="button"
+      role="presentation"
       class="tap-highlight-transparent absolute inset-0 bg-[color:var(--app-overlay-color)]"
-      on:click={() => {
-        if (!clickOnCloseDisabled) {
-          closeAllDialogs();
-        }
-      }}
-      on:keyup={dummyFn}
+      on:click={cancelDialogs}
     />
 
     <div
-      class="relative top-1/2 left-1/2 inline-block max-w-[80vw] -translate-x-1/2 -translate-y-1/2"
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
+      use:focusDialog
+      class="relative top-1/2 left-1/2 inline-block max-h-[calc(100dvh-2rem)] max-w-[80vw] -translate-x-1/2 -translate-y-1/2 overflow-y-auto outline-none"
     >
       {#each dialogs as dialog}
         {#if typeof dialog.component === 'string'}

@@ -190,6 +190,9 @@
 </script>
 
 <div class="saves">
+  <p class="saves-muted">
+    The game stopped and starts over when this closes: progress not saved in the game is gone.
+  </p>
   <p class="saves-muted">Close the game in other tabs first, or it writes its old saves back.</p>
 
   {#if areas.length > 1}
@@ -211,8 +214,9 @@
     <button class="app-button" disabled={busy} onclick={() => filesInput?.click()}>
       Upload files{folder ? ` to ${folder.replace(/\/$/, '')}` : ''}
     </button>
-    <button class="app-button" disabled={busy} onclick={() => zipInput?.click()}>Restore ZIP</button
-    >
+    <button class="app-button" disabled={busy} onclick={() => zipInput?.click()}>
+      Restore ZIP
+    </button>
     <button class="app-button app-button-danger" disabled={busy || !selected} onclick={remove}>
       Delete
     </button>
@@ -265,9 +269,9 @@
             onclick={() => choose(entry)}
           >
             <span class="saves-name">
-              {#if entry.dir}<span class="saves-caret" aria-hidden="true"
-                  ><Fa icon={open.has(entry.path) ? faChevronDown : faChevronRight} /></span
-                >{/if}{entry.path.split('/').pop()}{entry.dir ? '/' : ''}
+              {#if entry.dir}<span class="saves-caret" aria-hidden="true">
+                  <Fa icon={open.has(entry.path) ? faChevronDown : faChevronRight} />
+                </span>{/if}{entry.path.split('/').pop()}{entry.dir ? '/' : ''}
             </span>
             {#if !entry.dir}
               <span class="saves-meta">{size(entry.size)} · {date(entry.modified)}</span>

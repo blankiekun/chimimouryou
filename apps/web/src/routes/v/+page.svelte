@@ -32,6 +32,8 @@
     hashPage,
     newerSaveEngine,
     vnCacheName,
+    vnKeepDeclined,
+    declineVnKeep,
     parseVnPage,
     vnBookmark,
     vnInfo,
@@ -244,7 +246,7 @@
       }
     },
     windows && native && { label: 'Play natively', onclick: playNatively },
-    { label: 'Saves', onclick: openSaves },
+    { label: 'Saves (stops the game)', onclick: openSaves },
     { label: 'Statistics', onclick: openStatistics }
   ].filter(Boolean) as { label: string; onclick: () => void }[];
   // What is open, for the plugins (Discord status).
@@ -410,17 +412,26 @@
     ]);
   }
 
-  /** Games served by URL over 10 MB can be kept in the browser (Cache API, HTTPS only). */
+  /**
+   * Games served by URL over 10 MB can be kept in the browser (Cache API, HTTPS only). The game
+   * never waits for the question: it starts uncached, and "Keep files" applies from the next launch.
+   */
   async function gameCache(base: string | undefined) {
     if (!base || !('caches' in window)) return undefined;
 
     const name = vnCacheName(book!.title);
 
     if (await caches.has(name)) return name;
+    if (!keepAsk && !vnKeepDeclined(book!.title)) {
+      askKeep(base, book!.title, name).catch((error) => logger.warn(error.message));
+    }
+    return undefined;
+  }
 
+  async function askKeep(base: string, title: string, name: string) {
     const size = await vnFolderSize(base).catch(() => 0);
 
-    if (size <= 10 * 1024 * 1024) return undefined;
+    if (size <= 10 * 1024 * 1024) return;
 
     const keep = await new Promise<boolean>((answer) => {
       keepAsk = {
@@ -434,10 +445,14 @@
 
     keepAsk = undefined;
 
-    if (!keep) return undefined;
+    if (!keep) {
+      declineVnKeep(title);
+      return;
+    }
 
+    // The next launch finds the cache and fills it as the game fetches its files.
+    await caches.open(name);
     navigator.storage?.persist?.();
-    return name;
   }
 
   async function start() {
@@ -846,7 +861,8 @@
   {#if keepAsk}
     <div class="vn-keep">
       <p>
-        This game is {keepAsk.size}. Keep its files in this browser so it starts quickly next time?
+        This game is {keepAsk.size}. Keep its files in this browser so it starts quickly from the
+        next launch?
       </p>
       <button class="app-button app-button-quiet" on:click={() => keepAsk?.answer(false)}>
         Not now

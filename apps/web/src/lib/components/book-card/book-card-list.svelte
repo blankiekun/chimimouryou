@@ -12,6 +12,8 @@
   export let compact = false;
   /** The cover's remove button (Home: off Home, not deleted) */
   export let removeTitle = 'Delete book';
+  /** Calibre without admin: catalog books only lose this device's copy */
+  export let removeDownload = false;
 
   const dispatch = createEventDispatcher<{
     bookClick: {
@@ -50,7 +52,9 @@
       {compact}
       current={bookCard.id === currentBookId}
       selected={selectMode ? selectedBookIds.has(bookCard.id) : undefined}
-      {removeTitle}
+      removeTitle={removeDownload && bookCard.calibreId !== undefined
+        ? $t$('library.removeDownload')
+        : removeTitle}
       on:open={() => dispatch('bookClick', { id: bookCard.id })}
       on:select={() => dispatch('bookSelect', { id: bookCard.id })}
       on:remove={() => dispatch('removeBookClick', { id: bookCard.id })}
