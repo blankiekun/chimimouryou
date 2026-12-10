@@ -6,6 +6,7 @@
   import { storageSource$ } from '$lib/data/storage/storage-view';
   import { inputAllowDirectory } from '$lib/functions/file-dom/input-allow-directory';
   import { inputFile } from '$lib/functions/file-dom/input-file';
+  import { acceptFor } from '$lib/functions/file-loaders/formats';
   import { isMobile$ } from '$lib/functions/utils';
 
   export let onFiles: (files: FileList) => void;
@@ -32,7 +33,7 @@
     hidden
     multiple
     type="file"
-    accept="application/epub+zip,.epub,.htmlz,plain/text,.txt,.cbz,.zip"
+    accept={acceptFor(['book', 'manga', 'mokuro'])}
     use:inputFile={onFiles}
     bind:this={filesInput}
   />
@@ -63,9 +64,9 @@
   <p class="empty-formats">
     EPUB and HTMLZ books · CBZ and ZIP manga · visual novels as a ZIP with their script
   </p>
-  <a class="empty-guide" href={booksGuide} target="_blank" rel="noreferrer"
-    >{$t$('library.whereToGetBooks')}</a
-  >
+  <a class="empty-guide" href={booksGuide} target="_blank" rel="noreferrer">
+    {$t$('library.whereToGetBooks')}
+  </a>
 </section>
 
 <style>

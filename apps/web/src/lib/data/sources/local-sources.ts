@@ -24,7 +24,7 @@ import { StorageKey } from '$lib/data/storage/storage-types';
 import { database } from '$lib/data/store';
 import { mangaElementHtml } from '$lib/data/manga/manga';
 import loadEpub from '$lib/functions/file-loaders/epub/load-epub';
-import loadCbz from '$lib/functions/file-loaders/cbz/load-cbz';
+import { loadBookFile } from '$lib/functions/file-loaders/load-book-file';
 import type { LoadData } from '$lib/functions/file-loaders/types';
 import { ReplicationSaveBehavior } from '$lib/functions/replication/replication-options';
 import type { SyncFileStore } from '$lib/data/storage/handler/base-handler';
@@ -951,9 +951,11 @@ async function volumeBook(
   const [first] = chapters;
   let data: LoadData;
   if ('file' in first) {
-    data = first.file.name.endsWith('.epub')
-      ? await loadEpub(first.file, document, now)
-      : await loadCbz(new File([first.file], `${title}.cbz`), now);
+    data = await loadBookFile(
+      first.file.name.endsWith('.epub') ? first.file : new File([first.file], `${title}.cbz`),
+      document,
+      now
+    );
   } else if ('pages' in first) {
     const blobs: Record<string, Blob> = {};
     chapters.forEach(

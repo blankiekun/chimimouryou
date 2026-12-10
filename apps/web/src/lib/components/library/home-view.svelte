@@ -30,6 +30,7 @@
   import { StorageKey } from '$lib/data/storage/storage-types';
   import { storageSource$ } from '$lib/data/storage/storage-view';
   import { inputFile } from '$lib/functions/file-dom/input-file';
+  import { acceptFor } from '$lib/functions/file-loaders/formats';
   import { t$ } from '$lib/i18n';
   import Fa from 'svelte-fa';
 
@@ -132,7 +133,7 @@
         <label class="app-button">
           <input
             type="file"
-            accept="application/epub+zip,.epub,.htmlz,plain/text,.txt,.cbz,.zip,.mokuro"
+            accept={acceptFor(['book', 'manga', 'mokuro'])}
             multiple
             hidden
             use:inputFile={onfiles}

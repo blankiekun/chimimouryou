@@ -7,6 +7,7 @@
   import { storageSource$ } from '$lib/data/storage/storage-view';
   import { libraryBuilding$, libraryOffline$, librarySignInNeeded } from '$lib/data/store';
   import { inputFile } from '$lib/functions/file-dom/input-file';
+  import { acceptFor } from '$lib/functions/file-loaders/formats';
   import { t$ } from '$lib/i18n';
 
   /**
@@ -38,8 +39,10 @@
       class="app-button app-button-primary"
       href="{pagePath}/settings?section={standalone
         ? 'sync#sync-server'
-        : 'general#general-account'}">Sign in</a
+        : 'general#general-account'}"
     >
+      Sign in
+    </a>
   </div>
 {:else if $storageSource$ === StorageKey.CALIBRE && $libraryOffline$}
   <div class="library-signed-out">
@@ -51,9 +54,9 @@
   <div class="library-signed-out">
     <h1 class="library-signed-out-title">Sign in to see your Drive library</h1>
     <p class="library-empty-text">Your books and reading data stay on Drive.</p>
-    <button type="button" class="app-button app-button-primary" onclick={driveSignIn}
-      >Sign in</button
-    >
+    <button type="button" class="app-button app-button-primary" onclick={driveSignIn}>
+      Sign in
+    </button>
   </div>
 {:else if standalone}
   <LibraryEmpty onFiles={onfiles} />
@@ -68,7 +71,7 @@
       <label class="library-empty library-empty-import">
         <input
           type="file"
-          accept="application/epub+zip,.epub,.htmlz,plain/text,.txt,.cbz,.zip"
+          accept={acceptFor(['book', 'manga'])}
           multiple
           hidden
           use:inputFile={onfiles}
@@ -85,8 +88,10 @@
             class="underline"
             href="{selfHostingGuideUrl}#what-runs"
             target="_blank"
-            rel="noreferrer">{$t$('library.calibreProfiles')}</a
+            rel="noreferrer"
           >
+            {$t$('library.calibreProfiles')}
+          </a>
         </span>
       </div>
     {/if}
@@ -95,7 +100,7 @@
   <label class="library-empty library-empty-import">
     <input
       type="file"
-      accept="application/epub+zip,.epub,.htmlz,plain/text,.txt,.cbz,.zip,.mokuro"
+      accept={acceptFor(['book', 'manga', 'mokuro'])}
       multiple
       hidden
       use:inputFile={onfiles}
