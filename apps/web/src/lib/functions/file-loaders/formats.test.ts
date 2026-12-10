@@ -25,6 +25,7 @@ describe('media formats', () => {
     expect(formatList(['book', 'manga'])).toBe('EPUB, HTMLZ, TXT, CBZ or ZIP');
     expect(formatList(['mokuro'])).toBe('mokuro');
     expect(en['library.importFilesHint']).toContain(formatList(['book', 'manga']));
+    expect(en['library.importFilesHintCalibre']).toBe(formatList(['book', 'manga']));
   });
 
   it('matches the server import service', () => {

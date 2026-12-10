@@ -1001,6 +1001,7 @@ export const ja: Record<MessageKey, string> = {
   'library.progress.left': '{progress} · 残り {time}',
   'library.importFiles': '本・漫画',
   'library.importFilesHint': 'EPUB、HTMLZ、TXT、CBZ、ZIP。.mokuro は CBZ と一緒に',
+  'library.importFilesHintCalibre': 'EPUB、HTMLZ、TXT、CBZ、ZIP',
   'library.importFolders': 'フォルダ',
   'library.importFoldersHint': '中の本・漫画・ゲームをすべて',
   'library.importWindowsGame': 'Windows のゲーム…',
@@ -2458,10 +2459,10 @@ export const ja: Record<MessageKey, string> = {
   'migrate.title': 'ッツ Reader から移行しますか?',
   'migrate.export': 'ッツ Reader で本の管理画面を開き、本を選んで「Export → Zip File」を選びます。',
   'migrate.import':
-    'こちらで本の保存先を選んで「Continue」を押し、「ライブラリ → インポート → バックアップをインポート」でその zip を選びます。',
+    'こちらで本の保存先を選んで「Continue」を押し、「ライブラリ → インポート → バックアップを復元」でその zip を選びます。',
   'migrate.what': '本、読書の進み具合、統計、読書目標が移ります。',
   'migrate.drive':
-    'ここの Google Drive 同期は専用の {folder} フォルダを使うため、ッツ Reader が同期した本は自動では表示されません。バックアップをインポートしてください。',
+    'ここの Google Drive 同期は専用の {folder} フォルダを使うため、ッツ Reader が同期した本は自動では表示されません。バックアップを復元してください。',
   'migrate.close': 'わかりました',
   'hook.title': 'テキストフッカー',
   'hook.subtitle': '行はこのブラウザーだけに残り、記録されるのは文字数と時間だけです。',

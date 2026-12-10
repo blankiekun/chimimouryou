@@ -133,7 +133,11 @@
         <label class="app-button">
           <input
             type="file"
-            accept={acceptFor(['book', 'manga', 'mokuro'])}
+            accept={acceptFor(
+              $storageSource$ === StorageKey.CALIBRE
+                ? ['book', 'manga']
+                : ['book', 'manga', 'mokuro']
+            )}
             multiple
             hidden
             use:inputFile={onfiles}

@@ -10,6 +10,8 @@
   import { goto } from '$app/navigation';
   import { account$, hasPermission } from '$lib/data/account/account';
   import { pagePath, standalone } from '$lib/data/env';
+  import { StorageKey } from '$lib/data/storage/storage-types';
+  import { storageSource$ } from '$lib/data/storage/storage-view';
   import { desktopGames } from '$lib/data/vn/native-games';
   import {
     faChevronDown,
@@ -33,12 +35,14 @@
   }>();
   // Each entry is named by what it adds, with a line of what it takes.
   type Entry = { id: string; label: MessageKey; hint: MessageKey; icon: IconDefinition };
-  const filesEntry: Entry = {
+  // Calibre takes a manga's .mokuro on its page, not here (import-files.ts).
+  $: toCalibre = $storageSource$ === StorageKey.CALIBRE;
+  $: filesEntry = {
     id: 'files',
     label: 'library.importFiles',
-    hint: 'library.importFilesHint',
+    hint: toCalibre ? 'library.importFilesHintCalibre' : 'library.importFilesHint',
     icon: mergeEntries.FILE_IMPORT.icon
-  };
+  } satisfies Entry;
   const folderEntry: Entry = {
     id: 'folder',
     label: 'library.importFolders',
@@ -122,7 +126,7 @@
   hidden
   multiple
   type="file"
-  accept={acceptFor(['book', 'manga', 'mokuro'])}
+  accept={acceptFor(toCalibre ? ['book', 'manga'] : ['book', 'manga', 'mokuro'])}
   use:inputFile={(fileList) => dispatch('filesChange', fileList)}
   bind:this={fileImportElm}
 />

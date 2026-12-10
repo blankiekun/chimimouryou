@@ -1004,6 +1004,7 @@ export const en = {
   'library.progress.left': '{progress} · {time} left',
   'library.importFiles': 'Books & manga',
   'library.importFilesHint': 'EPUB, HTMLZ, TXT, CBZ or ZIP; add a .mokuro beside its CBZ',
+  'library.importFilesHintCalibre': 'EPUB, HTMLZ, TXT, CBZ or ZIP',
   'library.importFolders': 'A folder',
   'library.importFoldersHint': 'Every book, manga and game in it',
   'library.importWindowsGame': 'Windows game…',
@@ -2455,7 +2456,7 @@ export const en = {
   'migrate.export':
     'In ッツ Reader, open the book manager, select your books, then Export → Zip File.',
   'migrate.import':
-    'Here, choose where your books live and press Continue, then Library → Import → Import Backup and pick that zip.',
+    'Here, choose where your books live and press Continue, then Library → Import → Restore backup and pick that zip.',
   'migrate.what': 'Books, reading progress, statistics and reading goals come across.',
   'migrate.drive':
     'Google Drive sync here uses its own {folder} folder, so books ッツ Reader synced don’t show up by themselves: import the backup instead.',
