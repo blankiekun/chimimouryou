@@ -1093,6 +1093,17 @@ export const en = {
   'library.deleteSelected': 'Delete selected books',
   'library.noData': 'No data',
   'library.deleteBook': 'Delete book',
+  'library.deleteHeader': 'Delete these titles ({count})?',
+  'library.deleteBrowserText':
+    'This deletes them and their reading data from this browser.\n\nThis cannot be undone.',
+  'library.deleteSourceText':
+    'This deletes them from the storage source with their reading data.\n\nThis cannot be undone.',
+  'library.removeDownload': 'Remove download',
+  'library.removeDownloadSelected': 'Remove the downloads of the selected books',
+  'library.removeDownloadTitle': 'Remove the download of {title}',
+  'library.removeDownloadHeader': 'Remove these downloads ({count})?',
+  'library.removeDownloadText':
+    'This removes the copies kept on this device. The books stay in the library, so they come back in the list and can be downloaded again.',
   'library.deleteTitle': 'Delete {title}',
   'library.selectTitle': 'Select {title}',
   'library.wordsNote': 'Known: met {count}+ times, or mature in Anki',

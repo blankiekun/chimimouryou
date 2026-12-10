@@ -15,6 +15,8 @@
   export let selectedBookIds: ReadonlySet<number>;
   export let selectMode = false;
   export let sortOption: SortOption;
+  /** Calibre without admin: the action only drops this device's copy */
+  export let removeDownload = false;
 
   const dispatch = createEventDispatcher<{
     bookClick: { id: number };
@@ -147,8 +149,13 @@
           <button
             type="button"
             class="library-list-action-button"
-            title={$t$('library.deleteBook')}
-            aria-label={$t$('library.deleteTitle', { title: bookCard.title })}
+            title={$t$(removeDownload ? 'library.removeDownload' : 'library.deleteBook')}
+            aria-label={$t$(
+              removeDownload ? 'library.removeDownloadTitle' : 'library.deleteTitle',
+              {
+                title: bookCard.title
+              }
+            )}
             on:click={() => dispatch('removeBookClick', { id: bookCard.id })}
           >
             <Fa icon={faTrash} />

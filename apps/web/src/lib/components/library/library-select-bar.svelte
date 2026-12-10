@@ -39,6 +39,8 @@
     ondeletestatistics: () => void;
     ondifficulty: () => void;
     ondelete: () => void;
+    /** Calibre without admin: Delete only drops this device's copies */
+    removeDownload?: boolean;
   }
 
   let {
@@ -54,7 +56,8 @@
     onstatistics,
     ondeletestatistics,
     ondifficulty,
-    ondelete
+    ondelete,
+    removeDownload = false
   }: Props = $props();
 </script>
 
@@ -170,16 +173,20 @@
         <span class="library-toolbar-label">{$t$('library.sortDifficulty')}</span>
       </button>
     {/if}
-    <button
-      type="button"
-      class="library-toolbar-button library-toolbar-button-danger"
-      title={$t$('library.deleteSelected')}
-      disabled={!count}
-      onclick={ondelete}
-    >
-      <Fa icon={faTrash} />
-      <span class="library-toolbar-label">{$t$('library.delete')}</span>
-    </button>
+    {#if !isHome}
+      <button
+        type="button"
+        class="library-toolbar-button library-toolbar-button-danger"
+        title={$t$(removeDownload ? 'library.removeDownloadSelected' : 'library.deleteSelected')}
+        disabled={!count}
+        onclick={ondelete}
+      >
+        <Fa icon={faTrash} />
+        <span class="library-toolbar-label">
+          {$t$(removeDownload ? 'library.removeDownload' : 'library.delete')}
+        </span>
+      </button>
+    {/if}
   </span>
 </div>
 
