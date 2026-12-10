@@ -189,3 +189,38 @@ describe('AnnotationsController account scoping', () => {
     expect(controller.highlights$.getValue().map((h) => h.id)).toEqual(['local']);
   });
 });
+
+describe('AnnotationsController.restore', () => {
+  it('brings a removed highlight back with its note, newer than the tombstone', async () => {
+    const controller = new AnnotationsController('Restore book', '');
+
+    await controller.load();
+    const added = controller.add({
+      start: 0,
+      end: 1,
+      text: 'a',
+      note: 'my note',
+      color: 'green',
+      chapter: ''
+    });
+
+    controller.remove(added.id);
+    expect(controller.highlights$.getValue()).toEqual([]);
+    controller.restore(added);
+
+    const [restored] = controller.highlights$.getValue();
+
+    expect(restored).toMatchObject({
+      id: added.id,
+      note: 'my note',
+      text: 'a',
+      deleted: undefined
+    });
+    expect(
+      mergeHighlights(
+        [restored],
+        [{ ...restored, deleted: true, modified: restored.modified - 1 }]
+      )[0].deleted
+    ).toBeFalsy();
+  });
+});

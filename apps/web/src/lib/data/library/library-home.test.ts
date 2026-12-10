@@ -17,6 +17,7 @@ import {
   removeFromHome,
   seriesGroups
 } from './library-home';
+import { closeUndo } from '$lib/data/undo-toast';
 import { filterBookCards, seriesFilterKey } from '$lib/data/library/library-filters';
 
 const card = (title: string, series?: string, seriesIndex?: number, authors = '') =>
@@ -109,5 +110,16 @@ describe('recentLevels', () => {
     expect(
       recentLevels([done('a', 3, 1), done('b', 2, 4), done('c', 2.5, 3), done('d', 1, 2)])
     ).toEqual([1, 2, 2.5]);
+  });
+
+  it('Undo puts My books back and shows Continue reading again', () => {
+    const reading = { title: 'r', progress: 0.5, lastBookOpen: 1 } as BookCardProps;
+
+    homeBookTitles$.next(['a', 'b']);
+    removeFromHome(['a', 'r']);
+    closeUndo(true);
+
+    expect(homeBookTitles$.getValue()).toEqual(['b', 'a']);
+    expect(isContinueReading(reading, homeRemovedTitles$.getValue())).toBe(true);
   });
 });

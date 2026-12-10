@@ -4,6 +4,7 @@
   import { Capacitor } from '@capacitor/core';
   import { page } from '$lib/data/page-store';
   import ThemeStyle from '$lib/components/theme/theme-style.svelte';
+  import UndoToast from '$lib/components/undo-toast.svelte';
   import { accountReady } from '$lib/data/account/account';
   import { startSettingsSync } from '$lib/data/account/account-settings-sync';
   import { releaseReaderData } from '$lib/data/account/reader-data-owner';
@@ -218,6 +219,8 @@
 <ThemeStyle />
 
 <slot />
+
+<UndoToast />
 
 {#if dialogs.length > 0}
   <div class="writing-horizontal-tb fixed inset-0 z-50 h-full w-full" style:z-index={zIndex}>

@@ -1191,6 +1191,12 @@ export const ja: Record<MessageKey, string> = {
   'reader.copyProgress': '進捗をコピー',
   'reader.welcomeBack': '{days}日ぶりの読書です',
   'reader.dismiss': '閉じる',
+  'undo.label': '削除の取り消し',
+  'undo.undo': '元に戻す',
+  'undo.highlightDeleted': 'ハイライトを削除しました。',
+  'undo.removedFromHomeOne': 'ホームから削除しました。',
+  'undo.removedFromHome': '{count}冊をホームから削除しました。',
+  'undo.wordUnmarked': '「{word}」の指定を解除しました。',
   'reader.placeNotSavedLabel': '読書位置を保存できません',
   'reader.placeNotSaved':
     'ブラウザの保存容量がいっぱいのため、読書位置をこの端末に保存できません。空き容量を増やしてください。閉じると失われることがあります。',

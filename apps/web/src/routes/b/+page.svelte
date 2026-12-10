@@ -32,6 +32,7 @@
   import { faCloudBolt, faPause, faPlay, faSpinner } from '@fortawesome/free-solid-svg-icons';
   import BookReader from '$lib/components/book-reader/book-reader.svelte';
   import Toast from '$lib/components/toast.svelte';
+  import { offerUndo } from '$lib/data/undo-toast';
   import WelcomeBackToast from '$lib/components/book-reader/welcome-back-toast.svelte';
   import JumpBackButton from '$lib/components/book-reader/jump-back-button.svelte';
   import { JumpBack } from '$lib/components/book-reader/jump-back';
@@ -2406,9 +2407,19 @@
       focusNote={editingFocusNote}
       on:change={({ detail }) =>
         editingHighlight && annotations?.update(editingHighlight.id, detail)}
-      on:delete={() => {
-        if (editingHighlight) {
-          annotations?.remove(editingHighlight.id);
+      on:delete={({ detail }) => {
+        const controller = annotations;
+        // The stored copy has the edits made since the editor opened; the note may be unsaved.
+        const deleted = controller?.highlights$
+          .getValue()
+          .find((highlight) => highlight.id === editingHighlight?.id);
+
+        if (controller && deleted) {
+          controller.remove(deleted.id);
+          offerUndo({
+            message: tr('undo.highlightDeleted'),
+            undo: () => controller.restore({ ...deleted, note: detail.note })
+          });
         }
         editingHighlight = undefined;
       }}

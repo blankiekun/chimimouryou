@@ -1196,6 +1196,12 @@ export const en = {
   'reader.copyProgress': 'Copy progress',
   'reader.welcomeBack': '{days} days since you last read',
   'reader.dismiss': 'Dismiss',
+  'undo.label': 'Undo removal',
+  'undo.undo': 'Undo',
+  'undo.highlightDeleted': 'Highlight deleted.',
+  'undo.removedFromHomeOne': 'Removed from Home.',
+  'undo.removedFromHome': '{count} books removed from Home.',
+  'undo.wordUnmarked': '{word} unmarked.',
   'reader.placeNotSavedLabel': 'Place not saved',
   'reader.placeNotSaved':
     "This browser's storage is full, so your place isn't saved here. Free up some space, or it may be lost when you close this page.",

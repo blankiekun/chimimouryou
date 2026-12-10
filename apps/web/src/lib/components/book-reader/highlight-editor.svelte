@@ -15,7 +15,7 @@
   const dispatch = createEventDispatcher<{
     close: void;
     change: { note?: string; color?: HighlightColor };
-    delete: void;
+    delete: { note: string };
   }>();
 
   let note = highlight.note;
@@ -79,8 +79,8 @@
     <span class="flex-1" />
     <button
       type="button"
-      class="reader-panel-chip flex items-center gap-1.5 rounded-xs px-3 py-1.5 text-small"
-      on:click={() => dispatch('delete')}
+      class="reader-panel-chip flex items-center gap-1.5 rounded-xs px-3 py-1.5 text-small text-panel-danger"
+      on:click={() => dispatch('delete', { note })}
     >
       <Fa icon={faTrash} />
       {$t$('reader.delete')}
