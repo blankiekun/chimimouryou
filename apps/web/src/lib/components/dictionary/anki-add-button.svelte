@@ -9,7 +9,7 @@
    * Hidden until Settings → Anki has a card format with a deck, note type and fields. Not part
    * of upstream.
    */
-  import { faEye, faFlag, faTag } from '@fortawesome/free-solid-svg-icons';
+  import { faCheck, faEye, faFlag, faPlus, faTag } from '@fortawesome/free-solid-svg-icons';
   import Fa from 'svelte-fa';
   import {
     addAnkiNote,
@@ -186,14 +186,13 @@
     <button
       type="button"
       class="entry-action entry-anki"
-      class:entry-anki-duplicate={!!state?.noteIds?.length}
       title={addTitle(item.format.name, state)}
       aria-label={addTitle(item.format.name, state)}
       disabled={addDisabled(state)}
       onclick={() => add(item)}
     >
-      <span class="anki-icon" data-icon={item.format.icon} aria-hidden="true"></span>
-      <span>{item.format.name}</span>
+      <Fa icon={state?.noteIds?.length ? faCheck : faPlus} />
+      <span>{formats.length > 1 ? item.format.name : 'Anki'}</span>
     </button>
     {#if connect && ids.length}
       <button
@@ -237,36 +236,6 @@
 <style>
   .entry-anki-format {
     display: inline-flex;
-  }
-
-  /* Yomitan's card format icons (big-circle, small-circle, big-square, big-diamond), in ink */
-  .anki-icon {
-    display: inline-block;
-    width: 0.75rem;
-    height: 0.75rem;
-    border: 2px solid currentColor;
-    border-radius: 50%;
-  }
-
-  .anki-icon[data-icon='small-circle'] {
-    width: 0.5rem;
-    height: 0.5rem;
-  }
-
-  .anki-icon[data-icon='big-square'] {
-    border-radius: 2px;
-  }
-
-  .anki-icon[data-icon='big-diamond'] {
-    width: 0.6rem;
-    height: 0.6rem;
-    border-radius: 1px;
-    transform: rotate(45deg);
-  }
-
-  /* Already in Anki: the icon filled, as Yomitan's add-duplicate/overwrite icons mark it */
-  .entry-anki-duplicate .anki-icon {
-    background: currentColor;
   }
 
   .entry-anki:disabled {

@@ -150,7 +150,10 @@ function keepExternalLinksOut(contents) {
   contents.on('destroyed', () => cancelBrowserSignIn(contents));
   contents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith(`${origin}/`))
-      return { action: 'allow', overrideBrowserWindowOptions: { webPreferences: appPreferences } };
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: appPreferences }
+      };
     if (/^https?:/.test(url)) shell.openExternal(url);
     else if (aboutFiles.has(url)) shell.openPath(fileURLToPath(url));
     return { action: 'deny' };
@@ -284,7 +287,14 @@ async function diagnostics() {
 }
 
 function openWindow(url, options = {}, webPreferences = {}) {
-  const window = new BrowserWindow({ width: 1000, height: 800, ...options, webPreferences });
+  // The menu bar shows on Alt (Windows, Linux).
+  const window = new BrowserWindow({
+    width: 1000,
+    height: 800,
+    autoHideMenuBar: true,
+    ...options,
+    webPreferences
+  });
   keepExternalLinksOut(window.webContents);
   window.loadURL(url);
   return window;
