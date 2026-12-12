@@ -8,7 +8,7 @@
   import { accountReady } from '$lib/data/account/account';
   import { startSettingsSync } from '$lib/data/account/account-settings-sync';
   import { releaseReaderData } from '$lib/data/account/reader-data-owner';
-  import { basePath, clearConsoleOnReload, pagePath, standalone } from '$lib/data/env';
+  import { canonicalOrigin, clearConsoleOnReload, pagePath, standalone } from '$lib/data/env';
   import { watchInstall } from '$lib/data/standalone/install-app';
   import { catchDownloads } from '$lib/data/standalone/native-save';
   import { barsForRoute } from '$lib/data/standalone/android-bars';
@@ -34,8 +34,9 @@
   const wordTest = $page.route.id === '/word-test' || $page.route.id === '/hard-word-test';
   // Prerendered pages don't know their origin: without VITE_BASE_PATH or VITE_HTTPS_URL
   // the tags are set in the browser.
-  const siteOrigin = basePath || (browser ? window.location.origin : '');
-  const description = 'Online e-book reader that supports dictionary extensions like Yomitan';
+  const siteOrigin = canonicalOrigin || (browser ? window.location.origin : '');
+  const description =
+    'Self-hosted Japanese ebook, manga and visual novel reader with a built-in Yomitan dictionary and Anki mining';
   let dialogs: Dialog[] = [];
   let clickOnCloseDisabled = false;
   let zIndex = '';

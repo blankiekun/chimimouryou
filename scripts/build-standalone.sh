@@ -4,6 +4,7 @@
 # (deploy/pages/pages.yml) and the VPS workflow (.github/workflows/vps-site.yml).
 # Run after `pnpm install`. Environment:
 #   VITE_BASE_PATH     the site's address, e.g. https://chimireader.github.io (required)
+#   VITE_CANONICAL_URL the address search engines should list, when it isn't this one (optional)
 #   VITE_GDRIVE_CLIENT_ID, VITE_GDRIVE_CLIENT_SECRET  Google Drive sync (optional)
 #   VNBOX_CACHE        a folder kept between runs for VNBox's ~125 MB of zips (default: a new temp dir)
 # Needs Rust (rustup) besides what scripts/analysis-tools/build.sh and scripts/vnbox/build.sh need.
@@ -31,6 +32,16 @@ mkdir -p apps/web/build/vn
 cp -r "$vnbox" apps/web/build/vn/vnbox
 # vita-vn-ocr's models for the VN overlay (GPL-3.0-or-later, non-commercial), served the same way.
 VN_OCR_OUT=apps/web/build/vn/ocr scripts/vn-ocr/fetch.sh
+
+# For search engines: the public pages with text of their own, under the canonical address.
+site=${VITE_CANONICAL_URL:-$VITE_BASE_PATH}
+printf 'User-agent: *\nAllow: /\nSitemap: %s/sitemap.xml\n' "$site" > apps/web/build/robots.txt
+{
+  echo '<?xml version="1.0" encoding="UTF-8"?>'
+  echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+  for page in about word-test hard-word-test; do echo "  <url><loc>$site/$page</loc></url>"; done
+  echo '</urlset>'
+} > apps/web/build/sitemap.xml
 
 # Settings → Themes links to the theme guide (the web image copies it the same way).
 cp themes.md apps/web/build/themes.md

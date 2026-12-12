@@ -65,6 +65,8 @@ jobs:
         run: scripts/build-standalone.sh
         env:
           VITE_BASE_PATH: https://chimireader.github.io
+          # Search engines list the VPS site; this copy points its canonical links there.
+          VITE_CANONICAL_URL: https://chimireader.blankie.moe
           VITE_GDRIVE_CLIENT_ID: ${{ secrets.VITE_GDRIVE_CLIENT_ID }}
           VITE_GDRIVE_CLIENT_SECRET: ${{ secrets.VITE_GDRIVE_CLIENT_SECRET }}
           VNBOX_CACHE: ${{ runner.temp }}/vnbox

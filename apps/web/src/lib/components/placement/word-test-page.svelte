@@ -2,7 +2,7 @@
   import { browser } from '$app/env';
   import AppHeaderLogo from '$lib/components/app-header/app-header-logo.svelte';
   import PlacementTest from '$lib/components/placement/placement-test.svelte';
-  import { basePath, pagePath } from '$lib/data/env';
+  import { canonicalOrigin, pagePath } from '$lib/data/env';
   import { tr } from '$lib/i18n';
 
   /**
@@ -18,7 +18,7 @@
 
   // Prerendered pages don't know their origin: without VITE_BASE_PATH or VITE_HTTPS_URL
   // the tags are set in the browser.
-  const siteOrigin = basePath || (browser ? window.location.origin : '');
+  const siteOrigin = canonicalOrigin || (browser ? window.location.origin : '');
   const title = tr(hard ? 'hardTest.ogTitle' : 'wordTest.ogTitle');
   const description = tr(hard ? 'hardTest.ogDescription' : 'wordTest.ogDescription');
   const path = hard ? '/hard-word-test' : '/word-test';
