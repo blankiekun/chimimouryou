@@ -125,7 +125,8 @@ describe('TermEntry', () => {
     await Promise.resolve();
     expect(
       [...ready.querySelectorAll('.entry-anki')].map((button) => button.getAttribute('aria-label'))
-    ).toEqual(['Add Expression note', 'Add Reading note']);
+    ).toEqual(['Add Expression note']);
+    expect(ready.querySelector('.entry-anki')?.textContent?.trim()).toBe('Anki');
     dictionaryAnki$.next({});
   });
 });

@@ -316,14 +316,12 @@ describe('built-in dictionary notes', () => {
     expect(settings.tags).toEqual(['mine']);
     expect(settings.cardFormats.map(({ name, type, deck }) => [name, type, deck])).toEqual([
       ['Expression', 'term', 'D'],
-      ['Reading', 'term', 'D'],
       ['Kanji', 'kanji', '']
     ]);
-    expect(settings.cardFormats[1].fields.Word.value).toBe('{reading}');
     expect('deck' in settings).toBe(false);
     // malformed formats from another device are dropped, not crashed on
     expect(
-      dictionaryAnkiSettings({ cardFormats: [null, { type: 'term' }, settings.cardFormats[2]] })
+      dictionaryAnkiSettings({ cardFormats: [null, { type: 'term' }, settings.cardFormats[1]] })
         .cardFormats
     ).toHaveLength(1);
   });

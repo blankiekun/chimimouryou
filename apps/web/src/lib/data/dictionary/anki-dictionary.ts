@@ -45,15 +45,11 @@ const cardFormat = (
   icon: AnkiCardFormat['icon'] = 'big-circle'
 ): AnkiCardFormat => ({ name, icon, deck: '', model: '', fields: {}, type });
 
-/** Yomitan's defaults (options-schema.json), with this app's tag. */
+/** Yomitan's defaults (options-schema.json) without its Reading format, with this app's tag. */
 export const defaultDictionaryAnki: DictionaryAnki = {
   tags: ['chimimouryou'],
   screenshot: { format: 'png', quality: 92 },
-  cardFormats: [
-    cardFormat('Expression', 'term'),
-    cardFormat('Reading', 'term', 'small-circle'),
-    cardFormat('Kanji', 'kanji')
-  ],
+  cardFormats: [cardFormat('Expression', 'term'), cardFormat('Kanji', 'kanji')],
   duplicateScope: 'collection',
   duplicateScopeCheckAllModels: false,
   duplicateBehavior: 'new',
@@ -97,7 +93,7 @@ const isObject = (value: unknown): value is Record<string, any> =>
 /**
  * The single term card format of earlier versions ({deck, model, fields} beside the options) as
  * Yomitan's card formats, the way its OptionsUtil._updateVersion64 turned `anki.terms` into them:
- * an Expression format, a Reading one when a field uses {expression}, and an empty Kanji one.
+ * an Expression format and an empty Kanji one (not its Reading copy: one add button is enough).
  */
 function upgradeCardFormats(stored: Record<string, any>): Record<string, any> {
   if (
@@ -113,21 +109,10 @@ function upgradeCardFormats(stored: Record<string, any>): Record<string, any> {
     deck: typeof deck === 'string' ? deck : '',
     model: typeof model === 'string' ? model : ''
   };
-  const cardFormats: AnkiCardFormat[] = [{ ...expression, fields: oldFields }];
-  if (Object.values(oldFields).some((field) => field?.value?.includes('{expression}'))) {
-    cardFormats.push({
-      ...expression,
-      name: 'Reading',
-      icon: 'small-circle',
-      fields: Object.fromEntries(
-        Object.entries(oldFields).map(([key, field]) => [
-          key,
-          { ...field, value: field.value.replace(/{expression}/g, '{reading}') }
-        ])
-      )
-    });
-  }
-  cardFormats.push(cardFormat('Kanji', 'kanji'));
+  const cardFormats: AnkiCardFormat[] = [
+    { ...expression, fields: oldFields },
+    cardFormat('Kanji', 'kanji')
+  ];
   return { ...rest, cardFormats };
 }
 
