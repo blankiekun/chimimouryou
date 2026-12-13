@@ -20,6 +20,8 @@ export const desktopAppUrl = 'https://github.com/blankiekun/chimimouryou/release
  * VITE_HTTPS_URL (PUBLIC_HTTPS_URL), the same origin over HTTPS.
  */
 export const basePath = import.meta.env.VITE_BASE_PATH || import.meta.env.VITE_HTTPS_URL || '';
+/** The address search engines should list (canonical links): the Pages copy names the VPS site. */
+export const canonicalOrigin = import.meta.env.VITE_CANONICAL_URL || basePath;
 export const pagePath = import.meta.env.VITE_PAGE_PATH || '';
 export const clearConsoleOnReload = !!import.meta.env.VITE_CLEAR_ON_RELOAD || false;
 export const storageRootName = import.meta.env.VITE_STORAGE_ROOT_NAME || 'ttu-reader-data';
