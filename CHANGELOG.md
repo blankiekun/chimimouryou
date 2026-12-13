@@ -4,6 +4,38 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.26.0 (2026-12-13)
+
+### Added
+
+- Home: My books is a searchable grid with Books / Series and type toggles, and lists every book
+  added to Home, including those being read.
+- Home: Select offers Remove from Home for the whole selection, and a series' Home button removes
+  the whole series (after a confirmation) once all its books are on Home. Progress, statistics and
+  highlights stay.
+- Undo toast after deleting a highlight, Remove from Home and unmarking a word.
+- /about: a page on what the reader does, linking the app, install guide, desktop app and source.
+  The standalone build writes robots.txt and a sitemap.
+
+### Changed
+
+- Import menu: Books & manga, A folder, games, From the web and Restore backup, each with a hint.
+  A mixed pick or drop imports what it can and names the files it skipped and why.
+- Library Delete always asks first; on Calibre, readers who aren't admins get Remove download.
+  Statistics' Delete All sits in its own row and always asks.
+- Visual novels: the menu names the actions that stop the game or delete an install; Tuning's Reset
+  and Discard install ask for a second click. A game over 10 MB starts at once without waiting for
+  the keep-files question, and Not now is remembered per game.
+- Lookup popup: one plus Anki button (a check once the word is in Anki); format names show only when
+  there are several. The Reading card format is no longer a default.
+- Desktop: the File/Edit menu bar is hidden until Alt is pressed. Electron 45.7.0.
+
+### Fixed
+
+- Dialogs behave as modal dialogs: focus moves in and back, Escape closes them, and tall ones
+  scroll.
+- Imported text titles lose .TXT whatever its case.
+
 ## v3.25.0 (2026-12-03)
 
 ### Added
