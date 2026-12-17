@@ -17,7 +17,8 @@ import {
 function pad(pressed: number[], axes = [0, 0, 0, 0]) {
   return {
     buttons: Array.from({ length: 17 }, (_, index) => ({ pressed: pressed.includes(index) })),
-    axes
+    axes,
+    mapping: 'standard'
   } as unknown as Gamepad;
 }
 
@@ -102,6 +103,22 @@ describe('vn gamepad', () => {
       { button: 'menu', down: false },
       'skip'
     ]);
+  });
+
+  // Apollo's virtual "Mouse passthrough (absolute)" device: a joystick resting at -1, -1.
+  it('passes over a pad without the standard mapping for one with it', () => {
+    vi.useFakeTimers();
+    const mouse = { ...pad([], [-1, -1]), connected: true, mapping: '' } as Gamepad;
+    const real = { ...pad([0]), connected: true } as Gamepad;
+    const change = vi.fn();
+    const cursor = vi.fn();
+    const stop = watchGamepads(() => [mouse, real], { change, cursor });
+
+    vi.advanceTimersByTime(200);
+    stop();
+    vi.useRealTimers();
+    expect(change.mock.calls).toEqual([[['advance'], []]]);
+    expect(cursor).not.toHaveBeenCalled();
   });
 
   it('polls an idle pad on a timer, and each frame again once it is used', () => {
