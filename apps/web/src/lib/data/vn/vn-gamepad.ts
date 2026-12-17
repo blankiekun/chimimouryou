@@ -136,9 +136,9 @@ const idleAfter = 1000;
 const idlePoll = 50;
 
 /**
- * Polls the first connected pad while one is connected and the tab is visible: each animation
- * frame while it is in use, every `idlePoll` ms once idle (a Steam Deck's pad is always
- * connected). `pads()` gives the pads (the page's, else the frame's). Returns the stop function.
+ * Polls the first connected standard-mapping pad while one is connected and the tab is visible:
+ * each animation frame while it is in use, every `idlePoll` ms once idle (a Steam Deck's pad is
+ * always connected). `pads()` gives the pads (the page's, else the frame's). Returns the stop function.
  */
 export function watchGamepads(
   pads: () => (Gamepad | null)[],
@@ -157,7 +157,8 @@ export function watchGamepads(
     frame = 0;
     idle = 0;
 
-    const pad = pads().find((each) => each?.connected);
+    // Only the standard mapping fits padButtonActions; virtual mice also show up as pads, axes at -1.
+    const pad = pads().find((each) => each?.connected && each.mapping === 'standard');
     const now = pad ? heldActions(pad) : new Set<PadAction>();
     const { pressed, released } = padChanges(held, now);
 
