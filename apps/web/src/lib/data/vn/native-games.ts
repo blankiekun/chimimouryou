@@ -115,6 +115,9 @@ export interface NativeSaveList {
   pending?: string[];
 }
 
+/** A game's size on screen (desktop scaler.js): as is, bigger, or its whole screen. */
+export type GameScale = 1 | 1.25 | 1.5 | 1.75 | 2 | 'fill';
+
 export interface DesktopGames {
   /** `saves`: the synced vnsaves.json, written in before the game starts where newer */
   launch(folder: string, saves?: VnSaves): Promise<LaunchResult>;
@@ -163,6 +166,11 @@ export interface DesktopGames {
   >;
   /** Inserts a hook code (H-code or R-code) into the running game; main checks its shape */
   insertHook(code: string): Promise<{ status: 'ok' } | { status: 'error'; message: string }>;
+  /**
+   * The running game's size, kept per game: 1 (as is), a factor, or 'fill' (pseudo fullscreen);
+   * without `value` only asks. `available`: a game runs with the helper and can be captured.
+   */
+  scale(value?: GameScale): Promise<{ available: boolean; scale: GameScale }>;
   /** Launch only: a number for a line from the reader's own hook, for its Anki media */
   stamp(): Promise<{ seq: number; at: number } | undefined>;
   /** The programs with a window now, to attach to: picked by index, kept by main */

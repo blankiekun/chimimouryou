@@ -63,6 +63,7 @@
   import NativeGameDialog from '$lib/components/vn/native-game-dialog.svelte';
   import NativeThreads from '$lib/components/vn/native-threads.svelte';
   import NativeOverlayControls from '$lib/components/vn/native-overlay-controls.svelte';
+  import NativeScaleControls from '$lib/components/vn/native-scale-controls.svelte';
   import NativeStartOptions from '$lib/components/vn/native-start-options.svelte';
   import { dialogManager } from '$lib/data/dialog-manager';
   import { page } from '$lib/data/page-store';
@@ -1075,6 +1076,7 @@
           <!-- Asks for the running game's settings on mount, so again once a game is running. -->
           {#key nativeRunning}
             <NativeOverlayControls />
+            <NativeScaleControls />
           {/key}
           {#if !launchOnly}
             <NativeThreads
