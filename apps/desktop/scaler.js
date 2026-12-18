@@ -11,7 +11,10 @@ import { toDip } from './overlay.js';
 // as big, or filling its screen ('fill': pseudo fullscreen, the game stays windowed behind it).
 // - The game keeps the keyboard: the view never takes focus (focusable: false, as the overlay),
 //   and its pointer goes to the game through the helper (`mouse …` on its stdin, posted as window
-//   messages by chimihook.c), in the game's own pixels.
+//   messages by chimihook.c), in the game's own pixels. While on (`onView`, `view 1`), chimihook
+//   loads chimicursor.c into the game, so its cursor and button questions (engines that poll)
+//   get the view's pointer too. (Parking the game off-screen to keep the real pointer off it was
+//   tried: KWin keeps the X window on screen, and the game loses focus.)
 // - Shown only while the game is in front and not minimized, like the overlay, which moves onto
 //   the picture (`window` returns its place) and is raised above it. Invisible's screen read
 //   scales by the overlay's width over the captured frame's, so it lines up at any size.
@@ -45,7 +48,16 @@ export function scaledPlace(game, display, scale) {
   return { window: picture, picture };
 }
 
-export function gameScaler({ BrowserWindow, screen, platform, page, preload, sourceId, onShown }) {
+export function gameScaler({
+  BrowserWindow,
+  screen,
+  platform,
+  page,
+  preload,
+  sourceId,
+  onShown,
+  onView
+}) {
   let win;
   let scale = 1;
   let game; // the game's client area in DIP, active, minimized
@@ -104,7 +116,9 @@ export function gameScaler({ BrowserWindow, screen, platform, page, preload, sou
 
     /** A new size: 1 closes the view. */
     set(value) {
+      const was = scale;
       scale = gameScale(value);
+      if ((was === 1) !== (scale === 1)) onView(scale !== 1);
       if (scale === 1) return this.close();
       if (!alive()) {
         source = undefined;
@@ -143,9 +157,10 @@ export function gameScaler({ BrowserWindow, screen, platform, page, preload, sou
           active: active !== false,
           minimized: false
         };
-        // Windows: the captured part of the window around the game (chimihook's `frame`).
+        // Windows: the captured part of the window around the game (chimihook's `frame`; X11's
+        // capture is the game's own window already, as game-media.js).
         const crop =
-          frame?.width > 0 && frame.height > 0
+          platform === 'win32' && frame?.width > 0 && frame.height > 0
             ? { x: x - frame.x, y: y - frame.y, width: frame.width, height: frame.height }
             : undefined;
         pixels = { width, height, crop };

@@ -171,13 +171,17 @@ root install stays light for the web app and its Docker image; `fetch` downloads
   it (checked with openbox in the E2E; KWin not run).
   Game size (`scaler.js`, /hook's Game size: 125–200 % or Full screen, kept per game): a live
   copy of the game's window (its capture, as the Anki screenshots) in a frameless window that
-  never takes focus, so the game keeps the keyboard; clicks, moves and the wheel on it are posted
-  to the game by chimihook (`mouse …` on its stdin), the same under Wine and Windows. Full screen
-  is a pseudo fullscreen: the game stays windowed behind the picture. The overlay moves onto the
-  picture, Invisible too. Games that read the cursor position themselves (GetCursorPos,
-  DirectInput) see the real pointer instead and may not follow clicks on the copy. Hidden while
-  another window is in front. Not on native Wayland (no window capture). `e2e/scale.e2e.mjs`
-  runs it with Wine; never run on Windows.
+  never takes focus, so the game keeps the keyboard. Full screen is a pseudo fullscreen: the game
+  stays windowed behind the copy. While the copy shows, chimihook loads `chimicursor32/64.dll`
+  (native/chimicursor.c) into the game: its GetCursorPos and mouse-button
+  GetAsyncKeyState/GetKeyState answer from the pointer on the copy (patched in the imports of the
+  game's own modules only), and clicks are also posted as window messages, so engines that poll
+  and engines that read messages both follow it. The copy hides the system pointer and draws its
+  own: the capture paints the current cursor where the real pointer is over the hidden game
+  window, which showed as a second, big pointer. The overlay moves onto the copy, Invisible too.
+  Not on native Wayland (no window capture). Parking the game off-screen instead was tried: KWin
+  keeps the X window on screen and the game loses focus. `e2e/scale.e2e.mjs` runs it with Wine,
+  KWin or openbox and a test VN that only polls (`TESTVN_POLL`); never run on Windows.
   Wine's pointer grab: Wine confines the pointer to a fullscreen game from the first click in it
   (an X pointer grab, on a single monitor; always under gamescope), and the overlay's text would
   get no pointer from then on. So a game whose overlay is Band or Invisible starts with

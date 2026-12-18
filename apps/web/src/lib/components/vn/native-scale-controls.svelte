@@ -48,8 +48,8 @@
   </div>
   {#if scale !== 1}
     <p class="scale-note" role="status">
-      A live copy of the game, bigger; it hides while another window is in front. Games that read
-      the cursor themselves may not follow clicks on it.
+      A live copy of the game, bigger; clicks on it reach the game. It hides while another window is
+      in front.
     </p>
   {/if}
 {/if}

@@ -88,6 +88,14 @@ function at(event, edge = false) {
   return x >= 0 && y >= 0 && x < width && y < height ? [x, y] : undefined;
 }
 
+// The view's own pointer (the system one is hidden over it: scaled.html).
+const pointer = document.getElementById('pointer');
+window.addEventListener('pointermove', (event) => {
+  pointer.style.transform = `translate(${event.clientX}px, ${event.clientY}px)`;
+  pointer.hidden = false;
+});
+document.documentElement.addEventListener('pointerleave', () => (pointer.hidden = true));
+
 let moved;
 function flushMove() {
   const point = moved && at(moved);

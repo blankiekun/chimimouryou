@@ -5,7 +5,7 @@
 #   LRHookx32/64.dll, LRSubMenus.dll, LRConfig.xml, LGPL-3.0), unmodified, from LunaTranslator's
 #   release zip (https://github.com/HIllya51/LunaTranslator), with the MSVC runtime LunaHost needs on
 #   Windows and the licences. Pinned: LUNA_TAG and its sha256 change together.
-# - chimihook.exe and inject32.exe (native/, GPL-3.0-or-later) built with mingw-w64
+# - chimihook.exe, inject32.exe and chimicursor32/64.dll (native/, GPL-3.0-or-later) built with mingw-w64
 #   (gcc-mingw-w64-x86-64 and gcc-mingw-w64-i686).
 # Skipped on macOS, which has no native games.
 set -euo pipefail
@@ -41,5 +41,8 @@ cp "$work/$root"/LICENSES/* "$out/licenses/"
 flags=(-municode -O2 -s -static)
 x86_64-w64-mingw32-gcc "${flags[@]}" -o "$out/chimihook.exe" "$here/native/chimihook.c" -lole32
 i686-w64-mingw32-gcc "${flags[@]}" -o "$out/inject32.exe" "$here/native/inject32.c"
+# The scaled view's cursor answers in the game (native/chimicursor.c), for 64- and 32-bit games.
+x86_64-w64-mingw32-gcc -shared -O2 -s -static -o "$out/chimicursor64.dll" "$here/native/chimicursor.c"
+i686-w64-mingw32-gcc -shared -O2 -s -static -o "$out/chimicursor32.dll" "$here/native/chimicursor.c"
 echo "$tag" > "$out/lunahook-version.txt"
 echo "LunaHook $tag and chimihook in $out"
