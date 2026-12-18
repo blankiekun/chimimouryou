@@ -4,6 +4,21 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.26.1 (2026-12-18)
+
+### Changed
+
+- Desktop: Electron 45.8.2.
+- The one-tap JMdict is the 2026-12-18 release.
+
+### Fixed
+
+- Desktop (Windows): the overlay over a game lines up with its text. On a display scaled over 100%
+  it was too small and up and to the left, and Invisible in a window was off by the title bar.
+- Desktop (Windows): screenshots for Anki cards no longer include the game's title bar and borders.
+- Visual novels: virtual mice that show up as a gamepad (such as Apollo's) no longer pull the
+  game's pointer to the top left corner.
+
 ## v3.26.0 (2026-12-13)
 
 ### Added
