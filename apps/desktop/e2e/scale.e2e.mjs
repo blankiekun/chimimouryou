@@ -4,13 +4,16 @@
  * All rights reserved.
  */
 
-// End-to-end check of /hook's Game size (scaler.js, scaled.html) on Linux/X11 with Wine: the real
-// app, helper and LunaHook, the test VN (testvn.c, a line per click). Pointer through xdotool
-// (XTest). No window manager is needed (focus by XSetInputFocus). Not in CI.
+// End-to-end check of /hook's Game size (scaler.js, scaled.html, chimicursor.c) on Linux/X11 with
+// Wine: the real app, helper and LunaHook, the test VN (testvn.c) reading clicks as engines that
+// poll do (TESTVN_POLL: GetAsyncKeyState and GetCursorPos, no WM_LBUTTONDOWN), so a click on the
+// view counts only through chimicursor. Pointer through xdotool (XTest). A window manager is
+// needed (Chromium lists only windows it manages for capture): openbox, or E2E_WM. Not in CI.
 //
 //   (Wine, mingw-w64, xdotool and ImageMagick as overlay.e2e.mjs)
 //   cd apps/desktop && pnpm run fetch && pnpm run build:web
-//   xvfb-run -a -s '-screen 0 1280x900x24' node e2e/scale.e2e.mjs   (E2E_DIR=<dir>: its folder)
+//   xvfb-run -a -s '-screen 0 1280x900x24' node e2e/scale.e2e.mjs   (E2E_DIR=<dir>: its folder;
+//   KDE: E2E_WM='kwin_x11 --replace' under dbus-run-session)
 //
 // It fails when: 150 % doesn't open a view 1.5 times the game's size centred on it, or it shows
 // no live picture of the game; the overlay doesn't move onto the picture; a click on the picture
@@ -19,8 +22,8 @@
 // doesn't sit on the picture either; 100 % leaves the view open or the overlay off the game.
 // Artifacts: scaled.png, fullscreen.png (the whole screen).
 
-/* global document, localStorage, window -- used inside page.evaluate */
-import { execFileSync } from 'node:child_process';
+/* global document, getComputedStyle, localStorage, window -- used inside page.evaluate */
+import { execFileSync, spawn } from 'node:child_process';
 import { createWriteStream, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -69,6 +72,10 @@ execFileSync('i686-w64-mingw32-gcc', [
   '-lwinmm'
 ]);
 
+const [wmCommand, ...wmArgs] = (process.env.E2E_WM ?? 'openbox').split(' ');
+const wm = spawn(wmCommand, wmArgs, { stdio: 'ignore' });
+await wait(3000);
+
 const app = await _electron.launch({
   executablePath: join(desktop, 'node_modules/electron/dist/electron'),
   args: ['--no-sandbox', desktop],
@@ -77,8 +84,12 @@ const app = await _electron.launch({
     XDG_CONFIG_HOME: config,
     HOME: home,
     PULSE_SERVER: 'unix:/nonexistent',
+    // Xvfb's X11 even when run from a Wayland session (the app would re-exec itself onto X11).
+    WAYLAND_DISPLAY: '',
+    XDG_SESSION_TYPE: 'x11',
     // A line per click only; a small window, as the games this is for.
     TESTVN_MS: '600000',
+    TESTVN_POLL: '1',
     TESTVN_WIDTH: '640',
     TESTVN_HEIGHT: '400'
   }
@@ -156,10 +167,13 @@ try {
     },
     180_000
   );
-  const focusGame = () => xdo('windowfocus', '--sync', xid);
+  const focusGame = () => xdo('windowactivate', '--sync', xid);
+  // Held as a person's click is: the test VN polls the button every 30 ms.
   const clickAt = (x, y) => {
     xdo('mousemove', Math.round(x), Math.round(y));
-    xdo('click', 1);
+    xdo('mousedown', 1);
+    xdo('sleep', 0.15);
+    xdo('mouseup', 1);
   };
   const clickGame = () => {
     const at = geometry(xid);
@@ -233,6 +247,39 @@ try {
     return !size.startsWith('0x');
   });
 
+  step('The picture is the whole game, with no pointer painted into it');
+  // The real pointer over the hidden game window, in an empty part of it (the view covers it).
+  const under = { x: Math.round(game.width / 2), y: Math.round(game.height * 0.7) };
+  xdo('mousemove', game.x + under.x, game.y + under.y);
+  await wait(500);
+  const frame = await viewPage.evaluate(({ x, y }) => {
+    const video = document.querySelector('video');
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext('2d');
+    context.drawImage(video, 0, 0);
+    // Around where a painted cursor would be: one colour (the step's background) if none.
+    const { data } = context.getImageData(x - 2, y - 2, 24, 24);
+    const colours = new Set();
+    for (let i = 0; i < data.length; i += 4)
+      colours.add(`${data[i]},${data[i + 1]},${data[i + 2]}`);
+    return { width: canvas.width, height: canvas.height, colours: colours.size };
+  }, under);
+  if (frame.width !== game.width || frame.height !== game.height)
+    fail(`the capture isn't the game's client area: ${JSON.stringify({ frame, game })}`);
+  if (frame.colours > 1) fail(`a pointer is painted into the picture: ${JSON.stringify(frame)}`);
+  // The game's picture fills the view's (no crop offset: X11 captures the client area itself).
+  const fit = await viewPage.evaluate(() =>
+    [document.querySelector('video'), document.getElementById('picture')].map((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    })
+  );
+  if (!near(fit[0], fit[1], 1)) fail(`the picture is off its box: ${JSON.stringify(fit)}`);
+  if (!(await viewPage.evaluate(() => getComputedStyle(document.body).cursor === 'none')))
+    fail('the system pointer shows over the view');
+
   step('The overlay sits on the picture');
   await until('the overlay on the scaled view', async () => {
     const win = await appWindow('/hook/overlay');
@@ -301,6 +348,7 @@ try {
 } finally {
   await Promise.race([app.close().catch(() => {}), wait(10_000)]);
   app.process().kill('SIGKILL');
+  wm.kill();
   const prefixes = execFileSync('find', [config, '-maxdepth', '3', '-name', 'wine-prefixes'])
     .toString()
     .split('\n')

@@ -21,7 +21,9 @@
 // (Luna_InsertHookCode), answered by {"type":"hookcode","code","ok"}; "shift 1" keeps Shift from the
 // game (Yomitan's scan key, while the pointer is on the overlay's text) until "shift 0";
 // "mouse <move|ldown|lup|rdown|rup|wheel> <x> <y> [delta]" posts the scaled view's pointer to the
-// game's main window (x/y: its client pixels); "front" brings that window to the front.
+// game's main window (x/y: its client pixels); "front" brings that window to the front; "view 1"
+// (the scaled view shows the game) loads chimicursor32/64.dll into the game, which answers its
+// cursor and mouse button questions from the view's pointer until "view 0" (or stdin's end).
 // Lines: {"type":"text","thread":{pid,addr,ctx,ctx2,hookcode,name},"sentence":"…"}; also "thread"
 // (a new thread), "inject", "connect", "disconnect", "error" {message}, "window" {hwnd, xid, title,
 // x, y, width, height, frame, active, minimized} (the game's main window, on change; xid: Wine's X11
@@ -259,6 +261,58 @@ static volatile BOOL keepShift;
 // The game's main window, as watchWindow last saw it (the scaled view's commands).
 static volatile HWND gameHwnd;
 static void inputEvent(void);
+static wchar_t hookDir[MAX_PATH]; // this exe's folder: LunaHook, inject32.exe, chimicursor*.dll
+
+// Shared with chimicursor.dll in the game (its Cursor): the view's pointer in screen pixels.
+typedef struct { volatile LONG on, x, y, buttons; } Cursor;
+static Cursor *cursor;
+static DWORD cursorPid; // the game process chimicursor was loaded into
+
+
+static BOOL inject64(HANDLE proc, const wchar_t *dll);
+static BOOL run(wchar_t *cmd, const wchar_t *cwd, PROCESS_INFORMATION *pi);
+
+/** LoadLibraryW of <name>32.dll or <name>64.dll from hookDir in process `pid` (by its bitness). */
+static BOOL injectInto(DWORD pid, const wchar_t *name, BOOL *wow) {
+  HANDLE proc = OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid);
+  if (!proc) return FALSE;
+  *wow = FALSE; IsWow64Process(proc, wow);
+  wchar_t path[MAX_PATH], cmd[2048];
+  BOOL ok;
+  if (!*wow) { swprintf(path, MAX_PATH, L"%ls\\%ls64.dll", hookDir, name); ok = inject64(proc, path); }
+  else {
+    // A 32-bit game: a 32-bit helper finds its kernel32's LoadLibraryW.
+    swprintf(cmd, 2048, L"\"%ls\\inject32.exe\" %lu \"%ls\\%ls32.dll\"", hookDir, pid, hookDir, name);
+    PROCESS_INFORMATION p2;
+    ok = run(cmd, NULL, &p2);
+    if (ok) { WaitForSingleObject(p2.hProcess, 15000); DWORD c = 1; GetExitCodeProcess(p2.hProcess, &c); ok = c == 0; }
+  }
+  CloseHandle(proc);
+  return ok;
+}
+
+/** chimicursor in the game, once per game process; false if it couldn't be loaded. */
+static BOOL loadCursor(void) {
+  DWORD pid = gamePid;
+  if (cursor && cursorPid == pid) return TRUE;
+  wchar_t name[64];
+  swprintf(name, 64, L"Local\\chimicursor-%lu", pid);
+  HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(Cursor), name);
+  if (!map) return FALSE;
+  Cursor *next = MapViewOfFile(map, FILE_MAP_WRITE, 0, 0, sizeof(Cursor));
+  BOOL wow;
+  if (!next || !injectInto(pid, L"chimicursor", &wow)) return FALSE;
+  cursor = next; cursorPid = pid;
+  return TRUE;
+}
+
+
+static void viewCommand(BOOL on) {
+  if (on && !loadCursor()) {
+    EnterCriticalSection(&out); printf("{\"type\":\"error\",\"message\":\"chimicursor not loaded\"}\n"); fflush(stdout); LeaveCriticalSection(&out);
+  }
+  if (cursor) cursor->on = on;
+}
 
 // The scaled view (desktop scaler.js) draws the game elsewhere and bigger, so its pointer is
 // posted to the game as messages. Games that read the cursor (GetCursorPos, DirectInput) see the
@@ -269,6 +323,14 @@ static void mouseCommand(const char *args) {
   HWND hwnd = gameHwnd;
   if (!hwnd || sscanf(args, "%7s %d %d %d", kind, &x, &y, &delta) < 3) return;
   LPARAM at = MAKELPARAM(x, y);
+  if (cursor && cursorPid == gamePid) {
+    POINT p = {x, y}; ClientToScreen(hwnd, &p);
+    cursor->x = p.x; cursor->y = p.y;
+    if (!strcmp(kind, "ldown")) cursor->buttons |= 1;
+    else if (!strcmp(kind, "lup")) cursor->buttons &= ~1;
+    else if (!strcmp(kind, "rdown")) cursor->buttons |= 2;
+    else if (!strcmp(kind, "rup")) cursor->buttons &= ~2;
+  }
   if (!strcmp(kind, "move")) PostMessageW(hwnd, WM_MOUSEMOVE, held, at);
   else if (!strcmp(kind, "ldown")) { held |= MK_LBUTTON; PostMessageW(hwnd, WM_LBUTTONDOWN, held, at); inputEvent(); }
   else if (!strcmp(kind, "lup")) { held &= ~MK_LBUTTON; PostMessageW(hwnd, WM_LBUTTONUP, held, at); }
@@ -280,7 +342,8 @@ static void mouseCommand(const char *args) {
   }
 }
 
-// Main's commands, one per line on stdin: "insert <hook code>", "shift 0|1", "mouse …", "front".
+// Main's commands, one per line on stdin: "insert <hook code>", "shift 0|1", "mouse …", "front",
+// "view 0|1".
 // host: NULL with --no-hook.
 static DWORD WINAPI readCommands(LPVOID host) {
   InsertCodeFn insert = host ? (InsertCodeFn)GetProcAddress((HMODULE)host, "Luna_InsertHookCode") : NULL;
@@ -291,12 +354,15 @@ static DWORD WINAPI readCommands(LPVOID host) {
     if (!strncmp(line, "shift ", 6)) keepShift = line[6] == '1';
     if (!strncmp(line, "mouse ", 6)) mouseCommand(line + 6);
     if (!strcmp(line, "front") && gameHwnd) SetForegroundWindow(gameHwnd);
+    if (!strncmp(line, "view ", 5)) viewCommand(line[5] == '1');
     if (strncmp(line, "insert ", 7) || !MultiByteToWideChar(CP_UTF8, 0, line + 7, -1, code, 1024)) continue;
     BOOL ok = insert && insert(gamePid, code);
     EnterCriticalSection(&out);
     printf("{\"type\":\"hookcode\",\"ok\":%s,\"code\":", ok ? "true" : "false"); jstr(code); printf("}\n"); fflush(stdout);
     LeaveCriticalSection(&out);
   }
+  // The app is gone: the game back where it was.
+  if (cursor) cursor->on = 0;
   return 0;
 }
 
@@ -511,6 +577,7 @@ int wmain(int argc, wchar_t **argv) {
   }
   InitializeCriticalSection(&out);
   wchar_t dir[MAX_PATH]; GetModuleFileNameW(NULL, dir, MAX_PATH); *wcsrchr(dir, L'\\') = 0;
+  wcscpy(hookDir, dir);
   wchar_t path[MAX_PATH]; swprintf(path, MAX_PATH, L"%ls\\LunaHost64.dll", dir);
   HMODULE host = NULL;
   if (hook) {
@@ -562,16 +629,8 @@ int wmain(int argc, wchar_t **argv) {
 
   if (hook) ((PidFn)GetProcAddress(host, "Luna_ConnectProcess"))(pid);
   if (hook && ((NeedFn)GetProcAddress(host, "Luna_CheckIfNeedInject"))(pid)) {
-    BOOL wow = FALSE; IsWow64Process(proc, &wow);
-    BOOL ok;
-    if (!wow) { swprintf(path, MAX_PATH, L"%ls\\LunaHook64.dll", dir); ok = inject64(proc, path); }
-    else {
-      // A 32-bit game: a 32-bit helper finds its kernel32's LoadLibraryW.
-      swprintf(cmd, 2048, L"\"%ls\\inject32.exe\" %lu \"%ls\\LunaHook32.dll\"", dir, pid, dir);
-      PROCESS_INFORMATION p2;
-      ok = run(cmd, NULL, &p2);
-      if (ok) { WaitForSingleObject(p2.hProcess, 15000); DWORD c = 1; GetExitCodeProcess(p2.hProcess, &c); ok = c == 0; }
-    }
+    BOOL wow = FALSE;
+    BOOL ok = injectInto(pid, L"LunaHook", &wow);
     EnterCriticalSection(&out);
     printf("{\"type\":\"inject\",\"pid\":%lu,\"bits\":%d,\"ok\":%s}\n", pid, wow ? 32 : 64, ok ? "true" : "false"); fflush(stdout);
     LeaveCriticalSection(&out);

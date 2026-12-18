@@ -1159,7 +1159,12 @@ export function registerGames({
       page: join(import.meta.dirname, 'scaled.html'),
       preload: join(import.meta.dirname, 'scaled-preload.cjs'),
       sourceId: () => ctx.media.sourceId(),
-      onShown: () => ctx.overlay.raise()
+      onShown: () => ctx.overlay.raise(),
+      // chimihook's cursor answers in the game (chimicursor.c).
+      onView: (on) => {
+        const stdin = ctx.session?.child?.stdin;
+        if (stdin?.writable) stdin.write(`view ${on ? 1 : 0}\n`);
+      }
     }),
     /** Global shortcuts while a game runs (hotkeys.js) */
     hotkeys: gameHotkeys({ globalShortcut, BrowserWindow }),

@@ -359,6 +359,19 @@ static LRESULT CALLBACK sceneProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
   return DefWindowProcW(hwnd, msg, w, l);
 }
 
+// TESTVN_POLL (scale E2E): clicks only as engines that poll do, never by WM_LBUTTONDOWN: a press of
+// the left button (GetAsyncKeyState) with the cursor (GetCursorPos) inside the window.
+static int poll;
+static int polledClick(HWND hwnd) {
+  static int was;
+  int down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0, pressed = down && !was;
+  was = down;
+  if (!pressed) return 0;
+  POINT p; GetCursorPos(&p); ScreenToClient(hwnd, &p);
+  RECT r; GetClientRect(hwnd, &r);
+  return PtInRect(&r, p);
+}
+
 static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
   static RECT windowed; static int full;
   if (msg == WM_TIMER && w == 5) { KillTimer(hwnd, 5); msg = WM_APP; }
@@ -369,6 +382,8 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     return 0;
   case WM_PAINT: paint(hwnd); return 0;
   case WM_TIMER: case WM_LBUTTONDOWN:
+    if (msg == WM_LBUTTONDOWN && poll) return 0;
+    if (msg == WM_TIMER && w == 6 && !polledClick(hwnd)) return 0;
     step++;
     playStepVoice(step);
     if (step % 5 == 0) {
@@ -436,6 +451,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     showScene();
     SetTimer(hwnd, 4, 1000, NULL);
   } else SetTimer(hwnd, 1, ms, NULL);
+  if (GetEnvironmentVariableW(L"TESTVN_POLL", env, 16)) { poll = 1; SetTimer(hwnd, 6, 30, NULL); }
   MSG msg; while (GetMessageW(&msg, NULL, 0, 0)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
   return 0;
 }
