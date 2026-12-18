@@ -4,6 +4,14 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.26.3 (2026-12-18)
+
+### Fixed
+
+- Desktop: clicks on a game shown at another Game size reach games that read the mouse
+  themselves instead of waiting for click messages (under Wine and on Windows), and the copy
+  shows one pointer, not the game's big one beside the desktop's.
+
 ## v3.26.2 (2026-12-18)
 
 ### Added
