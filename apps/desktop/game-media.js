@@ -133,7 +133,7 @@ export function gameMedia({ desktopCapturer, platform = process.platform }) {
   let arrivals = new Map();
   /** Lines /hook showed, oldest first: { seq, at, shot?, timers } */
   let marks = [];
-  let source; // { id, name, width, height } of the game's window
+  let source; // { id, name, width, height, frame? } of the game's window
   let recorder; // parec, or the Windows pipe server
   let mode = 'none';
   let env = process.env;
@@ -223,20 +223,42 @@ export function gameMedia({ desktopCapturer, platform = process.platform }) {
     };
   }
 
+  /**
+   * Windows captures a window with its title bar and borders: cut to the game's picture. (X11's
+   * capture is of the window inside the window manager's frame already.)
+   */
+  function picture(image) {
+    const { frame, x, y, width, height } = source;
+    if (!frame || !(width > 0 && height > 0)) return image;
+    const size = image.getSize();
+    const across = size.width / frame.width;
+    const down = size.height / frame.height;
+    const left = Math.max(0, Math.round((x - frame.x) * across));
+    const top = Math.max(0, Math.round((y - frame.y) * down));
+    return image.crop({
+      x: left,
+      y: top,
+      width: Math.min(size.width - left, Math.round(width * across)),
+      height: Math.min(size.height - top, Math.round(height * down))
+    });
+  }
+
   async function shoot(png = false, exact = false) {
     if (!source || !desktopCapturer) return undefined;
     try {
+      // The whole capture at its own size, so the game's picture in it keeps its pixels.
+      const { width, height } = source.frame ?? source;
       const sources = await desktopCapturer.getSources({
         types: ['window'],
-        thumbnailSize: { width: source.width || 1280, height: source.height || 720 },
+        thumbnailSize: { width: width || 1280, height: height || 720 },
         fetchWindowIcons: false
       });
       // By id; the title when the id differs (a window manager's frame on X11).
       const found =
         sources.find((item) => item.id === source.id) ??
         (exact ? undefined : sources.find((item) => source.name && item.name === source.name));
-      const image = found?.thumbnail;
-      if (!image || image.isEmpty()) return undefined;
+      if (!found || found.thumbnail.isEmpty()) return undefined;
+      const image = found.id === source.id ? picture(found.thumbnail) : found.thumbnail;
       return png ? image.toPNG() : image.toJPEG(90);
     } catch {
       return undefined;
@@ -316,9 +338,10 @@ export function gameMedia({ desktopCapturer, platform = process.platform }) {
     },
 
     /** The helper's `window` message: the game's main window, for screenshots. */
-    window({ hwnd, xid, title, width, height }) {
+    window({ hwnd, xid, title, x, y, width, height, frame }) {
       const id = platform === 'win32' ? hwnd : xid;
-      source = { id: id ? `window:${id}:0` : '', name: title, width, height };
+      source = { id: id ? `window:${id}:0` : '', name: title, x, y, width, height };
+      if (platform === 'win32' && frame?.width > 0 && frame.height > 0) source.frame = frame;
     },
 
     /** The game's window now (PNG), for the overlay's screen read; after any waiting shot. */
