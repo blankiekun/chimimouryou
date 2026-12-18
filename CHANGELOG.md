@@ -4,6 +4,28 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.26.2 (2026-12-18)
+
+### Added
+
+- Desktop: Game size on the texthooker page shows a small game at 125–200 %, or full screen,
+  saved for each game. It is a live copy of the game's window: the game stays a normal window
+  behind it, and clicks and the wheel on the copy reach the game. The overlay, Band or Invisible,
+  goes on the copy. Games that read the cursor position themselves may not follow clicks on it.
+
+### Changed
+
+- Windows games in the browser (VNBox v0.2.16, from v0.2.13): hooked lines arrive 400 ms after
+  they appear instead of after the game stops redrawing them; a due timer or input no longer
+  waits for the next frame; cached reads of the game's files are quicker.
+
+### Fixed
+
+- Windows games in the browser: a fitted game window as tall as the screen keeps its full height;
+  dialogs give focus back to their window and popup menus stay open; more display modes
+  (640x480, 800x600, 1024x768); fixes to the JIT (loops after a rotate, 16-bit pointer
+  arithmetic, faults inside compiled code), CPU exceptions, OpenGL and many smaller fixes.
+
 ## v3.26.1 (2026-12-18)
 
 ### Changed
