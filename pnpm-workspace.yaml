@@ -21,3 +21,7 @@ overrides:
   'ws@>=8 <8.23.0': ^8.23.0
   # transformers pins an ORT dev build; keep one copy so the whisper worker's ?url wasm matches its JS.
   '@huggingface/transformers>onnxruntime-web': 1.31.1
+# Published under a day before the release that needs it (release.yml wants npm's latest Electron).
+# Drop it at the next bump.
+minimumReleaseAgeExclude:
+  - electron@45.8.2
