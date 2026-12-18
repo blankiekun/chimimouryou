@@ -57,6 +57,19 @@ export function overlaySettings(value) {
   };
 }
 
+/** Screen pixels (the helper's) to Electron's DIP. */
+export function toDip(screen, platform, rect) {
+  if (platform === 'win32') return screen.screenToDipRect(null, rect);
+  // X11: one scale for the whole screen.
+  const scale = screen.getPrimaryDisplay().scaleFactor || 1;
+  return {
+    x: Math.round(rect.x / scale),
+    y: Math.round(rect.y / scale),
+    width: Math.round(rect.width / scale),
+    height: Math.round(rect.height / scale)
+  };
+}
+
 export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, platform, keepShift }) {
   let win;
   let game = {}; // the helper's last `window` message, in DIP
@@ -80,19 +93,6 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
       fontSize: settings.fontSize,
       opacity: settings.opacity
     });
-
-  /** Screen pixels (the helper's) to Electron's DIP. */
-  function toDip(rect) {
-    if (platform === 'win32') return screen.screenToDipRect(null, rect);
-    // X11: one scale for the whole screen.
-    const scale = screen.getPrimaryDisplay().scaleFactor || 1;
-    return {
-      x: Math.round(rect.x / scale),
-      y: Math.round(rect.y / scale),
-      width: Math.round(rect.width / scale),
-      height: Math.round(rect.height / scale)
-    };
-  }
 
   function holdShift(on) {
     if (platform === 'win32' || on === shiftKept) return;
@@ -166,13 +166,20 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
       send();
     },
 
-    /** The helper's `window` message: the overlay takes the game window's place. */
-    window({ x, y, width, height, active, minimized }) {
+    /**
+     * The helper's `window` message: the overlay takes the game window's place. `dip`: the place
+     * is already in DIP (the scaled view's picture, scaler.js).
+     */
+    window({ x, y, width, height, active, minimized, dip }) {
       // Minimized windows sit at -32000 with a 0×0 client area (Windows and Wine): the overlay
       // just hides and keeps the last place.
       if (minimized) game = { ...game, active: active !== false, minimized: true };
       else if ([x, y, width, height].every(Number.isFinite) && width > 0 && height > 0)
-        game = { ...toDip({ x, y, width, height }), active: active !== false, minimized: false };
+        game = {
+          ...(dip ? { x, y, width, height } : toDip(screen, platform, { x, y, width, height })),
+          active: active !== false,
+          minimized: false
+        };
       else return;
       if (!alive()) return;
       if (!game.minimized) {
@@ -182,6 +189,11 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
           win.setBounds({ x: gx, y: gy, width: gw, height: gh });
       }
       apply();
+    },
+
+    /** Back above the scaled view (scaler.js), which is always on top too. */
+    raise() {
+      if (alive() && win.isVisible()) win.moveTop();
     },
 
     /**

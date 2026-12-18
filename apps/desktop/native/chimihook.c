@@ -19,7 +19,9 @@
 // or it exits with one still running) hands over: that process is the game from then on.
 // Commands on stdin, one per line: "insert <hook code>" inserts an H-code or R-code into the game
 // (Luna_InsertHookCode), answered by {"type":"hookcode","code","ok"}; "shift 1" keeps Shift from the
-// game (Yomitan's scan key, while the pointer is on the overlay's text) until "shift 0".
+// game (Yomitan's scan key, while the pointer is on the overlay's text) until "shift 0";
+// "mouse <move|ldown|lup|rdown|rup|wheel> <x> <y> [delta]" posts the scaled view's pointer to the
+// game's main window (x/y: its client pixels); "front" brings that window to the front.
 // Lines: {"type":"text","thread":{pid,addr,ctx,ctx2,hookcode,name},"sentence":"…"}; also "thread"
 // (a new thread), "inject", "connect", "disconnect", "error" {message}, "window" {hwnd, xid, title,
 // x, y, width, height, frame, active, minimized} (the game's main window, on change; xid: Wine's X11
@@ -254,7 +256,32 @@ static BOOL CALLBACK listWindow(HWND hwnd, LPARAM data) {
 
 static volatile BOOL keepShift;
 
-// Main's commands, one per line on stdin: "insert <hook code>", "shift 0|1". host: NULL with --no-hook.
+// The game's main window, as watchWindow last saw it (the scaled view's commands).
+static volatile HWND gameHwnd;
+static void inputEvent(void);
+
+// The scaled view (desktop scaler.js) draws the game elsewhere and bigger, so its pointer is
+// posted to the game as messages. Games that read the cursor (GetCursorPos, DirectInput) see the
+// real one instead: shortcut: posted messages only, a SendInput path if such VNs need it.
+static void mouseCommand(const char *args) {
+  static WPARAM held;
+  char kind[8]; int x, y, delta = 0;
+  HWND hwnd = gameHwnd;
+  if (!hwnd || sscanf(args, "%7s %d %d %d", kind, &x, &y, &delta) < 3) return;
+  LPARAM at = MAKELPARAM(x, y);
+  if (!strcmp(kind, "move")) PostMessageW(hwnd, WM_MOUSEMOVE, held, at);
+  else if (!strcmp(kind, "ldown")) { held |= MK_LBUTTON; PostMessageW(hwnd, WM_LBUTTONDOWN, held, at); inputEvent(); }
+  else if (!strcmp(kind, "lup")) { held &= ~MK_LBUTTON; PostMessageW(hwnd, WM_LBUTTONUP, held, at); }
+  else if (!strcmp(kind, "rdown")) { held |= MK_RBUTTON; PostMessageW(hwnd, WM_RBUTTONDOWN, held, at); }
+  else if (!strcmp(kind, "rup")) { held &= ~MK_RBUTTON; PostMessageW(hwnd, WM_RBUTTONUP, held, at); }
+  else if (!strcmp(kind, "wheel")) {
+    POINT p = {x, y}; ClientToScreen(hwnd, &p); // the wheel's point is in screen pixels
+    PostMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(held, (short)delta), MAKELPARAM(p.x, p.y));
+  }
+}
+
+// Main's commands, one per line on stdin: "insert <hook code>", "shift 0|1", "mouse …", "front".
+// host: NULL with --no-hook.
 static DWORD WINAPI readCommands(LPVOID host) {
   InsertCodeFn insert = host ? (InsertCodeFn)GetProcAddress((HMODULE)host, "Luna_InsertHookCode") : NULL;
   char line[2048];
@@ -262,6 +289,8 @@ static DWORD WINAPI readCommands(LPVOID host) {
     line[strcspn(line, "\r\n")] = 0;
     wchar_t code[1024];
     if (!strncmp(line, "shift ", 6)) keepShift = line[6] == '1';
+    if (!strncmp(line, "mouse ", 6)) mouseCommand(line + 6);
+    if (!strcmp(line, "front") && gameHwnd) SetForegroundWindow(gameHwnd);
     if (strncmp(line, "insert ", 7) || !MultiByteToWideChar(CP_UTF8, 0, line + 7, -1, code, 1024)) continue;
     BOOL ok = insert && insert(gamePid, code);
     EnterCriticalSection(&out);
@@ -292,6 +321,7 @@ static DWORD WINAPI watchWindow(LPVOID unused) {
     Found f = {gamePid, NULL, 0};
     EnumWindows(findWindow, (LPARAM)&f);
     if (!f.hwnd) continue;
+    gameHwnd = f.hwnd;
     wchar_t title[256] = L""; GetWindowTextW(f.hwnd, title, 256);
     RECT r; GetClientRect(f.hwnd, &r);
     MapWindowPoints(f.hwnd, NULL, (POINT *)&r, 2);

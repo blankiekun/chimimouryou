@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('chimiDesktop', {
     anki: (changes, url) => ipcRenderer.invoke('games-anki', changes, url),
     startAnki: (url) => ipcRenderer.invoke('games-start-anki', url),
     insertHook: (code) => ipcRenderer.invoke('games-hook-code', code),
+    scale: (value) => ipcRenderer.invoke('games-scale', value),
     stamp: () => ipcRenderer.invoke('games-stamp'),
     windows: (folder) => ipcRenderer.invoke('games-windows', folder),
     attach: (folder, index) => ipcRenderer.invoke('games-attach', folder, index),

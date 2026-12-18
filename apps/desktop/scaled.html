@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- The scaled view (scaler.js): the game's window live, bigger or filling the screen. -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>chimimouryou scaled view</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+      }
+
+      #picture {
+        position: absolute;
+        overflow: hidden;
+      }
+
+      video {
+        position: absolute;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="picture"><video autoplay muted></video></div>
+    <script src="scaled.js"></script>
+  </body>
+</html>

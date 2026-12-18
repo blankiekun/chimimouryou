@@ -169,6 +169,15 @@ root install stays light for the web app and its Docker image; `fetch` downloads
   setting (or back) keeps it; the app never makes a game fullscreen. Its X window is
   override-redirect, which no window manager stacks, so a fullscreen game's layer doesn't cover
   it (checked with openbox in the E2E; KWin not run).
+  Game size (`scaler.js`, /hook's Game size: 125–200 % or Full screen, kept per game): a live
+  copy of the game's window (its capture, as the Anki screenshots) in a frameless window that
+  never takes focus, so the game keeps the keyboard; clicks, moves and the wheel on it are posted
+  to the game by chimihook (`mouse …` on its stdin), the same under Wine and Windows. Full screen
+  is a pseudo fullscreen: the game stays windowed behind the picture. The overlay moves onto the
+  picture, Invisible too. Games that read the cursor position themselves (GetCursorPos,
+  DirectInput) see the real pointer instead and may not follow clicks on the copy. Hidden while
+  another window is in front. Not on native Wayland (no window capture). `e2e/scale.e2e.mjs`
+  runs it with Wine; never run on Windows.
   Wine's pointer grab: Wine confines the pointer to a fullscreen game from the first click in it
   (an X pointer grab, on a single monitor; always under gamescope), and the overlay's text would
   get no pointer from then on. So a game whose overlay is Band or Invisible starts with

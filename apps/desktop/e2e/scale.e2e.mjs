@@ -1,0 +1,314 @@
+/**
+ * @license BSD-3-Clause
+ * Copyright (c) 2026, ッツ Reader Authors
+ * All rights reserved.
+ */
+
+// End-to-end check of /hook's Game size (scaler.js, scaled.html) on Linux/X11 with Wine: the real
+// app, helper and LunaHook, the test VN (testvn.c, a line per click). Pointer through xdotool
+// (XTest). No window manager is needed (focus by XSetInputFocus). Not in CI.
+//
+//   (Wine, mingw-w64, xdotool and ImageMagick as overlay.e2e.mjs)
+//   cd apps/desktop && pnpm run fetch && pnpm run build:web
+//   xvfb-run -a -s '-screen 0 1280x900x24' node e2e/scale.e2e.mjs   (E2E_DIR=<dir>: its folder)
+//
+// It fails when: 150 % doesn't open a view 1.5 times the game's size centred on it, or it shows
+// no live picture of the game; the overlay doesn't move onto the picture; a click on the picture
+// doesn't reach the game (no new line); Full screen doesn't cover the screen with the game
+// letterboxed in it, the overlay on the picture, or clicks there don't reach the game; Invisible
+// doesn't sit on the picture either; 100 % leaves the view open or the overlay off the game.
+// Artifacts: scaled.png, fullscreen.png (the whole screen).
+
+/* global document, localStorage, window -- used inside page.evaluate */
+import { execFileSync } from 'node:child_process';
+import { createWriteStream, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const desktop = join(import.meta.dirname, '..');
+const { _electron } = createRequire(join(desktop, '../web/package.json'))('playwright');
+const root = process.env.E2E_DIR ?? mkdtempSync(join(tmpdir(), 'chimi-scale-'));
+const config = join(root, 'config');
+const home = join(root, 'home');
+const gameDir = join(root, 'games', 'Test VN');
+const title = 'テストVN';
+
+const step = (text) => console.log(`- ${text}`);
+const fail = (text) => {
+  throw new Error(text);
+};
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const xdo = (...args) =>
+  execFileSync('xdotool', args.map(String), { timeout: 10_000 }).toString().trim();
+let seen = '';
+async function until(what, check, ms = 15_000) {
+  seen = '';
+  for (const end = Date.now() + ms; Date.now() < end; await wait(200)) {
+    const value = await check();
+    if (value) return value;
+  }
+  fail(`timed out: ${what}${seen && ` (${seen})`}`);
+}
+const near = (a, b, slack = 2) =>
+  ['x', 'y', 'width', 'height'].every((key) => Math.abs(a[key] - b[key]) <= slack);
+
+rmSync(root, { recursive: true, force: true });
+mkdirSync(gameDir, { recursive: true });
+mkdirSync(join(home, 'Documents'), { recursive: true });
+execFileSync('i686-w64-mingw32-gcc', [
+  '-municode',
+  '-mwindows',
+  '-O2',
+  '-s',
+  '-o',
+  join(gameDir, 'testvn.exe'),
+  join(import.meta.dirname, 'testvn.c'),
+  '-lole32',
+  '-luuid',
+  '-lwinmm'
+]);
+
+const app = await _electron.launch({
+  executablePath: join(desktop, 'node_modules/electron/dist/electron'),
+  args: ['--no-sandbox', desktop],
+  env: {
+    ...process.env,
+    XDG_CONFIG_HOME: config,
+    HOME: home,
+    PULSE_SERVER: 'unix:/nonexistent',
+    // A line per click only; a small window, as the games this is for.
+    TESTVN_MS: '600000',
+    TESTVN_WIDTH: '640',
+    TESTVN_HEIGHT: '400'
+  }
+});
+const appLog = createWriteStream(join(root, 'app.log'));
+app.process().stdout.pipe(appLog);
+app.process().stderr.pipe(appLog);
+
+/** A window of the app by its address: bounds and visibility. */
+const appWindow = (part) =>
+  app.evaluate(({ BrowserWindow }, wanted) => {
+    const win = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes(wanted));
+    return win && { bounds: win.getBounds(), visible: win.isVisible() };
+  }, part);
+const gameXid = () => xdo('search', '--onlyvisible', '--class', 'testvn.exe').split('\n').at(-1);
+const geometry = (xid) => {
+  const shell = Object.fromEntries(
+    xdo('getwindowgeometry', '--shell', xid)
+      .split('\n')
+      .map((line) => line.split('='))
+  );
+  return { x: +shell.X, y: +shell.Y, width: +shell.WIDTH, height: +shell.HEIGHT };
+};
+const screenshot = (name) =>
+  execFileSync('import', ['-window', 'root', join(root, name)], { timeout: 20_000 });
+
+const page = await app.firstWindow();
+try {
+  page.setDefaultTimeout(180_000);
+  await page.waitForLoadState('load');
+  await page.evaluate(() => localStorage.setItem('storageChosen', '1'));
+
+  step('Import → Installed game, overlay Band, opened natively');
+  await app.evaluate(({ dialog }, picked) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] });
+  }, gameDir);
+  await page.goto('http://127.0.0.1:41917/manage');
+  await page.getByTitle('Import books').click();
+  await page.getByRole('button', { name: 'Installed game…' }).click();
+  await page.getByRole('button', { name: 'Choose folder…' }).click();
+  await page.locator('.ng-program', { hasText: 'testvn.exe' }).click();
+  await page.locator('.ng-field input').fill(title);
+  await page.getByRole('button', { name: 'Add game' }).click();
+  await page.locator('.ng').waitFor({ state: 'detached' });
+  const id = await page.evaluate(
+    (wanted) =>
+      new Promise((resolve) => {
+        const open = window.indexedDB.open('books');
+        open.onsuccess = () => {
+          const request = open.result.transaction('data').objectStore('data').getAll();
+          request.onsuccess = () =>
+            resolve(request.result.find((book) => book.title === wanted).id);
+        };
+      }),
+    title
+  );
+  await page.goto('http://127.0.0.1:41917/settings');
+  await page.locator('.settings-nav-area-button', { hasText: 'Desktop games' }).click();
+  await page
+    .getByRole('radiogroup', { name: 'Text overlay over the game' })
+    .getByRole('radio', { name: 'Band' })
+    .click();
+  await page.getByRole('radio', { name: 'Band', checked: true }).waitFor({ timeout: 10_000 });
+  await page.goto(`http://127.0.0.1:41917/v?id=${id}`);
+  await page.waitForURL(/\/hook\?native=/);
+
+  const xid = await until(
+    'the game window',
+    () => {
+      try {
+        return gameXid();
+      } catch {
+        return undefined;
+      }
+    },
+    180_000
+  );
+  const focusGame = () => xdo('windowfocus', '--sync', xid);
+  const clickAt = (x, y) => {
+    xdo('mousemove', Math.round(x), Math.round(y));
+    xdo('click', 1);
+  };
+  const clickGame = () => {
+    const at = geometry(xid);
+    clickAt(at.x + at.width / 2, at.y + at.height * 0.3);
+  };
+  focusGame();
+  const caption = page.locator('.nt-row', { hasText: 'DrawTextExW' });
+  await until(
+    'the DrawTextExW thread',
+    async () => {
+      clickGame();
+      await wait(1200);
+      return caption.count();
+    },
+    60_000
+  );
+  await caption.first().click();
+  const lineCount = () => page.locator('.hook-text li').count();
+  /** A click at (x, y) gives /hook a new line: the game got it. */
+  async function advances(what, x, y) {
+    const before = await lineCount();
+    await until(
+      what,
+      async () => {
+        clickAt(x, y);
+        await wait(1500);
+        seen = `${await lineCount()} lines, ${before} before`;
+        return (await lineCount()) > before;
+      },
+      20_000
+    );
+  }
+  await advances(
+    'a line from a click on the game',
+    ...(() => {
+      const at = geometry(xid);
+      return [at.x + at.width / 2, at.y + at.height * 0.3];
+    })()
+  );
+
+  step('150 %: a view 1.5 times the game, centred on it, with its live picture');
+  const game = geometry(xid);
+  await page.getByRole('radio', { name: '150%' }).click();
+  focusGame();
+  const want = {
+    width: Math.round(game.width * 1.5),
+    height: Math.round(game.height * 1.5)
+  };
+  const view = await until('the scaled view', async () => {
+    const win = await appWindow('scaled.html');
+    seen = JSON.stringify({ view: win, game, want });
+    return (
+      win?.visible &&
+      Math.abs(win.bounds.width - want.width) <= 2 &&
+      Math.abs(win.bounds.height - want.height) <= 2 &&
+      win.bounds
+    );
+  });
+  // Centred on the game unless the screen's edge pushed it in.
+  if (view.x > 0 && Math.abs(view.x + view.width / 2 - (game.x + game.width / 2)) > 2)
+    fail(`not centred: ${JSON.stringify({ view, game })}`);
+  const viewPage = await until('its page', () =>
+    app.windows().find((w) => w.url().includes('scaled.html'))
+  );
+  await until('a live picture of the game', async () => {
+    const size = await viewPage.evaluate(() => {
+      const video = document.querySelector('video');
+      return `${video.videoWidth}x${video.videoHeight}`;
+    });
+    seen = size;
+    return !size.startsWith('0x');
+  });
+
+  step('The overlay sits on the picture');
+  await until('the overlay on the scaled view', async () => {
+    const win = await appWindow('/hook/overlay');
+    seen = JSON.stringify({ overlay: win, view });
+    return win && near(win.bounds, view);
+  });
+  screenshot('scaled.png');
+
+  step('A click on the picture reaches the game');
+  await advances(
+    'a line from a click on the view',
+    view.x + view.width / 2,
+    view.y + view.height * 0.3
+  );
+
+  step('Full screen: the whole screen, the game letterboxed, clicks still reach it');
+  await page.getByRole('radio', { name: 'Full screen' }).click();
+  focusGame();
+  const screenSize = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().bounds);
+  await until('the view over the whole screen', async () => {
+    const win = await appWindow('scaled.html');
+    seen = JSON.stringify({ view: win, screenSize });
+    return win?.visible && near(win.bounds, screenSize);
+  });
+  const k = Math.min(screenSize.width / game.width, screenSize.height / game.height);
+  const picture = {
+    width: Math.round(game.width * k),
+    height: Math.round(game.height * k)
+  };
+  picture.x = Math.round((screenSize.width - picture.width) / 2);
+  picture.y = Math.round((screenSize.height - picture.height) / 2);
+  await until('the overlay on the letterboxed picture', async () => {
+    const win = await appWindow('/hook/overlay');
+    seen = JSON.stringify({ overlay: win, picture });
+    return win && near(win.bounds, picture);
+  });
+  await advances(
+    'a line from a click on the full-screen picture',
+    picture.x + picture.width / 2,
+    picture.y + picture.height * 0.3
+  );
+  screenshot('fullscreen.png');
+
+  step('Invisible sits on the picture too');
+  await page
+    .getByRole('radiogroup', { name: 'Text overlay over the game' })
+    .getByRole('radio', { name: 'Invisible' })
+    .click();
+  focusGame();
+  await until('the Invisible overlay on the picture', async () => {
+    const win = await appWindow('/hook/overlay');
+    seen = JSON.stringify({ overlay: win, picture });
+    return win && near(win.bounds, picture);
+  });
+
+  step('100 %: the view closes, the overlay goes back on the game');
+  await page.getByRole('radio', { name: '100%' }).click();
+  focusGame();
+  await until('no scaled view', async () => !(await appWindow('scaled.html')));
+  await until('the overlay on the game', async () => {
+    const win = await appWindow('/hook/overlay');
+    seen = JSON.stringify({ overlay: win, game: geometry(xid) });
+    return win && near(win.bounds, geometry(xid));
+  });
+  console.log(`ok (artifacts in ${root})`);
+} finally {
+  await Promise.race([app.close().catch(() => {}), wait(10_000)]);
+  app.process().kill('SIGKILL');
+  const prefixes = execFileSync('find', [config, '-maxdepth', '3', '-name', 'wine-prefixes'])
+    .toString()
+    .split('\n')
+    .filter(Boolean)
+    .flatMap((dir) => readdirSync(dir).map((name) => join(dir, name)));
+  for (const prefix of prefixes)
+    execFileSync('wineserver', ['-k'], { env: { ...process.env, WINEPREFIX: prefix } });
+  await wait(2000);
+  rmSync(config, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true });
+}

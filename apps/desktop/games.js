@@ -35,6 +35,7 @@ import { homedir, userInfo } from 'node:os';
 import { gameMedia } from './game-media.js';
 import { gameHotkeys, hotkeySettings } from './hotkeys.js';
 import { gameOverlay, overlayMode, overlaySettings } from './overlay.js';
+import { gameScale, gameScaler } from './scaler.js';
 import { findProton, fontReplacements, protonCommand, protonEnv } from './proton.js';
 
 /** Programs listed last when a folder is picked: setup and settings tools, not the game. */
@@ -251,7 +252,8 @@ const overlayOn = ({ store, platform, noX11, session }) =>
 
 /** Opens or closes the overlay to match the game, /hook and the setting; the shortcuts too. */
 function syncOverlay(ctx) {
-  const { session, store, overlay } = ctx;
+  const { session, store, overlay, scaler } = ctx;
+  if (!session?.running) scaler.reset();
   ctx.hotkeys.sync(session, hotkeySettings(store.hotkeys));
   const wanted = session?.running && !session.sender.isDestroyed() && overlayOn(ctx);
   if (!wanted) overlay.close();
@@ -260,7 +262,7 @@ function syncOverlay(ctx) {
     overlay.open(store.games[folder]?.overlay, overlayFor(ctx, folder), (area) =>
       update(ctx, folder, { overlay: area })
     );
-    if (session.window) overlay.window(session.window);
+    if (session.window) overlay.window(scaler.window(session.window));
   } else overlay.settings(overlayFor(ctx, session.folder));
 }
 
@@ -753,7 +755,7 @@ async function launch(ctx, event, folder, saves) {
 
 /** The helper's messages go to the session's page; its end stops the recording and the overlay. */
 function watchHelper(ctx, current, child) {
-  const { media, overlay, app, log } = ctx;
+  const { media, overlay, scaler, app, log } = ctx;
   const { folder } = current;
   log(`started: ${child.spawnargs.join(' ')}`);
   let rest = '';
@@ -778,7 +780,14 @@ function watchHelper(ctx, current, child) {
         if (message.type === 'window') {
           current.window = message;
           media.window(message);
-          if (ctx.session === current) overlay.window(message);
+          if (ctx.session === current) {
+            // The game's saved size, from its first window on.
+            if (!current.scaled) {
+              current.scaled = true;
+              if (!ctx.noX11) scaler.set(ctx.store.games[folder]?.scale);
+            }
+            overlay.window(scaler.window(message));
+          }
         } else if (
           [
             'text',
@@ -1142,6 +1151,16 @@ export function registerGames({
       prepare,
       platform
     }),
+    /** The game shown bigger or filling its screen (scaler.js), from /hook's Size buttons. */
+    scaler: gameScaler({
+      BrowserWindow,
+      screen,
+      platform,
+      page: join(import.meta.dirname, 'scaled.html'),
+      preload: join(import.meta.dirname, 'scaled-preload.cjs'),
+      sourceId: () => ctx.media.sourceId(),
+      onShown: () => ctx.overlay.raise()
+    }),
     /** Global shortcuts while a game runs (hotkeys.js) */
     hotkeys: gameHotkeys({ globalShortcut, BrowserWindow }),
     noX11,
@@ -1346,6 +1365,32 @@ export function registerGames({
     };
   });
   handle('overlay-edit', (event, on) => overlay.edit(on));
+  // The running game's size (/hook): 1, a step of scaleSteps or 'fill', kept per game. Needs the
+  // helper (its stdin takes the view's pointer) and window capture (not native Wayland).
+  handle('games-scale', (event, value) => {
+    const { session, scaler } = ctx;
+    const available = !!session?.running && !noX11 && !!session.child?.stdin?.writable;
+    if (!available) return { available, scale: 1 };
+    if (value !== undefined) {
+      const scale = gameScale(value);
+      if (ctx.store.games[session.folder])
+        update(ctx, session.folder, { scale: scale === 1 ? undefined : scale });
+      scaler.set(scale);
+      // /hook has the focus now: the view shows once the game is in front.
+      if (scale !== 1) session.child.stdin.write('front\n');
+      if (session.window) overlay.window(scaler.window(session.window));
+    }
+    return { available, scale: scaler.scale };
+  });
+  // The scaled view's pointer, in the game's pixels: one line of the helper's stdin.
+  const pointerKinds = ['move', 'ldown', 'lup', 'rdown', 'rup', 'wheel'];
+  ipcMain.on('scaled-input', (event, kind, x, y, delta = 0) => {
+    const stdin = ctx.session?.child?.stdin;
+    const numbers = [x, y, delta].map((value) => Math.round(Number(value)));
+    if (event.sender !== ctx.scaler.webContents || !pointerKinds.includes(kind)) return;
+    if (numbers.every(Number.isFinite) && stdin?.writable)
+      stdin.write(`mouse ${kind} ${numbers.join(' ')}\n`);
+  });
   // The shortcuts (Settings → Desktop games): `failed` names those another program holds now.
   handle('games-hotkeys', (event, changes) => {
     const failed = [];

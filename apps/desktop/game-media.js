@@ -243,20 +243,28 @@ export function gameMedia({ desktopCapturer, platform = process.platform }) {
     });
   }
 
+  /**
+   * The game's window among the capture sources: by id; the title when the id differs (a window
+   * manager's frame on X11).
+   */
+  async function find(exact, thumbnailSize) {
+    const sources = await desktopCapturer.getSources({
+      types: ['window'],
+      thumbnailSize,
+      fetchWindowIcons: false
+    });
+    return (
+      sources.find((item) => item.id === source.id) ??
+      (exact ? undefined : sources.find((item) => source.name && item.name === source.name))
+    );
+  }
+
   async function shoot(png = false, exact = false) {
     if (!source || !desktopCapturer) return undefined;
     try {
       // The whole capture at its own size, so the game's picture in it keeps its pixels.
       const { width, height } = source.frame ?? source;
-      const sources = await desktopCapturer.getSources({
-        types: ['window'],
-        thumbnailSize: { width: width || 1280, height: height || 720 },
-        fetchWindowIcons: false
-      });
-      // By id; the title when the id differs (a window manager's frame on X11).
-      const found =
-        sources.find((item) => item.id === source.id) ??
-        (exact ? undefined : sources.find((item) => source.name && item.name === source.name));
+      const found = await find(exact, { width: width || 1280, height: height || 720 });
       if (!found || found.thumbnail.isEmpty()) return undefined;
       const image = found.id === source.id ? picture(found.thumbnail) : found.thumbnail;
       return png ? image.toPNG() : image.toJPEG(90);
@@ -342,6 +350,16 @@ export function gameMedia({ desktopCapturer, platform = process.platform }) {
       const id = platform === 'win32' ? hwnd : xid;
       source = { id: id ? `window:${id}:0` : '', name: title, x, y, width, height };
       if (platform === 'win32' && frame?.width > 0 && frame.height > 0) source.frame = frame;
+    },
+
+    /** The capture source id of the game's window (the scaled view's live picture), if any. */
+    async sourceId() {
+      if (!source || !desktopCapturer) return undefined;
+      try {
+        return (await find(false, { width: 0, height: 0 }))?.id;
+      } catch {
+        return undefined;
+      }
     },
 
     /** The game's window now (PNG), for the overlay's screen read; after any waiting shot. */

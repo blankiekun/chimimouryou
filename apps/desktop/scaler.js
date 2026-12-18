@@ -1,0 +1,182 @@
+/**
+ * @license BSD-3-Clause
+ * Copyright (c) 2026, ッツ Reader Authors
+ * All rights reserved.
+ */
+
+import { toDip } from './overlay.js';
+
+// The scaled view of a game played natively (games.js, /hook's Size buttons): a frameless window
+// showing the game's window live (its capture, as Anki's screenshots: game-media.js) 1.25–2 times
+// as big, or filling its screen ('fill': pseudo fullscreen, the game stays windowed behind it).
+// - The game keeps the keyboard: the view never takes focus (focusable: false, as the overlay),
+//   and its pointer goes to the game through the helper (`mouse …` on its stdin, posted as window
+//   messages by chimihook.c), in the game's own pixels.
+// - Shown only while the game is in front and not minimized, like the overlay, which moves onto
+//   the picture (`window` returns its place) and is raised above it. Invisible's screen read
+//   scales by the overlay's width over the captured frame's, so it lines up at any size.
+
+/** The sizes /hook offers besides 100 % (1) and the whole screen ('fill'). */
+export const scaleSteps = [1.25, 1.5, 1.75, 2];
+
+/** A game's size: 1 (as is), a step, or 'fill'. */
+export const gameScale = (value) => (value === 'fill' || scaleSteps.includes(value) ? value : 1);
+
+/**
+ * Where the scaled view goes (DIP): `game` is the game's client area, `display` its screen's
+ * `{ bounds, workArea }`. `fill` covers the whole screen, the picture letterboxed in it; a factor
+ * centres the picture on the game, shrunk to the work area if it doesn't fit and kept inside it.
+ */
+export function scaledPlace(game, display, scale) {
+  const fill = scale === 'fill';
+  const area = fill ? display.bounds : display.workArea;
+  const k = Math.min(fill ? Infinity : scale, area.width / game.width, area.height / game.height);
+  const width = Math.round(game.width * k);
+  const height = Math.round(game.height * k);
+  if (fill) {
+    const x = area.x + Math.round((area.width - width) / 2);
+    const y = area.y + Math.round((area.height - height) / 2);
+    return { window: { ...area }, picture: { x, y, width, height } };
+  }
+  const inside = (start, size, from, room) => Math.min(Math.max(start, from), from + room - size);
+  const x = inside(Math.round(game.x + (game.width - width) / 2), width, area.x, area.width);
+  const y = inside(Math.round(game.y + (game.height - height) / 2), height, area.y, area.height);
+  const picture = { x, y, width, height };
+  return { window: picture, picture };
+}
+
+export function gameScaler({ BrowserWindow, screen, platform, page, preload, sourceId, onShown }) {
+  let win;
+  let scale = 1;
+  let game; // the game's client area in DIP, active, minimized
+  let pixels; // its size in screen pixels (the capture's), and where it is in the capture (crop)
+  let windowKey;
+  let source;
+  let place;
+
+  const alive = () => win && !win.isDestroyed();
+
+  function send() {
+    if (!alive() || !place || !pixels) return;
+    const { picture, window } = place;
+    win.webContents.send('scaled-state', {
+      source,
+      ...pixels,
+      picture: { ...picture, x: picture.x - window.x, y: picture.y - window.y }
+    });
+  }
+
+  function apply() {
+    place =
+      scale !== 1 && game?.width > 0
+        ? scaledPlace(game, screen.getDisplayMatching(game), scale)
+        : undefined;
+    if (!alive()) return;
+    if (place) {
+      const now = win.getBounds();
+      const to = place.window;
+      if (now.x !== to.x || now.y !== to.y || now.width !== to.width || now.height !== to.height)
+        win.setBounds(to);
+    }
+    const show = !!place && !!source && game.active && !game.minimized;
+    if (show && !win.isVisible()) {
+      win.showInactive();
+      onShown();
+    } else if (!show && win.isVisible()) win.hide();
+    send();
+  }
+
+  async function findSource() {
+    const id = await sourceId();
+    if (!alive() || id === source) return;
+    source = id;
+    apply();
+  }
+
+  return {
+    get webContents() {
+      return alive() ? win.webContents : undefined;
+    },
+
+    get scale() {
+      return scale;
+    },
+
+    /** A new size: 1 closes the view. */
+    set(value) {
+      scale = gameScale(value);
+      if (scale === 1) return this.close();
+      if (!alive()) {
+        source = undefined;
+        win = new BrowserWindow({
+          show: false,
+          frame: false,
+          backgroundColor: '#000000',
+          hasShadow: false,
+          resizable: false,
+          minimizable: false,
+          maximizable: false,
+          fullscreenable: false,
+          focusable: false,
+          skipTaskbar: true,
+          alwaysOnTop: true,
+          title: 'chimimouryou scaled view',
+          webPreferences: { preload, backgroundThrottling: false }
+        });
+        win.webContents.on('did-finish-load', send);
+        win.loadFile(page);
+        findSource();
+      }
+      apply();
+    },
+
+    /**
+     * The helper's `window` message; returns what the overlay follows: the picture while scaled
+     * (in DIP), else the message itself.
+     */
+    window(message) {
+      const { x, y, width, height, active, minimized, hwnd, xid, frame } = message;
+      if (minimized) game = { ...game, active: active !== false, minimized: true };
+      else if ([x, y, width, height].every(Number.isFinite) && width > 0 && height > 0) {
+        game = {
+          ...toDip(screen, platform, { x, y, width, height }),
+          active: active !== false,
+          minimized: false
+        };
+        // Windows: the captured part of the window around the game (chimihook's `frame`).
+        const crop =
+          frame?.width > 0 && frame.height > 0
+            ? { x: x - frame.x, y: y - frame.y, width: frame.width, height: frame.height }
+            : undefined;
+        pixels = { width, height, crop };
+      } else return message;
+      // Another window of the game (a launcher's, a new main window), or none found yet: its
+      // capture source.
+      if (`${hwnd}:${xid}` !== windowKey || !source) {
+        windowKey = `${hwnd}:${xid}`;
+        if (alive()) findSource();
+      }
+      apply();
+      return place
+        ? { dip: true, ...place.picture, active: game.active, minimized: game.minimized }
+        : message;
+    },
+
+    /** The game ended or the view was turned off. */
+    close() {
+      if (alive()) win.destroy();
+      win = undefined;
+      place = undefined;
+      source = undefined;
+    },
+
+    /** A new game: nothing of the last one's kept. */
+    reset() {
+      this.close();
+      scale = 1;
+      game = undefined;
+      pixels = undefined;
+      windowKey = undefined;
+    }
+  };
+}
