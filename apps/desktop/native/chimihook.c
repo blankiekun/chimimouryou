@@ -22,9 +22,10 @@
 // game (Yomitan's scan key, while the pointer is on the overlay's text) until "shift 0".
 // Lines: {"type":"text","thread":{pid,addr,ctx,ctx2,hookcode,name},"sentence":"…"}; also "thread"
 // (a new thread), "inject", "connect", "disconnect", "error" {message}, "window" {hwnd, xid, title,
-// x, y, width, height, active, minimized} (the game's main window, on change; xid: Wine's X11
-// window, else 0; x/y/size: its client area in screen pixels, which is what a window manager's
-// frame holds under Wine; active: it is the foreground window), "input" (a click on the game's
+// x, y, width, height, frame, active, minimized} (the game's main window, on change; xid: Wine's X11
+// window, else 0; x/y/size: its client area in real screen pixels, which is what a window manager's
+// frame holds under Wine; frame {x, y, width, height}: on Windows, the part of the window a capture
+// shows, title bar included; active: it is the foreground window), "input" (a click on the game's
 // window or a key pressed while it is in front, not modifiers or key repeats: where Anki clips
 // start; low-level hooks, which may not fire under every Wine), "audio" {mode:
 // "process" | "system" | "none"} (with --audio) and "exit" last.
@@ -270,10 +271,23 @@ static DWORD WINAPI readCommands(LPVOID host) {
   return 0;
 }
 
+// What Chromium's window capture shows of a window on Windows (WebRTC's GetCroppedWindowRect): all of
+// it, less the size frame of one that can be resized (its see-through border).
+static RECT capturedRect(HWND hwnd) {
+  RECT r; GetWindowRect(hwnd, &r);
+  if (GetWindowLongW(hwnd, GWL_STYLE) & WS_THICKFRAME) {
+    int x = GetSystemMetrics(SM_CXSIZEFRAME), y = GetSystemMetrics(SM_CYSIZEFRAME);
+    r.left += x; r.right -= x; r.bottom -= y;
+    r.top += GetSystemMetrics(SM_CYBORDER);
+  }
+  return r;
+}
+
 // Says where the game's window is whenever it changes (screenshots for Anki, the overlay), every
 // 0.1 s so the overlay follows a moved window.
 static DWORD WINAPI watchWindow(LPVOID unused) {
-  HWND lastHwnd = NULL; wchar_t lastTitle[256] = L""; RECT last = {0}; BOOL lastActive = -1, lastMin = -1;
+  HWND lastHwnd = NULL; wchar_t lastTitle[256] = L""; RECT last = {0}, lastFrame = {0};
+  BOOL lastActive = -1, lastMin = -1;
   for (;; Sleep(100)) {
     Found f = {gamePid, NULL, 0};
     EnumWindows(findWindow, (LPARAM)&f);
@@ -281,15 +295,19 @@ static DWORD WINAPI watchWindow(LPVOID unused) {
     wchar_t title[256] = L""; GetWindowTextW(f.hwnd, title, 256);
     RECT r; GetClientRect(f.hwnd, &r);
     MapWindowPoints(f.hwnd, NULL, (POINT *)&r, 2);
+    RECT frame = capturedRect(f.hwnd);
     BOOL active = GetForegroundWindow() == f.hwnd, minimized = IsIconic(f.hwnd);
-    if (f.hwnd == lastHwnd && EqualRect(&r, &last) && active == lastActive && minimized == lastMin &&
-        !wcscmp(title, lastTitle)) continue;
-    lastHwnd = f.hwnd; last = r; lastActive = active; lastMin = minimized; wcscpy(lastTitle, title);
+    if (f.hwnd == lastHwnd && EqualRect(&r, &last) && EqualRect(&frame, &lastFrame) &&
+        active == lastActive && minimized == lastMin && !wcscmp(title, lastTitle)) continue;
+    lastHwnd = f.hwnd; last = r; lastFrame = frame;
+    lastActive = active; lastMin = minimized; wcscpy(lastTitle, title);
     // winex11's X window for this HWND (absent on Windows).
     ULONGLONG xid = (ULONGLONG)(UINT_PTR)GetPropA(f.hwnd, "__wine_x11_whole_window");
     EnterCriticalSection(&out);
     printf("{\"type\":\"window\",\"hwnd\":%llu,\"xid\":%llu,\"title\":", (ULONGLONG)(UINT_PTR)f.hwnd, xid);
     jstr(title);
+    printf(",\"frame\":{\"x\":%ld,\"y\":%ld,\"width\":%ld,\"height\":%ld}", frame.left, frame.top,
+           frame.right - frame.left, frame.bottom - frame.top);
     printf(",\"x\":%ld,\"y\":%ld,\"width\":%ld,\"height\":%ld,\"active\":%s,\"minimized\":%s}\n", r.left, r.top,
            r.right - r.left, r.bottom - r.top, active ? "true" : "false", minimized ? "true" : "false");
     fflush(stdout);
@@ -439,6 +457,8 @@ static DWORD WINAPI recordAudio(LPVOID pipeName) {
 }
 
 int wmain(int argc, wchar_t **argv) {
+  // Window places in real pixels: without it Windows gives them divided by the display's scale.
+  SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   int arg = 1;
   BOOL locale = FALSE, hook = TRUE; wchar_t *audioPipe = NULL; DWORD attach = 0;
   if (argc == 2 && !wcscmp(argv[1], L"--list")) {

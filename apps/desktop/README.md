@@ -136,7 +136,8 @@ root install stays light for the web app and its Docker image; `fetch` downloads
   Overlay (`overlay.js`, Windows and X11): with a game's "Text overlay over the game" set to Band
   or Invisible (`/hook`, or per game in Settings → Desktop games), a
   transparent, frameless, unfocusable, always-on-top window on `/hook/overlay` takes the game
-  window's place (the helper's `window` message: rect, foreground, minimized, every 0.1 s) and
+  window's place (the helper's `window` message: rect, foreground, minimized, every 0.1 s, in real
+  pixels: the helper is DPI aware, or Windows would divide them by the display's scale) and
   shows `/hook`'s newest line (a `BroadcastChannel`) in the text box area: a bottom band by
   default, moved and resized with Adjust area, kept per game in `native-games.json` with the
   game's mode (`overlayMode`; `overlay` there holds the text size and opacity,
