@@ -110,6 +110,37 @@ describe('AnkiConnect', () => {
     expect(seen).toEqual([7]);
   });
 
+  it('stays quiet about a missing AnkiConnect until it first answers, when asked to', async () => {
+    vi.useFakeTimers();
+    let up = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        if (!up) throw new TypeError('Failed to fetch');
+        return new Response(JSON.stringify({ result: [], error: null }));
+      })
+    );
+    const errors: (Error | undefined)[] = [];
+    const stop = watchAddedNotes(
+      async () => {},
+      (error) => errors.push(error),
+      2000,
+      true
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(errors).toEqual([]);
+    up = true;
+    await vi.advanceTimersByTimeAsync(2000);
+    up = false;
+    await vi.advanceTimersByTimeAsync(2000);
+    stop();
+
+    expect(errors[0]).toBeUndefined();
+    expect(errors[1]?.message).toMatch(/not reachable/);
+    expect(errors).toHaveLength(2);
+  });
+
   it('fills only empty fields of the note', async () => {
     const fetchMock = stubAnki(() => null);
     // jsdom's Blob has no arrayBuffer().

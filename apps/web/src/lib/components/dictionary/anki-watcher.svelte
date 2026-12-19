@@ -5,6 +5,7 @@
    */
   import {
     addMediaToNote,
+    ankiChosen,
     ankiEnabled$,
     watchAddedNotes,
     type AnkiMedia,
@@ -21,13 +22,18 @@
   let stop: (() => void) | undefined;
 
   $: if ($ankiEnabled$ && !stop) {
-    stop = watchAddedNotes(addMedia, (failure) => {
-      // Shown once per kind of failure, not on every check.
-      if (failure && failure.message !== lastError) {
-        show(failure.message, true);
-      }
-      lastError = failure?.message ?? '';
-    });
+    stop = watchAddedNotes(
+      addMedia,
+      (failure) => {
+        // Shown once per kind of failure, not on every check.
+        if (failure && failure.message !== lastError) {
+          show(failure.message, true);
+        }
+        lastError = failure?.message ?? '';
+      },
+      undefined,
+      !ankiChosen()
+    );
   } else if (!$ankiEnabled$ && stop) {
     stop();
     stop = undefined;
