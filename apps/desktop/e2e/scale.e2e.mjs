@@ -6,8 +6,8 @@
 
 // End-to-end check of /hook's Game size (scaler.js, scaled.html, chimicursor.c) on Linux/X11 with
 // Wine: the real app, helper and LunaHook, the test VN (testvn.c) reading clicks as engines that
-// poll do (TESTVN_POLL: GetAsyncKeyState and GetCursorPos, no WM_LBUTTONDOWN), so a click on the
-// view counts only through chimicursor. Pointer through xdotool (XTest). A window manager is
+// poll do (TESTVN_POLL: GetAsyncKeyState and GetCursorPos, no WM_LBUTTONDOWN; then DirectInput's
+// mouse, its state and buffered data), so a click on the view counts only through chimicursor. Pointer through xdotool (XTest). A window manager is
 // needed (Chromium lists only windows it manages for capture): openbox, or E2E_WM. Not in CI.
 //
 //   (Wine, mingw-w64, xdotool and ImageMagick as overlay.e2e.mjs)
@@ -17,14 +17,22 @@
 //
 // It fails when: 150 % doesn't open a view 1.5 times the game's size centred on it, or it shows
 // no live picture of the game; the overlay doesn't move onto the picture; a click on the picture
-// doesn't reach the game (no new line); Full screen doesn't cover the screen with the game
+// doesn't reach the game (no new line), by any of the three ways it reads the button; clicks leave
+// the view above the overlay; Full screen doesn't cover the screen with the game
 // letterboxed in it, the overlay on the picture, or clicks there don't reach the game; Invisible
 // doesn't sit on the picture either; 100 % leaves the view open or the overlay off the game.
 // Artifacts: scaled.png, fullscreen.png (the whole screen).
 
 /* global document, getComputedStyle, localStorage, window -- used inside page.evaluate */
 import { execFileSync, spawn } from 'node:child_process';
-import { createWriteStream, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import {
+  createWriteStream,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -69,7 +77,9 @@ execFileSync('i686-w64-mingw32-gcc', [
   join(import.meta.dirname, 'testvn.c'),
   '-lole32',
   '-luuid',
-  '-lwinmm'
+  '-lwinmm',
+  '-ldinput8',
+  '-ldxguid'
 ]);
 
 const [wmCommand, ...wmArgs] = (process.env.E2E_WM ?? 'openbox').split(' ');
@@ -280,6 +290,36 @@ try {
   if (!(await viewPage.evaluate(() => getComputedStyle(document.body).cursor === 'none')))
     fail('the system pointer shows over the view');
 
+  // Where windows stand in the X server's stacking, bottom 0 (a managed window by its frame):
+  // XQueryTree through Python's ctypes, as xwininfo may be missing.
+  const stackPlaces = (ids) =>
+    JSON.parse(
+      execFileSync('python3', [
+        '-c',
+        `import ctypes, json, sys
+x = ctypes.CDLL('libX11.so.6')
+x.XOpenDisplay.restype = ctypes.c_void_p
+d = x.XOpenDisplay(None)
+root = x.XDefaultRootWindow(ctypes.c_void_p(d))
+def tree(w):
+    r, p, kids, n = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.POINTER(ctypes.c_ulong)(), ctypes.c_uint()
+    x.XQueryTree(ctypes.c_void_p(d), ctypes.c_ulong(w), ctypes.byref(r), ctypes.byref(p), ctypes.byref(kids), ctypes.byref(n))
+    return p.value, [kids[i] for i in range(n.value)]
+order = tree(root)[1]
+def top(w):
+    while (parent := tree(w)[0]) != root: w = parent
+    return w
+print(json.dumps([order.index(top(int(w))) for w in sys.argv[1:]]))`,
+        ...ids.map(String)
+      ]).toString()
+    );
+  const xidOf = (wanted) =>
+    app.evaluate(({ BrowserWindow }, wanted) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().includes(wanted)
+      );
+      return win?.getNativeWindowHandle().readUInt32LE(0);
+    }, wanted);
   step('The overlay sits on the picture');
   await until('the overlay on the scaled view', async () => {
     const win = await appWindow('/hook/overlay');
@@ -294,6 +334,22 @@ try {
     view.x + view.width / 2,
     view.y + view.height * 0.3
   );
+  for (const how of ['state', 'data']) {
+    step(`…and to a game reading the button from DirectInput's mouse (${how})`);
+    writeFileSync(join(gameDir, 'dinput.txt'), how);
+    await advances(
+      `a line from a click on the view, by DirectInput ${how}`,
+      view.x + view.width / 2,
+      view.y + view.height * 0.3
+    );
+  }
+  rmSync(join(gameDir, 'dinput.txt'));
+
+  step('The overlay stays above the view through clicks (hovering its text looks words up)');
+  const [viewXid, overlayXid] = [await xidOf('scaled.html'), await xidOf('/hook/overlay')];
+  const [viewPlace, overlayPlace] = stackPlaces([viewXid, overlayXid]);
+  if (!(overlayPlace > viewPlace))
+    fail(`the view is above the overlay: ${JSON.stringify({ viewPlace, overlayPlace })}`);
 
   step('Full screen: the whole screen, the game letterboxed, clicks still reach it');
   await page.getByRole('radio', { name: 'Full screen' }).click();

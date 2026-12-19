@@ -139,7 +139,9 @@ execFileSync('i686-w64-mingw32-gcc', [
   join(import.meta.dirname, 'testvn.c'),
   '-lole32',
   '-luuid',
-  '-lwinmm'
+  '-lwinmm',
+  '-ldinput8',
+  '-ldxguid'
 ]);
 cpSync(join(import.meta.dirname, 'voices'), join(gameDir, 'voices'), { recursive: true });
 writeFileSync(

@@ -259,6 +259,7 @@ function syncOverlay(ctx) {
   if (!wanted) overlay.close();
   else if (!overlay.webContents) {
     const { folder } = session;
+    scaler.prepare();
     overlay.open(store.games[folder]?.overlay, overlayFor(ctx, folder), (area) =>
       update(ctx, folder, { overlay: area })
     );

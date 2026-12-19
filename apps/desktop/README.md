@@ -175,10 +175,13 @@ root install stays light for the web app and its Docker image; `fetch` downloads
   stays windowed behind the copy. While the copy shows, chimihook loads `chimicursor32/64.dll`
   (native/chimicursor.c) into the game: its GetCursorPos and mouse-button
   GetAsyncKeyState/GetKeyState answer from the pointer on the copy (patched in the imports of the
-  game's own modules only), and clicks are also posted as window messages, so engines that poll
-  and engines that read messages both follow it. The copy hides the system pointer and draws its
+  game's own modules only), so does DirectInput's mouse (its GetDeviceState/GetDeviceData/Acquire,
+  hooked in dinput8's table of functions when the game loaded it), and clicks are also posted as
+  window messages, so engines that poll, read DirectInput or read messages all follow it. The copy hides the system pointer and draws its
   own: the capture paints the current cursor where the real pointer is over the hidden game
   window, which showed as a second, big pointer. The overlay moves onto the copy, Invisible too.
+  On X11 both are override-redirect windows, which stay in the order they were made whatever is
+  raised later, so the copy's window is made (hidden) before the overlay's and kept for the game.
   Not on native Wayland (no window capture). Parking the game off-screen instead was tried: KWin
   keeps the X window on screen and the game loses focus. `e2e/scale.e2e.mjs` runs it with Wine,
   KWin or openbox and a test VN that only polls (`TESTVN_POLL`); never run on Windows.

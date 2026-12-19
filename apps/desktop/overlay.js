@@ -191,7 +191,10 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
       apply();
     },
 
-    /** Back above the scaled view (scaler.js), which is always on top too. */
+    /**
+     * Back above the scaled view (scaler.js), which is always on top too. Windows only in effect:
+     * these override-redirect X windows ignore it (made in order instead: scaler's `prepare`).
+     */
     raise() {
       if (alive() && win.isVisible()) win.moveTop();
     },

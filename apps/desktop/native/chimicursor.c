@@ -8,7 +8,10 @@
 // of the system is rewritten; a module loaded later, or a function found by GetProcAddress, keeps
 // the real one (chimihook also posts the view's clicks as window messages).
 // Built 32- and 64-bit beside chimihook (scripts/fetch-lunahook.sh). Same under Wine and Windows.
+#define INITGUID
+#define DIRECTINPUT_VERSION 0x0800
 #include <windows.h>
+#include <dinput.h>
 #include <tlhelp32.h>
 #include <stdio.h>
 
@@ -76,6 +79,128 @@ static void patchImports(BYTE *base) {
   }
 }
 
+// DirectInput's mouse (dinput8.dll), which many engines read the buttons from: a device's
+// GetDeviceState / GetDeviceData / Acquire, hooked in its class's table of functions (shared by
+// every device of the class, so the mouse is told apart by its type). Found by making a mouse of
+// our own, for the A and W interfaces both. While the view is on: the view's buttons in place of
+// the real ones (the real pointer is on the view), and a mouse that couldn't be acquired (the
+// game not in front) reads as acquired, with no motion.
+// shortcut: only when the game loaded dinput8 before the view first showed; hook
+// DirectInput8Create too if a game loads it later.
+typedef struct {
+  void **table;
+  HRESULT(WINAPI *acquire)(void *);
+  HRESULT(WINAPI *state)(void *, DWORD, void *);
+  HRESULT(WINAPI *data)(void *, DWORD, DIDEVICEOBJECTDATA *, DWORD *, DWORD);
+} Device;
+static Device devices[2];
+
+static Device *device(void *dev) {
+  for (int i = 0; i < 2; i++)
+    if (devices[i].table == *(void ***)dev) return &devices[i];
+  return &devices[0];
+}
+
+static BOOL isMouse(void *dev) {
+  static void *last;
+  static BOOL lastMouse;
+  if (dev == last) return lastMouse;
+  DIDEVCAPS caps = {sizeof caps};
+  HRESULT(WINAPI *capabilities)(void *, DIDEVCAPS *) = (*(void ***)dev)[3];
+  lastMouse = SUCCEEDED(capabilities(dev, &caps)) && GET_DIDEVICE_TYPE(caps.dwDevType) == DI8DEVTYPE_MOUSE;
+  last = dev;
+  return lastMouse;
+}
+
+static BOOL unacquired(HRESULT hr) {
+  return hr == DIERR_NOTACQUIRED || hr == DIERR_INPUTLOST || hr == DIERR_OTHERAPPHASPRIO;
+}
+
+static HRESULT WINAPI deviceAcquire(void *dev) {
+  HRESULT hr = device(dev)->acquire(dev);
+  return unacquired(hr) && viewOn() && isMouse(dev) ? DI_OK : hr;
+}
+
+static HRESULT WINAPI deviceState(void *dev, DWORD size, void *data) {
+  HRESULT hr = device(dev)->state(dev, size, data);
+  if (!viewOn() || !data || (size != sizeof(DIMOUSESTATE) && size != sizeof(DIMOUSESTATE2)) || !isMouse(dev))
+    return hr;
+  if (unacquired(hr)) { memset(data, 0, size); hr = DI_OK; }
+  if (FAILED(hr)) return hr;
+  DIMOUSESTATE *mouse = data;
+  mouse->rgbButtons[0] = cursor->buttons & 1 ? 0x80 : 0;
+  mouse->rgbButtons[1] = cursor->buttons & 2 ? 0x80 : 0;
+  return hr;
+}
+
+// shortcut: a press and release both between two reads of the game are lost; count presses in
+// Cursor if a game reads seldom.
+static HRESULT WINAPI deviceData(void *dev, DWORD size, DIDEVICEOBJECTDATA *rows, DWORD *count, DWORD flags) {
+  static LONG given;   // the view's buttons as the game last had them
+  static DWORD sequence;
+  static __thread int inside;  // Wine's A device calls the W one: only the outer call edits
+  DWORD room = count ? *count : 0;
+  inside++;
+  HRESULT hr = device(dev)->data(dev, size, rows, count, flags);
+  inside--;
+  if (inside || !viewOn() || !count || size < 16 || !isMouse(dev)) return hr;
+  if (unacquired(hr)) { *count = 0; hr = DI_OK; }
+  if (FAILED(hr) || !rows || flags & DIGDD_PEEK) return hr;
+  // The real buttons' rows out (it is the view they press), the view's changes in.
+  DWORD kept = 0;
+  for (DWORD i = 0; i < *count; i++) {
+    DIDEVICEOBJECTDATA *row = (void *)((BYTE *)rows + i * size);
+    if (row->dwSequence > sequence) sequence = row->dwSequence;
+    if (row->dwOfs >= DIMOFS_BUTTON0 && row->dwOfs <= DIMOFS_BUTTON7) continue;
+    if (kept != i) memmove((BYTE *)rows + kept * size, row, size);
+    kept++;
+  }
+  LONG now = cursor->buttons;
+  for (int b = 0; b < 2 && kept < room; b++) {
+    if (!((now ^ given) >> b & 1)) continue;
+    DIDEVICEOBJECTDATA *row = (void *)((BYTE *)rows + kept++ * size);
+    memset(row, 0, size);
+    row->dwOfs = DIMOFS_BUTTON0 + b;
+    row->dwData = now >> b & 1 ? 0x80 : 0;
+    row->dwTimeStamp = GetTickCount();
+    row->dwSequence = ++sequence;
+    given ^= 1 << b;
+  }
+  *count = kept;
+  return hr;
+}
+
+/** Points slots 7 (Acquire), 9 (GetDeviceState) and 10 (GetDeviceData) of a device class at ours. */
+static void hookDevice(void **table, Device *slot) {
+  for (int i = 0; i < 2; i++)
+    if (devices[i].table == table) return;
+  DWORD was;
+  if (!VirtualProtect(table + 7, 4 * sizeof *table, PAGE_READWRITE, &was)) return;
+  *slot = (Device){table, table[7], table[9], table[10]};
+  table[7] = deviceAcquire;
+  table[9] = deviceState;
+  table[10] = deviceData;
+  VirtualProtect(table + 7, 4 * sizeof *table, was, &was);
+}
+
+static void hookDirectInput(void) {
+  HMODULE dinput = GetModuleHandleW(L"dinput8.dll");
+  if (!dinput) return;
+  HRESULT(WINAPI *create)(HINSTANCE, DWORD, REFIID, void **, void *) = (void *)GetProcAddress(dinput, "DirectInput8Create");
+  if (!create) return;
+  const IID *kinds[2] = {&IID_IDirectInput8A, &IID_IDirectInput8W};
+  for (int i = 0; i < 2; i++) {
+    IDirectInput8W *input;
+    if (FAILED(create(GetModuleHandleW(NULL), DIRECTINPUT_VERSION, kinds[i], (void **)&input, NULL))) continue;
+    IDirectInputDevice8W *mouse;
+    if (SUCCEEDED(input->lpVtbl->CreateDevice(input, &GUID_SysMouse, &mouse, NULL))) {
+      hookDevice(*(void ***)mouse, &devices[i]);
+      mouse->lpVtbl->Release(mouse);
+    }
+    input->lpVtbl->Release(input);
+  }
+}
+
 /** The game's own modules: not this one, and none under the Windows folder (Wine's or Windows'). */
 static DWORD WINAPI hookGame(LPVOID self) {
   wchar_t name[64];
@@ -100,6 +225,7 @@ static DWORD WINAPI hookGame(LPVOID self) {
     patchImports(m.modBaseAddr);
   }
   CloseHandle(snap);
+  hookDirectInput();
   return 0;
 }
 

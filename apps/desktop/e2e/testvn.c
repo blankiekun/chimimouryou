@@ -14,6 +14,9 @@
 #include <math.h>
 #include <mmsystem.h>
 #include <stdlib.h>
+// The scale E2E's DirectInput mouse.
+#define DIRECTINPUT_VERSION 0x0800
+#include <dinput.h>
 
 static const wchar_t *linesW[] = {
   L"「吾輩は猫である。名前はまだ無い。」",   // TextOutW
@@ -361,10 +364,44 @@ static LRESULT CALLBACK sceneProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 
 // TESTVN_POLL (scale E2E): clicks only as engines that poll do, never by WM_LBUTTONDOWN: a press of
 // the left button (GetAsyncKeyState) with the cursor (GetCursorPos) inside the window.
+// With dinput.txt beside it, the button comes from DirectInput's mouse instead (made at the
+// start, as games do), its state, or its buffered data when the file says "data".
 static int poll;
+static IDirectInputDevice8A *mouse;
+static void openMouse(HWND hwnd) {
+  IDirectInput8A *input;
+  if (FAILED(DirectInput8Create(GetModuleHandleW(NULL), DIRECTINPUT_VERSION, &IID_IDirectInput8A, (void **)&input, NULL))) return;
+  if (FAILED(input->lpVtbl->CreateDevice(input, &GUID_SysMouse, &mouse, NULL))) return;
+  mouse->lpVtbl->SetDataFormat(mouse, &c_dfDIMouse);
+  mouse->lpVtbl->SetCooperativeLevel(mouse, hwnd, DISCL_NONEXCLUSIVE | DISCL_FOREGROUND);
+  DIPROPDWORD buffer = {{sizeof buffer, sizeof buffer.diph, 0, DIPH_DEVICE}, 32};
+  mouse->lpVtbl->SetProperty(mouse, DIPROP_BUFFERSIZE, &buffer.diph);
+}
+
+static int buttonDown(void) {
+  static int was;
+  FILE *f = _wfopen(L"dinput.txt", L"rb");
+  if (!f) return (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+  char how[8] = {0};
+  fread(how, 1, 7, f);
+  fclose(f);
+  if (!mouse) return 0;
+  if (!strncmp(how, "data", 4)) {
+    DIDEVICEOBJECTDATA rows[32];
+    DWORD count = 32;
+    if (FAILED(mouse->lpVtbl->GetDeviceData(mouse, sizeof *rows, rows, &count, 0))) { mouse->lpVtbl->Acquire(mouse); return was; }
+    for (DWORD i = 0; i < count; i++)
+      if (rows[i].dwOfs == DIMOFS_BUTTON0) was = (rows[i].dwData & 0x80) != 0;
+    return was;
+  }
+  DIMOUSESTATE state;
+  if (FAILED(mouse->lpVtbl->GetDeviceState(mouse, sizeof state, &state))) { mouse->lpVtbl->Acquire(mouse); return 0; }
+  return (state.rgbButtons[0] & 0x80) != 0;
+}
+
 static int polledClick(HWND hwnd) {
   static int was;
-  int down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0, pressed = down && !was;
+  int down = buttonDown(), pressed = down && !was;
   was = down;
   if (!pressed) return 0;
   POINT p; GetCursorPos(&p); ScreenToClient(hwnd, &p);
@@ -451,7 +488,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     showScene();
     SetTimer(hwnd, 4, 1000, NULL);
   } else SetTimer(hwnd, 1, ms, NULL);
-  if (GetEnvironmentVariableW(L"TESTVN_POLL", env, 16)) { poll = 1; SetTimer(hwnd, 6, 30, NULL); }
+  if (GetEnvironmentVariableW(L"TESTVN_POLL", env, 16)) { poll = 1; openMouse(hwnd); SetTimer(hwnd, 6, 30, NULL); }
   MSG msg; while (GetMessageW(&msg, NULL, 0, 0)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
   return 0;
 }
