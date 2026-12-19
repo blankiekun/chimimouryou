@@ -13,11 +13,21 @@
 
 import { writableBooleanLocalStorageSubject } from '$lib/data/internal/writable-boolean-local-storage-subject';
 import { writableStringLocalStorageSubject } from '$lib/data/internal/writable-string-local-storage-subject';
+import { localStorage } from '$lib/data/window/local-storage';
 import { getAudiobook } from '$lib/data/audio/audiobook';
 import { matchableText, type MatchedCue } from '$lib/functions/audiobook/subtitles';
 import type { SearchIndex } from '$lib/functions/book-text/book-search';
 
-export const ankiEnabled$ = writableBooleanLocalStorageSubject()('ankiEnabled', false);
+/**
+ * On by default in the desktop app only: a web page reaching AnkiConnect on this machine can get
+ * the browser's local network prompt. Until chosen (`ankiChosen`), a missing Anki stays quiet.
+ */
+export const ankiEnabled$ = writableBooleanLocalStorageSubject()(
+  'ankiEnabled',
+  'chimiDesktop' in globalThis
+);
+/** Whether mining was turned on or off by hand, not left at its default. */
+export const ankiChosen = () => localStorage.getItem('ankiEnabled') != null;
 export const ankiConnectUrl$ = writableStringLocalStorageSubject()(
   'ankiConnectUrl',
   'http://127.0.0.1:8765'
@@ -94,9 +104,12 @@ export async function ankiInvoke<T>(action: string, params: object = {}): Promis
 export function watchAddedNotes(
   onNote: (note: AnkiNote) => Promise<void>,
   onError: (error: Error | undefined) => void,
-  interval = 2000
+  interval = 2000,
+  /** No errors until AnkiConnect first answers (mining on by default, Anki maybe not installed). */
+  quietUntilConnected = false
 ) {
   let latest: number | undefined;
+  let connected = false;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout>;
 
@@ -107,6 +120,7 @@ export function watchAddedNotes(
       const added = latest === undefined ? [] : ids.filter((id) => id > latest!);
 
       latest = Math.max(latest ?? 0, ...ids);
+      connected = true;
       onError(undefined);
 
       if (added.length && !stopped) {
@@ -115,7 +129,7 @@ export function watchAddedNotes(
         }
       }
     } catch (error: any) {
-      onError(error);
+      if (connected || !quietUntilConnected) onError(error);
     }
 
     if (!stopped) {
