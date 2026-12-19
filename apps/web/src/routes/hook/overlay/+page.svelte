@@ -48,6 +48,12 @@
   let channel: BroadcastChannel | undefined;
   /** A failed mine from /hook, shown a few seconds (the game's in front; notifications may not show) */
   let notice = $state('');
+  // Over the scaled view: where to draw the page's own pointer (OverlayState.scaled).
+  let pointer = $state<{ x: number; y: number }>();
+  const follow = (event: PointerEvent) => (pointer = { x: event.clientX, y: event.clientY });
+  $effect(() => {
+    document.documentElement.classList.toggle('ov-scaled', view?.scaled === true);
+  });
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let reads = 0;
   const invisible = $derived(view?.mode === 'invisible');
@@ -293,6 +299,7 @@
     const resized = new ResizeObserver(report);
     if (textEl) resized.observe(textEl);
     document.addEventListener('mouseleave', () => {
+      pointer = undefined;
       setReading(false);
       setSolid(false);
       awayFromLookup(true);
@@ -317,6 +324,8 @@
 -->
 <svelte:window
   onmousemove={onMove}
+  onpointermove={follow}
+  onpointerover={follow}
   onresize={() => {
     // Main dropped its boxes with the old size: sent again even when they are the same.
     lastSent = '';
@@ -389,6 +398,20 @@
 
 <LookupPopup bind:this={popup} scope=".hook-text" plainHover />
 
+{#if view?.scaled && pointer}
+  <!-- The same pointer as the scaled view's (apps/desktop/scaled.html). -->
+  <svg
+    class="ov-pointer"
+    width="13"
+    height="20"
+    viewBox="0 0 13 20"
+    aria-hidden="true"
+    style:transform="translate({pointer.x}px, {pointer.y}px)"
+  >
+    <path d="M0.5 0.5v16.5l4-4 3 6.5 2.5-1-3-6.5h5.5z" fill="#fff" stroke="#000" />
+  </svg>
+{/if}
+
 <style>
   :global(html),
   :global(body) {
@@ -399,6 +422,20 @@
   .ov-root {
     position: fixed;
     inset: 0;
+  }
+
+  /* The capture paints the current cursor into the game's picture: none over the scaled view. */
+  :global(html.ov-scaled),
+  :global(html.ov-scaled *) {
+    cursor: none !important;
+  }
+
+  .ov-pointer {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 2147483647;
+    pointer-events: none;
   }
 
   .ov-area {
