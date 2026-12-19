@@ -402,11 +402,13 @@ print(json.dumps([order.index(top(int(w))) for w in sys.argv[1:]]))`,
     view.x + view.width / 2,
     view.y + view.height * 0.3
   );
-  for (const how of ['state', 'data']) {
-    step(`…and to a game reading the button from DirectInput's mouse (${how})`);
+  for (const how of ['state', 'data', 'keys']) {
+    step(
+      `…and to a game reading the button from ${how === 'keys' ? 'GetKeyboardState' : `DirectInput's mouse (${how})`}`
+    );
     writeFileSync(join(gameDir, 'dinput.txt'), how);
     await advances(
-      `a line from a click on the view, by DirectInput ${how}`,
+      `a line from a click on the view, by ${how === 'keys' ? 'GetKeyboardState' : `DirectInput ${how}`}`,
       view.x + view.width / 2,
       view.y + view.height * 0.3
     );
