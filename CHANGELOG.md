@@ -4,6 +4,15 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.27.1 (2026-12-19)
+
+### Fixed
+
+- Desktop: clicks on a scaled game reach games that read the mouse buttons through
+  GetKeyboardState, such as Xuse's (最果てのイマ).
+- Desktop: no second, big cursor flickering in a scaled game's picture when the pointer is over
+  the text overlay, or when a key brings new text under it.
+
 ## v3.27.0 (2026-12-19)
 
 ### Added
