@@ -4,6 +4,28 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.27.0 (2026-12-19)
+
+### Added
+
+- Desktop: Picture beside Game size: Sharp (the default) draws a scaled game from its own pixels,
+  as whole pixels at 200 % and with a sharp filter between, so small text stays crisp; Smooth is
+  the earlier, softer look.
+
+### Changed
+
+- Desktop: Anki mining (Settings → Anki) is on by default in the desktop app; without Anki
+  running it stays quiet. Browsers keep it off by default.
+- Windows games in the browser (VNBox v0.2.17): faster: the JIT compiles hot code off the page
+  thread, jumps between compiled blocks are cheaper, and the C library's memory and string
+  functions built into a game run as native code.
+
+### Fixed
+
+- Desktop: clicks on a scaled game reach games that read the mouse through DirectInput.
+- Desktop (Linux): hovering the text overlay over a scaled game looks words up again; the scaled
+  copy covered the overlay.
+
 ## v3.26.3 (2026-12-18)
 
 ### Fixed
