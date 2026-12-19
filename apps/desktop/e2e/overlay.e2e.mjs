@@ -87,7 +87,9 @@ execFileSync('i686-w64-mingw32-gcc', [
   join(import.meta.dirname, 'testvn.c'),
   '-lole32',
   '-luuid',
-  '-lwinmm'
+  '-lwinmm',
+  '-ldinput8',
+  '-ldxguid'
 ]);
 
 // A one-word Yomitan dictionary for the built-in lookup: 台詞 is in every step's caption.

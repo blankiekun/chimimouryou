@@ -16,7 +16,8 @@ import { toDip } from './overlay.js';
 //   get the view's pointer too. (Parking the game off-screen to keep the real pointer off it was
 //   tried: KWin keeps the X window on screen, and the game loses focus.)
 // - Shown only while the game is in front and not minimized, like the overlay, which moves onto
-//   the picture (`window` returns its place) and is raised above it. Invisible's screen read
+//   the picture (`window` returns its place) and stays above it: on X11 by being made after it
+//   (`prepare`), on Windows raised each time the view shows. Invisible's screen read
 //   scales by the overlay's width over the captured frame's, so it lines up at any size.
 
 /** The sizes /hook offers besides 100 % (1) and the whole screen ('fill'). */
@@ -65,6 +66,7 @@ export function gameScaler({
   let windowKey;
   let source;
   let place;
+  let loaded = false; // the view's page, while not 100 %
 
   const alive = () => win && !win.isDestroyed();
 
@@ -114,30 +116,52 @@ export function gameScaler({
       return scale;
     },
 
-    /** A new size: 1 closes the view. */
+    /**
+     * Makes the view's window, hidden and empty, before the overlay's (games.js): X keeps these
+     * override-redirect windows in the order they were made, whatever is shown or raised later,
+     * so the overlay stays over the view (its text gets the pointer: hover lookups). Kept until
+     * the game ends.
+     */
+    prepare() {
+      if (alive()) return;
+      loaded = false;
+      win = new BrowserWindow({
+        show: false,
+        frame: false,
+        backgroundColor: '#000000',
+        hasShadow: false,
+        resizable: false,
+        minimizable: false,
+        maximizable: false,
+        fullscreenable: false,
+        focusable: false,
+        skipTaskbar: true,
+        alwaysOnTop: true,
+        title: 'chimimouryou scaled view',
+        webPreferences: { preload, backgroundThrottling: false }
+      });
+      win.webContents.on('did-finish-load', send);
+    },
+
+    /** A new size: 1 hides the view and unloads its page (its capture stops). */
     set(value) {
       const was = scale;
       scale = gameScale(value);
       if ((was === 1) !== (scale === 1)) onView(scale !== 1);
-      if (scale === 1) return this.close();
-      if (!alive()) {
+      if (scale === 1) {
+        place = undefined;
         source = undefined;
-        win = new BrowserWindow({
-          show: false,
-          frame: false,
-          backgroundColor: '#000000',
-          hasShadow: false,
-          resizable: false,
-          minimizable: false,
-          maximizable: false,
-          fullscreenable: false,
-          focusable: false,
-          skipTaskbar: true,
-          alwaysOnTop: true,
-          title: 'chimimouryou scaled view',
-          webPreferences: { preload, backgroundThrottling: false }
-        });
-        win.webContents.on('did-finish-load', send);
+        if (alive() && loaded) {
+          win.hide();
+          win.webContents.loadURL('about:blank');
+          loaded = false;
+        }
+        return;
+      }
+      this.prepare();
+      if (!loaded) {
+        source = undefined;
+        loaded = true;
         win.loadFile(page);
         findSource();
       }
@@ -169,7 +193,7 @@ export function gameScaler({
       // capture source.
       if (`${hwnd}:${xid}` !== windowKey || !source) {
         windowKey = `${hwnd}:${xid}`;
-        if (alive()) findSource();
+        if (alive() && loaded) findSource();
       }
       apply();
       return place
