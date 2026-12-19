@@ -67,6 +67,7 @@ export function gameScaler({
   let source;
   let place;
   let loaded = false; // the view's page, while not 100 %
+  let sharp = true; // scaled.js: crisp upscaling, else the browser's smooth one
 
   const alive = () => win && !win.isDestroyed();
 
@@ -75,6 +76,7 @@ export function gameScaler({
     const { picture, window } = place;
     win.webContents.send('scaled-state', {
       source,
+      sharp,
       ...pixels,
       picture: { ...picture, x: picture.x - window.x, y: picture.y - window.y }
     });
@@ -141,6 +143,12 @@ export function gameScaler({
         webPreferences: { preload, backgroundThrottling: false }
       });
       win.webContents.on('did-finish-load', send);
+    },
+
+    /** Crisp (true) or smooth (false) upscaling of the picture. */
+    setSharp(on) {
+      sharp = !!on;
+      send();
     },
 
     /** A new size: 1 hides the view and unloads its page (its capture stops). */

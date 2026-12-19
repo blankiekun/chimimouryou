@@ -16,11 +16,13 @@
 //   KDE: E2E_WM='kwin_x11 --replace' under dbus-run-session)
 //
 // It fails when: 150 % doesn't open a view 1.5 times the game's size centred on it, or it shows
-// no live picture of the game; the overlay doesn't move onto the picture; a click on the picture
-// doesn't reach the game (no new line), by any of the three ways it reads the button; clicks leave
-// the view above the overlay; Full screen doesn't cover the screen with the game
-// letterboxed in it, the overlay on the picture, or clicks there don't reach the game; Invisible
-// doesn't sit on the picture either; 100 % leaves the view open or the overlay off the game.
+// no live picture of the game; the picture isn't drawn sharp from the game's pixels (exactly
+// doubled at 200 %), or Smooth doesn't go back to the video; the overlay doesn't move onto the
+// picture; a click on the picture doesn't reach the game (no new line), by any of the three ways
+// it reads the button; clicks leave the view above the overlay; Full screen doesn't cover the
+// screen with the game letterboxed in it, the overlay on the picture, or clicks there don't reach
+// the game; Invisible doesn't sit on the picture either; 100 % leaves the view open or the overlay
+// off the game.
 // Artifacts: scaled.png, fullscreen.png (the whole screen).
 
 /* global document, getComputedStyle, localStorage, window -- used inside page.evaluate */
@@ -88,7 +90,8 @@ await wait(3000);
 
 const app = await _electron.launch({
   executablePath: join(desktop, 'node_modules/electron/dist/electron'),
-  args: ['--no-sandbox', desktop],
+  // Xvfb has no GPU: WebGL (the sharp picture) through Chromium's software renderer.
+  args: ['--no-sandbox', '--enable-unsafe-swiftshader', desktop],
   env: {
     ...process.env,
     XDG_CONFIG_HOME: config,
@@ -289,6 +292,71 @@ try {
   if (!near(fit[0], fit[1], 1)) fail(`the picture is off its box: ${JSON.stringify(fit)}`);
   if (!(await viewPage.evaluate(() => getComputedStyle(document.body).cursor === 'none')))
     fail('the system pointer shows over the view');
+
+  step("Sharp (the default): drawn from the game's own pixels, not the smooth video");
+  /**
+   * The sharp picture against the game's frame: the largest difference of a colour at 400 points
+   * of the picture and the game's pixel under each (nearest), and how many colours it has.
+   */
+  const sharpness = () =>
+    viewPage.evaluate(() => {
+      const canvas = document.getElementById('sharp');
+      const video = document.querySelector('video');
+      if (canvas.hidden || !canvas.width) return { shown: false };
+      const frame = document.createElement('canvas');
+      frame.width = video.videoWidth;
+      frame.height = video.videoHeight;
+      const context = frame.getContext('2d');
+      context.drawImage(video, 0, 0);
+      const game = context.getImageData(0, 0, frame.width, frame.height).data;
+      const copy = document.createElement('canvas');
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      copy.getContext('2d').drawImage(canvas, 0, 0);
+      const drawn = copy.getContext('2d').getImageData(0, 0, copy.width, copy.height).data;
+      let worst = 0;
+      let total = 0;
+      const colours = new Set();
+      for (let j = 0; j < 20; j++)
+        for (let i = 0; i < 20; i++) {
+          const x = Math.floor(((i + 0.5) / 20) * copy.width);
+          const y = Math.floor(((j + 0.5) / 20) * copy.height);
+          const gx = Math.floor((x * frame.width) / copy.width);
+          const gy = Math.floor((y * frame.height) / copy.height);
+          const a = (y * copy.width + x) * 4;
+          const b = (gy * frame.width + gx) * 4;
+          colours.add(`${drawn[a]},${drawn[a + 1]},${drawn[a + 2]}`);
+          for (let c = 0; c < 3; c++) {
+            const diff = Math.abs(drawn[a + c] - game[b + c]);
+            worst = Math.max(worst, diff);
+            total += diff;
+          }
+        }
+      return { shown: true, worst, mean: total / 1200, colours: colours.size };
+    });
+  const lanczos = await until('the sharp picture', async () => {
+    const result = await sharpness();
+    seen = JSON.stringify(result);
+    return result.shown && result.colours > 1 && result;
+  });
+  if (lanczos.mean > 20) fail(`the sharp picture isn't the game: ${JSON.stringify(lanczos)}`);
+  await page.getByRole('radio', { name: '200%' }).click();
+  focusGame();
+  await until("200 %, the game's pixels doubled exactly", async () => {
+    const result = await sharpness();
+    seen = JSON.stringify(result);
+    return result.shown && result.colours > 1 && result.worst <= 4;
+  });
+  await page.getByRole('radio', { name: 'Smooth' }).click();
+  await until('Smooth: the video itself', async () => !(await sharpness()).shown);
+  await page.getByRole('radio', { name: 'Sharp' }).click();
+  await page.getByRole('radio', { name: '150%' }).click();
+  focusGame();
+  await until('back at 150 %', async () => {
+    const win = await appWindow('scaled.html');
+    seen = JSON.stringify(win);
+    return win?.visible && Math.abs(win.bounds.width - want.width) <= 2;
+  });
 
   // Where windows stand in the X server's stacking, bottom 0 (a managed window by its frame):
   // XQueryTree through Python's ctypes, as xwininfo may be missing.

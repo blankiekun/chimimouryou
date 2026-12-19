@@ -33,10 +33,23 @@
         position: absolute;
         pointer-events: none;
       }
+
+      /* Sharp (scaled.js): the picture drawn here; the video stays laid out, unseen, as its source. */
+      #sharp {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+
+      .sharp video {
+        opacity: 0;
+      }
     </style>
   </head>
   <body>
-    <div id="picture"><video autoplay muted></video></div>
+    <div id="picture"><video autoplay muted></video><canvas id="sharp" hidden></canvas></div>
     <svg id="pointer" width="13" height="20" viewBox="0 0 13 20" hidden>
       <path d="M0.5 0.5v16.5l4-4 3 6.5 2.5-1-3-6.5h5.5z" fill="#fff" stroke="#000" />
     </svg>
