@@ -182,6 +182,9 @@ root install stays light for the web app and its Docker image; `fetch` downloads
   window, which showed as a second, big pointer. The overlay moves onto the copy, Invisible too.
   On X11 both are override-redirect windows, which stay in the order they were made whatever is
   raised later, so the copy's window is made (hidden) before the overlay's and kept for the game.
+  Picture (beside Game size): Sharp, the default, draws the copy with WebGL from the game's
+  pixels (whole pixels at whole sizes such as 200 %, else Lanczos2 without ringing); Smooth is the
+  browser's own scaling, also used when WebGL is blocked.
   Not on native Wayland (no window capture). Parking the game off-screen instead was tried: KWin
   keeps the X window on screen and the game loses focus. `e2e/scale.e2e.mjs` runs it with Wine,
   KWin or openbox and a test VN that only polls (`TESTVN_POLL`); never run on Windows.

@@ -785,7 +785,10 @@ function watchHelper(ctx, current, child) {
             // The game's saved size, from its first window on.
             if (!current.scaled) {
               current.scaled = true;
-              if (!ctx.noX11) scaler.set(ctx.store.games[folder]?.scale);
+              if (!ctx.noX11) {
+                scaler.setSharp(ctx.store.scalePicture !== 'smooth');
+                scaler.set(ctx.store.games[folder]?.scale);
+              }
             }
             overlay.window(scaler.window(message));
           }
@@ -1373,10 +1376,17 @@ export function registerGames({
   handle('overlay-edit', (event, on) => overlay.edit(on));
   // The running game's size (/hook): 1, a step of scaleSteps or 'fill', kept per game. Needs the
   // helper (its stdin takes the view's pointer) and window capture (not native Wayland).
-  handle('games-scale', (event, value) => {
+  // `picture`: 'sharp' (the default) or 'smooth', for every game (scaled.js).
+  handle('games-scale', (event, value, picture) => {
     const { session, scaler } = ctx;
+    if (picture === 'sharp' || picture === 'smooth') {
+      ctx.store = { ...ctx.store, scalePicture: picture === 'sharp' ? undefined : picture };
+      save(ctx);
+      scaler.setSharp(picture === 'sharp');
+    }
+    const shown = ctx.store.scalePicture === 'smooth' ? 'smooth' : 'sharp';
     const available = !!session?.running && !noX11 && !!session.child?.stdin?.writable;
-    if (!available) return { available, scale: 1 };
+    if (!available) return { available, scale: 1, picture: shown };
     if (value !== undefined) {
       const scale = gameScale(value);
       if (ctx.store.games[session.folder])
@@ -1386,7 +1396,7 @@ export function registerGames({
       if (scale !== 1) session.child.stdin.write('front\n');
       if (session.window) overlay.window(scaler.window(session.window));
     }
-    return { available, scale: scaler.scale };
+    return { available, scale: scaler.scale, picture: shown };
   });
   // The scaled view's pointer, in the game's pixels: one line of the helper's stdin.
   const pointerKinds = ['move', 'ldown', 'lup', 'rdown', 'rup', 'wheel'];
