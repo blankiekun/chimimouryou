@@ -91,7 +91,8 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
       editing,
       mode: settings.mode,
       fontSize: settings.fontSize,
-      opacity: settings.opacity
+      opacity: settings.opacity,
+      scaled: game.scaled === true
     });
 
   function holdShift(on) {
@@ -173,15 +174,18 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
     window({ x, y, width, height, active, minimized, dip }) {
       // Minimized windows sit at -32000 with a 0×0 client area (Windows and Wine): the overlay
       // just hides and keeps the last place.
+      const wasScaled = game.scaled;
       if (minimized) game = { ...game, active: active !== false, minimized: true };
       else if ([x, y, width, height].every(Number.isFinite) && width > 0 && height > 0)
         game = {
           ...(dip ? { x, y, width, height } : toDip(screen, platform, { x, y, width, height })),
           active: active !== false,
-          minimized: false
+          minimized: false,
+          scaled: dip === true
         };
       else return;
       if (!alive()) return;
+      if (game.scaled !== wasScaled) send();
       if (!game.minimized) {
         const { x: gx, y: gy, width: gw, height: gh } = game;
         const now = win.getBounds();

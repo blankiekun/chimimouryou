@@ -260,6 +260,11 @@ export interface OverlayState {
   mode: OverlayMode;
   fontSize: number;
   opacity: number;
+  /**
+   * Over the scaled view (apps/desktop/scaler.js): the page hides the system pointer and draws
+   * its own, as the view does, or the capture paints it into the game's picture.
+   */
+  scaled: boolean;
 }
 
 /** The text overlay over a game played natively (apps/desktop/overlay.js). */
