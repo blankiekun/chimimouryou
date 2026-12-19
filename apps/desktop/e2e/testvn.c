@@ -365,7 +365,8 @@ static LRESULT CALLBACK sceneProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 // TESTVN_POLL (scale E2E): clicks only as engines that poll do, never by WM_LBUTTONDOWN: a press of
 // the left button (GetAsyncKeyState) with the cursor (GetCursorPos) inside the window.
 // With dinput.txt beside it, the button comes from DirectInput's mouse instead (made at the
-// start, as games do), its state, or its buffered data when the file says "data".
+// start, as games do), its state, or its buffered data when the file says "data"; or from
+// GetKeyboardState's table when it says "keys" (Xuse's engine).
 static int poll;
 static IDirectInputDevice8A *mouse;
 static void openMouse(HWND hwnd) {
@@ -385,6 +386,10 @@ static int buttonDown(void) {
   char how[8] = {0};
   fread(how, 1, 7, f);
   fclose(f);
+  if (!strncmp(how, "keys", 4)) {
+    BYTE keys[256];
+    return GetKeyboardState(keys) && keys[VK_LBUTTON] & 0x80;
+  }
   if (!mouse) return 0;
   if (!strncmp(how, "data", 4)) {
     DIDEVICEOBJECTDATA rows[32];

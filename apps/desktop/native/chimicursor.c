@@ -2,7 +2,7 @@
 // chimicursor: loaded into a game by chimihook once the desktop app's scaled view (scaler.js)
 // shows it. The view draws the game elsewhere and bigger, so the real pointer is never over the
 // game: while the view is on, the game's GetCursorPos / GetPhysicalCursorPos and the mouse
-// buttons' GetAsyncKeyState / GetKeyState answer from the view's pointer, which chimihook keeps
+// buttons' GetAsyncKeyState / GetKeyState / GetKeyboardState answer from the view's pointer, which chimihook keeps
 // in the shared section "Local\chimicursor-<game pid>" (Cursor below). Off: the real answers.
 // Hooked by patching the imports of the game's own modules (not Windows' or Wine's), so nothing
 // of the system is rewritten; a module loaded later, or a function found by GetProcAddress, keeps
@@ -24,6 +24,7 @@ static BOOL(WINAPI *realCursorPos)(POINT *);
 static BOOL(WINAPI *realPhysicalCursorPos)(POINT *);
 static SHORT(WINAPI *realAsyncKey)(int);
 static SHORT(WINAPI *realKeyState)(int);
+static BOOL(WINAPI *realKeyboardState)(BYTE *);
 
 static BOOL viewOn(void) { return cursor && cursor->on; }
 
@@ -52,6 +53,15 @@ static SHORT WINAPI keyState(int vk) {
   return cursor->buttons & button(vk) ? (SHORT)0xFF80 : 0;
 }
 
+// The whole key table, the mouse buttons in it (Xuse's engine, 最果てのイマ, reads only this).
+static BOOL WINAPI keyboardState(BYTE *keys) {
+  BOOL ok = realKeyboardState(keys);
+  if (!ok || !viewOn() || !keys) return ok;
+  for (int vk = VK_LBUTTON; vk <= VK_RBUTTON; vk++)
+    keys[vk] = (keys[vk] & 1) | (cursor->buttons & button(vk) ? 0x80 : 0);
+  return ok;
+}
+
 /** Points the import table entries of `base` that hold a real function at its hook. */
 static void patchImports(BYTE *base) {
   IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
@@ -64,11 +74,12 @@ static void patchImports(BYTE *base) {
     {realPhysicalCursorPos, physicalCursorPos},
     {realAsyncKey, asyncKey},
     {realKeyState, keyState},
+    {realKeyboardState, keyboardState},
   };
   for (IMAGE_IMPORT_DESCRIPTOR *d = (IMAGE_IMPORT_DESCRIPTOR *)(base + dir.VirtualAddress); d->Name; d++) {
     // By address, so api-set names and ordinals count too.
     for (IMAGE_THUNK_DATA *t = (IMAGE_THUNK_DATA *)(base + d->FirstThunk); t->u1.Function; t++) {
-      for (int i = 0; i < 4; i++) {
+      for (size_t i = 0; i < sizeof pairs / sizeof *pairs; i++) {
         if (!pairs[i].real || (void *)t->u1.Function != pairs[i].real) continue;
         DWORD was;
         if (!VirtualProtect(&t->u1.Function, sizeof t->u1.Function, PAGE_READWRITE, &was)) continue;
@@ -214,6 +225,7 @@ static DWORD WINAPI hookGame(LPVOID self) {
   realPhysicalCursorPos = (void *)GetProcAddress(user32, "GetPhysicalCursorPos");
   realAsyncKey = (void *)GetProcAddress(user32, "GetAsyncKeyState");
   realKeyState = (void *)GetProcAddress(user32, "GetKeyState");
+  realKeyboardState = (void *)GetProcAddress(user32, "GetKeyboardState");
   wchar_t windows[MAX_PATH];
   UINT windowsLength = GetWindowsDirectoryW(windows, MAX_PATH);
   HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, 0);
