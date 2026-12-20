@@ -15,9 +15,10 @@
 #include <tlhelp32.h>
 #include <stdio.h>
 
-// Written by chimihook: on (1 while the view shows the game), where the view's pointer is in
-// screen pixels, and its buttons (1 left, 2 right).
-typedef struct { volatile LONG on, x, y, buttons; } Cursor;
+// Written by chimihook: on (1 while the view shows the game), where the view's pointer is on the
+// screen as the game sees it (x, y: divided by the display's scale for a game that isn't DPI aware)
+// and in real pixels (realX, realY), and its buttons (1 left, 2 right).
+typedef struct { volatile LONG on, x, y, buttons, realX, realY; } Cursor;
 static Cursor *cursor;
 
 static BOOL(WINAPI *realCursorPos)(POINT *);
@@ -36,7 +37,7 @@ static BOOL WINAPI cursorPos(POINT *pt) {
 
 static BOOL WINAPI physicalCursorPos(POINT *pt) {
   if (!viewOn() || !pt) return realPhysicalCursorPos(pt);
-  pt->x = cursor->x; pt->y = cursor->y;
+  pt->x = cursor->realX; pt->y = cursor->realY;
   return TRUE;
 }
 

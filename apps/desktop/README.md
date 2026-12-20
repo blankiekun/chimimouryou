@@ -187,7 +187,8 @@ root install stays light for the web app and its Docker image; `fetch` downloads
   browser's own scaling, also used when WebGL is blocked.
   Not on native Wayland (no window capture). Parking the game off-screen instead was tried: KWin
   keeps the X window on screen and the game loses focus. `e2e/scale.e2e.mjs` runs it with Wine,
-  KWin or openbox and a test VN that only polls (`TESTVN_POLL`); never run on Windows.
+  KWin or openbox and a test VN that only polls (`TESTVN_POLL`). On Windows a game that isn't DPI
+  aware gets the pointer in its own pixels (the display's scale taken out); the E2E doesn't run there.
   Wine's pointer grab: Wine confines the pointer to a fullscreen game from the first click in it
   (an X pointer grab, on a single monitor; always under gamescope), and the overlay's text would
   get no pointer from then on. So a game whose overlay is Band or Invisible starts with
