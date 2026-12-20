@@ -14,8 +14,9 @@
 // each is recorded on its own with parec --monitor-stream; with no way to watch for them, the
 // whole system's sound (the default sink's monitor). Windows: the helper (chimihook --audio)
 // records the game's process tree (Windows 10 2004+, else the whole system) into a named pipe.
-// Either way PCM s16le mono 24 kHz, each chunk stamped on arrival: a sink with nothing playing sends
-// nothing, so gaps are silence, not missing time.
+// Either way PCM s16le mono 24 kHz, placed by arrival: a sink with nothing playing sends nothing, so
+// gaps are silence, not missing time. Chunks arrive some ms early or late, so only a gap over
+// `jitterMs` counts; less, and a chunk goes right after the last one (else the clip crackles).
 
 import { Buffer } from 'node:buffer';
 import { spawn, execFile } from 'node:child_process';
@@ -29,6 +30,8 @@ const keepMs = 180_000;
 /** GameSentenceMiner's audio.beginning_offset: a line's sound starts this long before it arrived. */
 const beginOffsetMs = 500;
 const maxClipMs = 40_000;
+/** How far a chunk's arrival may be off its place in an unbroken recording. */
+const jitterMs = 250;
 /** Screenshots kept: the newest 30 lines, 16 MB at most. */
 const keepShots = 30;
 const maxShotBytes = 16 * 1024 * 1024;
@@ -44,11 +47,13 @@ const run = (command, args, env) =>
   );
 
 /**
- * The rolling sound buffer: chunks with the time their first sample played (main's clock).
+ * The rolling sound buffer: chunks with the time their first sample played (main's clock, in whole
+ * samples so that chunks in a row meet exactly).
  * `clip(from, to)` lays them on a silent buffer, so time with no chunk (an idle sink) is silence:
  * its samples, or undefined when nothing played.
  */
 export function soundRing(now = Date.now) {
+  const toSamples = (ms) => Math.round((ms / 1000) * rate);
   let chunks = [];
   let odd; // a byte left over from the last chunk
   return {
@@ -58,9 +63,13 @@ export function soundRing(now = Date.now) {
       odd = even < bytes.length ? bytes.subarray(even) : undefined;
       if (!even) return;
       const samples = new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + even));
-      const end = now();
-      chunks.push({ start: end - (samples.length / rate) * 1000, samples });
-      const keepFrom = end - keepMs;
+      const end = toSamples(now());
+      const last = chunks.at(-1);
+      const next = last ? last.start + last.samples.length : -Infinity;
+      const arrived = end - samples.length;
+      const start = Math.abs(arrived - next) <= toSamples(jitterMs) ? next : arrived;
+      chunks.push({ start, samples });
+      const keepFrom = end - toSamples(keepMs);
       if (chunks[0].start < keepFrom) chunks = chunks.filter((chunk) => chunk.start >= keepFrom);
     },
     clip(from, to) {
@@ -69,7 +78,7 @@ export function soundRing(now = Date.now) {
       const out = new Int16Array(Math.round(((to - from) / 1000) * rate));
       let heard = false;
       for (const { start, samples } of chunks) {
-        const offset = Math.round(((start - from) / 1000) * rate);
+        const offset = start - toSamples(from);
         if (offset >= out.length || offset + samples.length <= 0) continue;
         const skip = Math.max(0, -offset);
         out.set(
@@ -85,7 +94,7 @@ export function soundRing(now = Date.now) {
       odd = undefined;
     },
     /** When its last sound started; 0 before any. A stream long gone is dropped by this. */
-    newest: () => chunks.at(-1)?.start ?? Date.now()
+    newest: () => (chunks.length ? (chunks.at(-1).start / rate) * 1000 : Date.now())
   };
 }
 

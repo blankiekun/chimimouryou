@@ -263,8 +263,9 @@ static volatile HWND gameHwnd;
 static void inputEvent(void);
 static wchar_t hookDir[MAX_PATH]; // this exe's folder: LunaHook, inject32.exe, chimicursor*.dll
 
-// Shared with chimicursor.dll in the game (its Cursor): the view's pointer in screen pixels.
-typedef struct { volatile LONG on, x, y, buttons; } Cursor;
+// Shared with chimicursor.dll in the game (its Cursor): the view's pointer on the screen, as the
+// game sees it and in real pixels.
+typedef struct { volatile LONG on, x, y, buttons, realX, realY; } Cursor;
 static Cursor *cursor;
 static DWORD cursorPid; // the game process chimicursor was loaded into
 
@@ -325,6 +326,10 @@ static void mouseCommand(const char *args) {
   LPARAM at = MAKELPARAM(x, y);
   if (cursor && cursorPid == gamePid) {
     POINT p = {x, y}; ClientToScreen(hwnd, &p);
+    cursor->realX = p.x; cursor->realY = p.y;
+    // Most VNs aren't DPI aware: on a scaled display Windows gives them the cursor in its own
+    // smaller pixels (it converts the messages posted below by itself).
+    PhysicalToLogicalPointForPerMonitorDPI(hwnd, &p);
     cursor->x = p.x; cursor->y = p.y;
     if (!strcmp(kind, "ldown")) cursor->buttons |= 1;
     else if (!strcmp(kind, "lup")) cursor->buttons &= ~1;
