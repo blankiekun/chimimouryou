@@ -148,8 +148,8 @@ root install stays light for the web app and its Docker image; `fetch` downloads
   loaded, since its popup can't be measured): clicks off the text reach the game, a click on the
   text doesn't. Without a compositor the shape shows an opaque strip, and Yomitan's popup turns the
   window black; the built-in popup works. Hidden while the game is minimized or not in front. On
-  a Wayland session the app starts on X11 (`--ozone-platform=x11`) while the overlay is on (a
-  change takes a restart). `e2e/overlay.e2e.mjs` checks it under Xvfb with openbox and xcompmgr
+  a Wayland session the app restarts itself on X11 (`--ozone-platform=x11`), for the overlay and
+  the scaled view; `--ozone-platform=wayland` keeps it on Wayland, without either. `e2e/overlay.e2e.mjs` checks it under Xvfb with openbox and xcompmgr
   (`apt install openbox xcompmgr xdotool`), `e2e/invisible.e2e.mjs` Invisible's placing inside a
   real compositor with XWayland; Windows is compile-only.
   Invisible: the line is drawn transparent with no background over the game's own text, so the
@@ -197,7 +197,8 @@ root install stays light for the web app and its Docker image; `fetch` downloads
   `games.js` `pointerGrab` runs `reg` only when that changes (the marker `.chimi-nograb` in the
   prefix), so a mode changed while the game runs counts from the game's next start (the control
   says so). Run with Wine in the E2E; the Proton prefix has not been run.
-  Steam Deck: Desktop Mode is plain X11 (KDE), as above. Game Mode (gamescope) is built from
+  Steam Deck: Desktop Mode is plain X11 (KDE), as above. Game Mode (gamescope, which sets
+  `WAYLAND_DISPLAY` too, so the app restarts on X11 there as on any Wayland session) is built from
   gamescope's source and has not been run on a Deck: gamescope paints an override-redirect window
   of the same Steam app as the focused game over it, scaled with the game, and the pointer and
   touch reach it by the same X shape; the keyboard focus should stay with the game. For that the
@@ -222,7 +223,7 @@ root install stays light for the web app and its Docker image; `fetch` downloads
   with the app in front, it minimizes it). Registered at launch or rejoin, unregistered when the
   game exits, its page closes or the app quits, so they never take keys otherwise; changed or
   cleared in Settings → Desktop games (`hotkeys` in `native-games.json`, `games-hotkeys`). On a
-  native Wayland session they work only with the overlay on (the app then runs on X11).
+  Wayland session they work only on X11, which the app restarts on unless told otherwise.
   Start Anki with games (Settings → Desktop games, `startAnki` in `native-games.json`, per
   computer, off by default): before `/hook` launches a game it asks main (`games-start-anki`)
   with the reader's AnkiConnect address; when that address is this computer (loopback only; a
@@ -242,8 +243,9 @@ root install stays light for the web app and its Docker image; `fetch` downloads
   their libraries from `steamapps/libraryfolders.vdf` (SD cards included), every
   `steamapps/common/*` and `compatibilitytools.d/*` folder with a `proton` script and a
   `toolmanifest.vdf`, and the container that file asks for (`require_tool_appid` →
-  `appmanifest_<id>.acf` → its folder with `_v2-entry-point`). Automatic takes the newest numbered
-  Valve build whose container is installed, then Experimental, then the newest custom build; with
+  `appmanifest_<id>.acf` → its folder with `_v2-entry-point`). Automatic takes the newest GE-Proton
+  whose container is installed (it plays the movies Valve's builds can't in a non-Steam game), then
+  the newest numbered Valve build, then Experimental, then other custom builds; with
   the container missing the app names it ("Steam Linux Runtime 4.0", in Steam's Library → Tools).
   The app runs what Steam runs, with no other program:
   `<runtime>/_v2-entry-point --verb=waitforexitandrun -- <build>/proton <verb> …` with

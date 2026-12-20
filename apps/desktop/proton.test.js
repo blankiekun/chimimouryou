@@ -13,8 +13,9 @@
 // - a game or the runtime itself in steamapps/common is offered as a Proton build;
 // - Automatic takes a build whose runtime isn't installed (the launch fails) over an older one
 //   that would run, or the missing runtime isn't named for the reader to install;
-// - versions compare as text, so Proton 9.0 beats Proton 10.0; Experimental or a custom build beats
-//   a numbered Valve one;
+// - versions compare as text, so Proton 9.0 beats Proton 10.0 (or GE-Proton9-27 GE-Proton10-4);
+//   Experimental or a custom build other than GE-Proton beats a numbered Valve one, or a Valve build
+//   beats GE-Proton (which plays the movies Valve's can't in a non-Steam game);
 // - a runtime Steam still lists (appmanifest) whose folder is gone counts as installed;
 // - ~/.steam/root being a link to ~/.local/share/Steam lists every build twice;
 // - a path with an escaped backslash or quote, a comment line, or the old flat libraryfolders
@@ -59,6 +60,8 @@ test('builds and their runtime are found across libraries, best first; games are
     ...proton(`${steam}/steamapps/common/Proton 9.0 (Beta)`, sniper),
     ...proton(`${steam}/steamapps/common/Proton - Experimental`, sniper),
     ...proton(`${steam}/compatibilitytools.d/GE-Proton10-4`, sniper),
+    ...proton(`${steam}/compatibilitytools.d/GE-Proton9-27`, sniper),
+    ...proton(`${steam}/compatibilitytools.d/Proton-Tkg`, sniper),
     [`${steam}/steamapps/common/Some Game/game.exe`]: '',
     // The SD card: Proton 10 and the runtime every build here needs.
     ...proton('sdcard/steamapps/common/Proton 10.0', sniper),
@@ -75,13 +78,21 @@ test('builds and their runtime are found across libraries, best first; games are
     const builds = findProton(home);
     assert.deepEqual(
       builds.map((build) => build.name),
-      ['Proton 10.0', 'Proton 9.0 (Beta)', 'Proton - Experimental', 'GE-Proton10-4']
+      [
+        'GE-Proton10-4',
+        'GE-Proton9-27',
+        'Proton 10.0',
+        'Proton 9.0 (Beta)',
+        'Proton - Experimental',
+        'Proton-Tkg'
+      ]
     );
     for (const build of builds) {
       assert.equal(build.runtime, join(home, 'sdcard/steamapps/common/SteamLinuxRuntime_sniper'));
       assert.equal(build.needs, undefined);
     }
-    assert.equal(builds[0].path, join(home, 'sdcard/steamapps/common/Proton 10.0'));
+    assert.equal(builds[0].path, join(home, steam, 'compatibilitytools.d/GE-Proton10-4'));
+    assert.equal(builds[2].path, join(home, 'sdcard/steamapps/common/Proton 10.0'));
     assert.equal(builds[0].root, join(home, steam));
   } finally {
     rmSync(home, { recursive: true });
