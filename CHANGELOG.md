@@ -4,6 +4,29 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.28.0 (2026-12-20)
+
+### Added
+
+- Visual novels: a game's text cleanup and picked hook now sync to your other devices (a small
+  `vnhook.json` per game); the newest change wins. Needs the updated server when you sync through
+  it. A game started without the built-in hook now keeps its own cleanup too, instead of sharing
+  one for every game.
+
+### Changed
+
+- Desktop (Linux): Automatic runs games with GE-Proton when it is installed, so VN movies play;
+  Valve's Proton can't play most of them in a non-Steam game. Install GE-Proton with ProtonUp-Qt
+  or ProtonPlus (see the Steam Deck guide). A build picked by hand is kept.
+- Desktop (Linux): on a Wayland session, including Steam Deck Game Mode, the app always runs on
+  XWayland, so Game size and the text overlay are there from the start. Start it with
+  `--ozone-platform=wayland` to stay on Wayland.
+
+### Fixed
+
+- Desktop (Windows): clicks on a scaled game land where you click on displays scaled above 100 %.
+- Desktop: no crackle in the sound of Anki clips.
+
 ## v3.27.1 (2026-12-19)
 
 ### Fixed
