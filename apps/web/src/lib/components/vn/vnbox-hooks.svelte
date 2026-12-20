@@ -14,6 +14,7 @@
   import { screenTextOff$, stopVnOcr } from '$lib/data/vn/vn-ocr';
   import { database } from '$lib/data/store';
   import { vnElementHtml, vnInfo } from '$lib/data/vn/vn';
+  import { saveVnHook } from '$lib/data/vn/vn-hook-sync';
   import {
     approveHook,
     rankThreads,
@@ -155,17 +156,7 @@
   function setCleanup(next: HookCleanup) {
     oncleanup(next);
     clearTimeout(cleanupTimer);
-    cleanupTimer = setTimeout(async () => {
-      const stored = await database.getData(bookId);
-
-      if (!stored) return;
-      await database.upsertData(
-        { ...stored, elementHtml: vnElementHtml({ ...vnInfo(stored), hookCleanup: next }) },
-        ReplicationSaveBehavior.Overwrite,
-        false,
-        false
-      );
-    }, 500);
+    cleanupTimer = setTimeout(() => saveVnHook(bookId, { hookCleanup: next }), 500);
   }
 
   async function save() {

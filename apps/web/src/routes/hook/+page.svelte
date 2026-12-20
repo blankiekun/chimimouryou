@@ -83,15 +83,13 @@
     type NativeMessage,
     type NativeThread
   } from '$lib/data/vn/native-games';
-  import { isVn, vnElementHtml, vnInfo } from '$lib/data/vn/vn';
+  import { isVn, vnInfo } from '$lib/data/vn/vn';
+  import { saveVnHook, syncVnHook } from '$lib/data/vn/vn-hook-sync';
   import MessageDialog from '$lib/components/message-dialog.svelte';
   import { goto } from '$app/navigation';
   import { VnSaveSync } from '$lib/data/vn/vn-save-store';
   import { rankThreads } from '$lib/data/vn/windows-game';
-  import {
-    AutoReplicationType,
-    ReplicationSaveBehavior
-  } from '$lib/functions/replication/replication-options';
+  import { AutoReplicationType } from '$lib/functions/replication/replication-options';
   import { formatPageTitle } from '$lib/functions/format-page-title';
   import { t$, type MessageKey } from '$lib/i18n';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -348,8 +346,10 @@
       nativeStatus = 'This game isn’t in this library.';
       return;
     }
-    const info = vnInfo(book);
+    // The game's hook and cleanup as last saved on any device.
+    const info = await syncVnHook(book);
 
+    if (destroyed) return;
     title = book.title;
     saveSync = new VnSaveSync(book.title, info, book.storageSource, () => {});
     rememberNativeGame(info.folder!, book.id);
@@ -663,15 +663,7 @@
 
   async function saveHook(hook: NativeHook | undefined) {
     nativeHook = hook;
-    const stored = await database.getData(nativeId!);
-
-    if (!stored) return;
-    await database.upsertData(
-      { ...stored, elementHtml: vnElementHtml({ ...vnInfo(stored), nativeHook: hook }) },
-      ReplicationSaveBehavior.Overwrite,
-      false,
-      false
-    );
+    await saveVnHook(nativeId!, { nativeHook: hook });
   }
 
   /** A natively played game's cleanup: applied at once, saved on its record half a second later. */
@@ -680,17 +672,7 @@
     clean = hookCleaner(next);
     ranked = rankThreads([...threads.threads.values()], next) as typeof ranked;
     clearTimeout(cleanupTimer);
-    cleanupTimer = setTimeout(async () => {
-      const stored = await database.getData(nativeId!);
-
-      if (!stored) return;
-      await database.upsertData(
-        { ...stored, elementHtml: vnElementHtml({ ...vnInfo(stored), hookCleanup: next }) },
-        ReplicationSaveBehavior.Overwrite,
-        false,
-        false
-      );
-    }, 500);
+    cleanupTimer = setTimeout(() => saveVnHook(nativeId!, { hookCleanup: next }), 500);
   }
 
   function connect() {
@@ -718,7 +700,8 @@
     // A game launched without the built-in hook: main numbers the line for its Anki media.
     const seq = nativeRunning && launchOnly ? (await games?.stamp())?.seq : undefined;
 
-    addLine(socketClean(text, thread).trim(), seq);
+    // A game started without the built-in hook sends over the WebSocket: its own cleanup.
+    addLine((nativeId ? clean : socketClean)(text, thread).trim(), seq);
   }
 
   /** The stats strip lights up: a line came in while paused and wasn't counted. */
@@ -1212,11 +1195,11 @@
   <ReaderSheet title="Settings" on:close={() => (showSettings = false)}>
     <HookSettings
       native={!!nativeId && !launchOnly}
-      cleanup={nativeId && !launchOnly ? cleanup : socketCleanup}
+      perGame={!!nativeId}
+      cleanup={nativeId ? cleanup : socketCleanup}
       {raw}
       {status2}
-      oncleanup={(next) =>
-        nativeId && !launchOnly ? setNativeCleanup(next) : hookCleanup$.next(next)}
+      oncleanup={(next) => (nativeId ? setNativeCleanup(next) : hookCleanup$.next(next))}
       onreconnect={() => {
         url = hookSocketUrl$.getValue();
         if (status !== 'off') connect();

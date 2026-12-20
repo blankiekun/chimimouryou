@@ -1,6 +1,11 @@
 {
   "highlights": "annotations.json",
-  "bookDocs": { "recaps.json": "recaps", "lorebook.json": "lorebook", "vnsaves.json": "vnsaves" },
+  "bookDocs": {
+    "recaps.json": "recaps",
+    "lorebook.json": "lorebook",
+    "vnsaves.json": "vnsaves",
+    "vnhook.json": "vnhook"
+  },
   "mediaDocs": { "audioBook_": "audiobook", "subtitles_": "subtitles" },
   "accountDocs": {
     "kanji.json": "kanji",
@@ -9,5 +14,5 @@
     "settings.json": "settings",
     "sources.json": "sources"
   },
-  "gameDocs": ["progress", "statistics", "vnsaves", "metadata"]
+  "gameDocs": ["progress", "statistics", "vnsaves", "metadata", "vnhook"]
 }

@@ -78,6 +78,7 @@
   import VnBar from '$lib/components/vn/vn-bar.svelte';
   import VnRail from '$lib/components/vn/vn-rail.svelte';
   import { VnSaveSync, vnSaveAreas } from '$lib/data/vn/vn-save-store';
+  import { syncVnHook } from '$lib/data/vn/vn-hook-sync';
   import { dialogManager } from '$lib/data/dialog-manager';
   import WindowsGameDialog from '$lib/components/vn/windows-game-dialog.svelte';
   import VnboxHooks from '$lib/components/vn/vnbox-hooks.svelte';
@@ -292,6 +293,8 @@
       (note) => (savesNote = note)
     );
     hookCleanup = vnInfo(data).hookCleanup ?? {};
+    // The cleanup as last saved on any device, once its sync file answers.
+    syncVnHook(data).then((info) => (hookCleanup = info.hookCleanup ?? {}));
     local.startContext(context(book!));
     data.lastBookOpen = Date.now();
     await local.updateLastRead(data);

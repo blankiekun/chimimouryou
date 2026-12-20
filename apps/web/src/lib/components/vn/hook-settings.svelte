@@ -2,7 +2,8 @@
   /**
    * /hook's Settings sheet: the lines' layout, a second tool's address, the text cleanup and
    * setting presets (after texthooker-ui, MIT). Per computer, in localStorage (texthooker.ts),
-   * never synced. A natively played game's cleanup is its own, saved on its record by the page.
+   * never synced. A natively played game's cleanup is its own, saved and synced by the page
+   * (vn-hook-sync.ts).
    * Not upstream.
    */
   import SectionHead from '$lib/components/section-head.svelte';
@@ -32,6 +33,8 @@
   interface Props {
     /** A game played natively: no WebSocket settings, and no presets (they carry those) */
     native: boolean;
+    /** The cleanup is a game's own, saved with it (on every device) */
+    perGame?: boolean;
     cleanup: HookCleanup;
     /** Raw lines as sent, newest last, for the cleanup's preview and suggestion */
     raw: string[];
@@ -41,7 +44,7 @@
     onreconnect: () => void;
   }
 
-  let { native, cleanup, raw, status2, oncleanup, onreconnect }: Props = $props();
+  let { native, perGame = native, cleanup, raw, status2, oncleanup, onreconnect }: Props = $props();
 
   const statusText: Record<HookStatus, string> = {
     connecting: 'Connecting…',
@@ -135,7 +138,9 @@
 
   <SectionHead number={native ? 2 : 3} title="Text cleanup" level="h3" />
   <p class="hs-muted">
-    {native ? 'Saved with this game.' : 'For the WebSocket lines; pasted lines stay as they are.'}
+    {perGame
+      ? 'Saved with this game, on every device it syncs to.'
+      : 'For the WebSocket lines; pasted lines stay as they are.'}
   </p>
   <HookCleanupEditor {cleanup} last={raw.at(-1)} recent={raw} onchange={oncleanup} />
 
