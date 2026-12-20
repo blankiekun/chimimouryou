@@ -63,6 +63,8 @@ export interface VnInfo {
   /** Played natively in the desktop app: the built-in hook's thread picked on /hook
    * (native-games.ts), the same on every computer */
   nativeHook?: NativeHook;
+  /** When hookCleanup or nativeHook last changed (vn-hook-sync.ts: the newer copy wins) */
+  hookModified?: number;
   /** Windows games: details picked on the book's page (book-metadata.ts `recordMetadata`) */
   metadata?: BookMetadata;
 }

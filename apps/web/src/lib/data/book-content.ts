@@ -54,7 +54,9 @@ function isVnInfo(value: any): value is VnInfo {
     (value.hookCleanup === undefined ||
       (typeof value.hookCleanup === 'object' && value.hookCleanup !== null)) &&
     (value.nativeHook === undefined ||
-      (typeof value.nativeHook?.hookcode === 'string' && typeof value.nativeHook.name === 'string'))
+      (typeof value.nativeHook?.hookcode === 'string' &&
+        typeof value.nativeHook.name === 'string')) &&
+    optional(value.hookModified, 'number')
   );
 }
 

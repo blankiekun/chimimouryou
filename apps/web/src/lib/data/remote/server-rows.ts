@@ -66,7 +66,12 @@ export const live = (rows: SyncRow[]) => rows.filter((row) => !row.deleted);
  */
 export const syncKinds = {
   highlights: 'annotations.json',
-  bookDocs: { 'recaps.json': 'recaps', 'lorebook.json': 'lorebook', 'vnsaves.json': 'vnsaves' },
+  bookDocs: {
+    'recaps.json': 'recaps',
+    'lorebook.json': 'lorebook',
+    'vnsaves.json': 'vnsaves',
+    'vnhook.json': 'vnhook'
+  },
   mediaDocs: { audioBook_: 'audiobook', subtitles_: 'subtitles' },
   accountDocs: {
     'kanji.json': 'kanji',
@@ -75,7 +80,7 @@ export const syncKinds = {
     'settings.json': 'settings',
     'sources.json': 'sources'
   },
-  gameDocs: ['progress', 'statistics', 'vnsaves', 'metadata']
+  gameDocs: ['progress', 'statistics', 'vnsaves', 'metadata', 'vnhook']
 } as const;
 
 /** An extra sync file; series.json syncs only on Drive and folders (browser libraries). */
@@ -90,6 +95,7 @@ export type MediaKind = (typeof syncKinds.mediaDocs)[keyof typeof syncKinds.medi
 const bookDocs: Record<string, string> = syncKinds.bookDocs;
 const accountDocs: Record<string, string> = syncKinds.accountDocs;
 const annotationsName = syncKinds.highlights;
+const gameDocNames = new Set<string>(['vnsaves.json', 'vnhook.json']);
 
 /**
  * Extra sync files (`sync-files.ts`) as rows: a book's annotations.json as its highlights,
@@ -122,9 +128,9 @@ function syncFileOf(mirror: Mirror, name: SyncFileName, title?: string, book?: n
   if (book !== undefined && bookDocs[name]) {
     return mirror.bookDocs.filter((row) => row.book === book && row.kind === bookDocs[name]);
   }
-  // A Windows game (an account's, not in the catalog): its VN saves are a game doc.
-  if (name === 'vnsaves.json' && live(mirror.games).some((row) => row.name === title)) {
-    return mirror.gameDocs.filter((row) => row.name === title && row.kind === 'vnsaves');
+  // A Windows game (an account's, not in the catalog): its VN saves and hook settings are game docs.
+  if (gameDocNames.has(name) && live(mirror.games).some((row) => row.name === title)) {
+    return mirror.gameDocs.filter((row) => row.name === title && row.kind === bookDocs[name]);
   }
   return undefined;
 }
@@ -166,7 +172,7 @@ export async function writeSyncFile(
     title === undefined
       ? `docs/${accountDocs[name]}`
       : book === undefined
-        ? `games/${encodeURIComponent(title)}/docs/vnsaves`
+        ? `games/${encodeURIComponent(title)}/docs/${bookDocs[name]}`
         : `books/${book}/docs/${bookDocs[name]}`;
 
   // Newer than what was merged with, even when this device's clock is behind.
