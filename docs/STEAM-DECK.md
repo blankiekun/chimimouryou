@@ -34,8 +34,12 @@ SteamOS has no Wine of its own, so the app starts games with Steam's Proton.
 
 Steam does not need to be running when the app starts a game. The app finds Proton in Steam's
 folders, also on an SD card. In the app, Settings → Desktop games → "Runs games with" shows which
-build it will use. Automatic picks the newest Valve build whose runtime is installed. If the
-runtime is missing, that page names the one to install.
+build it will use. Automatic picks the newest GE-Proton whose runtime is installed, else the
+newest Valve build. If the runtime is missing, that page names the one to install.
+
+Install GE-Proton for games with movies: Valve's builds can't play most VN movies in a game Steam
+doesn't sell. In Desktop Mode, install ProtonUp-Qt (or ProtonPlus) from Discover and add the latest
+GE-Proton with it.
 
 ## 3. Add the app to Steam
 

@@ -98,8 +98,13 @@ const runtimeDir = (libs, id) =>
     })
     .find((dir) => dir && existsSync(join(dir, '_v2-entry-point')));
 
-/** Numbered Valve builds newest first, then Experimental, then custom builds newest first, then the rest. */
+/**
+ * GE-Proton newest first (it plays the movies Valve's builds can't in a non-Steam game), then
+ * numbered Valve builds newest first, then Experimental, then other custom builds, then the rest.
+ */
 function rank({ name, custom }) {
+  const ge = custom && /^GE-Proton(\d+)-(\d+)/.exec(name);
+  if (ge) return [-1, -ge[1], -ge[2]];
   const version = /^Proton (\d+)\.(\d+)/.exec(name);
   if (custom) return [2, 0, 0];
   if (version) return [0, -version[1], -version[2]];

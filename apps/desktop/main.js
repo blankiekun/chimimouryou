@@ -43,7 +43,7 @@ import {
   isSignInUrl,
   startBrowserSignIn
 } from './oauth.js';
-import { loadStore, registerGames, startPage } from './games.js';
+import { registerGames, startPage } from './games.js';
 import { handleJiten } from './jiten.js';
 import { registerMihon } from './mihon.js';
 import { serve } from './serve.js';
@@ -108,8 +108,9 @@ log(
   `start: chimimouryou ${app.getVersion()}, ${process.platform} ${release()} ${process.arch}, ${sessionInfo()}, args: ${process.argv.slice(1).join(' ')}`
 );
 
-// The game overlay needs window positions, which Wayland doesn't give: while it's on, the app runs
-// on X11 (XWayland, where Wine's games are too). Read at start, so a change takes a restart.
+// The game overlay and the scaled view need window positions and capture, which Wayland doesn't
+// give: the app runs on X11 (XWayland, where Wine's games are too) unless started with
+// --ozone-platform=wayland.
 // Electron picks the platform before this file runs, so appendSwitch would only reach the child
 // processes (an X11 GPU process under a Wayland browser crashes and no window shows): this process
 // replaces itself. Not app.relaunch: its helper runs from the AppImage's mount, which goes away
@@ -122,11 +123,8 @@ if (
   // XDG_SESSION_TYPE says wayland, whatever platform the app runs on; on X11 it captures directly.
   if (app.commandLine.getSwitchValue('ozone-platform') === 'x11')
     process.env.XDG_SESSION_TYPE = 'x11';
-  else if (
-    process.env.DISPLAY &&
-    loadStore(join(app.getPath('userData'), 'native-games.json')).overlay?.on === true
-  ) {
-    log('restarting on X11 (XWayland) for the game overlay');
+  else if (process.env.DISPLAY && app.commandLine.getSwitchValue('ozone-platform') !== 'wayland') {
+    log('restarting on X11 (XWayland) for the game overlay and scaled view');
     process.execve(
       process.execPath,
       [process.execPath, ...process.argv.slice(1), '--ozone-platform=x11'],
