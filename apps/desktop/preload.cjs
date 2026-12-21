@@ -77,6 +77,11 @@ contextBridge.exposeInMainWorld('chimiDesktop', {
       const listener = (_event, state) => callback(state);
       ipcRenderer.on('overlay-state', listener);
       return () => ipcRenderer.removeListener('overlay-state', listener);
+    },
+    onLeft: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on('overlay-left', listener);
+      return () => ipcRenderer.removeListener('overlay-left', listener);
     }
   }
 });

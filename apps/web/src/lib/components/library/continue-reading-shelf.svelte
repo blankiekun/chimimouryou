@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { BookCardProps } from '$lib/components/book-card/book-card-props';
   import CoverCard from '$lib/components/library/cover-card.svelte';
-  import { isReading } from '$lib/data/library/library-filters';
+  import { isReading, percentLabel } from '$lib/data/library/library-filters';
   import SectionHead from '$lib/components/section-head.svelte';
   import { t$ } from '$lib/i18n';
   import { createEventDispatcher } from 'svelte';
@@ -31,7 +31,7 @@
       book.series && book.seriesIndex !== null && book.seriesIndex !== undefined
         ? t('book.vol', { index: book.seriesIndex })
         : book.series || (book.authors !== 'Unknown' ? book.authors : ''),
-      isReading(book) ? `${Math.round(book.progress * 100)}%` : ''
+      isReading(book) ? percentLabel(book) : ''
     ];
 
     return parts.filter(Boolean).join(' · ');

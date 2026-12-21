@@ -20,7 +20,9 @@ Intel). They aren't code-signed yet (the dmg is only ad-hoc signed):
 
 Installed builds check GitHub's latest release once per start (`updater.js`, electron-updater). On
 Windows and in the AppImage the new version downloads in the background and the app offers "Restart
-to update"; it never restarts or installs by itself, and "Later" offers it again next start. macOS
+to update"; it never restarts or installs by itself, and "Later" offers it again next start. On
+Windows the installer starts from a worker thread (`start-installer.js`): Defender scans it inside the
+call that starts it, up to a minute, which froze the app. macOS
 updates need a signed app, so there the app only says a new version is out and opens its release
 page. Runs from source (`pnpm start`) never check.
 

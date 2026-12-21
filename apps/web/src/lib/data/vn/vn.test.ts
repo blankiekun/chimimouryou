@@ -18,6 +18,7 @@ import {
   sameVnSaves,
   toBase64,
   vnKeepDeclined,
+  hashPage,
   newText,
   overlayLines,
   parseVnPage,
@@ -85,6 +86,21 @@ describe('vn', () => {
     // A long line seen before is a reread or a skip-mode replay.
     expect(newText('はい。', '吾輩は猫である。', seen, false, true)).toBe('吾輩は猫である。');
     expect(newText('はい。', '吾輩は猫である。', seen, false, true)).toBe('');
+  });
+
+  it('counts a line a hook sends in pieces once, and a redraw with other spacing never', () => {
+    const seen = new Set<string>();
+
+    // A typewriter's pieces, each the last one longer.
+    expect(newText('', '吾輩は', seen, false, true)).toBe('吾輩は');
+    expect(newText('吾輩は', '吾輩は猫である。', seen, false, true)).toBe('猫である。');
+    // The same line redrawn, or read again later, without its full-width indent.
+    expect(newText('　名前はまだ無いのだ。', '名前はまだ無いのだ。', seen, false, true)).toBe('');
+    newText('', '　どこで生れたか見当がつかぬ。', seen, false, true);
+    expect(newText('別の行。', 'どこで生れたか見当がつかぬ。', seen, false, true)).toBe('');
+    // Hashes saved before spacing was ignored still count as read.
+    const old = new Set([hashPage('　薄暗いじめじめした所。')]);
+    expect(newText('', '　薄暗いじめじめした所。', old, false, true)).toBe('');
   });
 
   it('merges save files, the newer copy of each winning', () => {

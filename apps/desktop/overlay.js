@@ -110,7 +110,15 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
     const show =
       editing || (game.width > 0 && game.active && !game.minimized && (whole || rects.length > 0));
     if (show && !win.isVisible()) win.showInactive();
-    else if (!show && win.isVisible()) win.hide();
+    else if (!show && win.isVisible()) {
+      win.hide();
+      // Left with a popup open: `solid` would still take every click on the game when it is back.
+      if (solid) {
+        solid = false;
+        win.webContents.send('overlay-left');
+        if (platform === 'win32') win.setIgnoreMouseEvents(true, { forward: true });
+      }
+    }
     holdShift(show && reading);
   }
 
@@ -149,7 +157,7 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
       });
       win.setAlwaysOnTop(true, 'screen-saver');
       if (platform === 'win32') win.setIgnoreMouseEvents(true, { forward: true });
-      prepare(win.webContents);
+      prepare(win, 'overlay');
       win.webContents.on('did-finish-load', send);
       win.loadURL(url);
     },

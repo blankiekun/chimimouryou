@@ -11,6 +11,7 @@
  * the player for the text panel (Yomitan), statistics and progress. Not upstream.
  */
 
+import { lineEnd } from '$lib/data/vn/hook-cleanup';
 import type { BookMetadata } from '$lib/data/library/book-metadata';
 import type { HookCleanup } from '$lib/data/vn/hook-cleanup';
 import type { NativeHook } from '$lib/data/vn/native-games';
@@ -273,6 +274,8 @@ export function hashPage(text: string) {
  * A line source (`perLine`: /hook, VNBox) sends each line once as shown, so a new line counts
  * in full unless it repeats the line just before (a redraw). A line seen before counts again
  * only when short (はい。, ……), which games repeat; a long one is a reread or skip-mode replay.
+ * Spacing doesn't make a line new, and a line sent in pieces (each the last, unfinished one made
+ * longer) counts only what each piece added.
  */
 export function newText(
   previous: string,
@@ -284,14 +287,22 @@ export function newText(
   const hash = hashPage(page);
 
   if (perLine) {
-    if (readBefore || page === previous) return '';
+    const key = page.replace(/\s/gu, '');
+
+    if (readBefore || key === previous.replace(/\s/gu, '')) return '';
 
     const text = pageText(page);
-    const repeat = seen.has(hash);
+    const before = pageText(previous).trimEnd();
+    const keyHash = hashPage(key);
+    // `hash`: as saved before spacing was ignored.
+    const repeat = seen.has(keyHash) || seen.has(hash);
 
-    seen.add(hash);
+    seen.add(keyHash);
+    if (repeat && text.length > 6) return '';
 
-    return repeat && text.length > 6 ? '' : text;
+    return before && !lineEnd.test(before) && text.startsWith(before)
+      ? text.slice(before.length)
+      : text;
   }
 
   if (seen.has(hash)) return '';

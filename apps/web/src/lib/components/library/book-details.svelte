@@ -10,7 +10,7 @@
   import DetailsMetadataSearch from '$lib/components/library/details-metadata-search.svelte';
   import DetailsWords from '$lib/components/library/details-words.svelte';
   import type { MokuroText as MokuroFile } from '$lib/data/manga/mokuro';
-  import { isFinished, isReading } from '$lib/data/library/library-filters';
+  import { isFinished, isReading, percentLabel } from '$lib/data/library/library-filters';
   import { orderSeries } from '$lib/data/library/library-sort';
   import { account$, hasPermission } from '$lib/data/account/account';
   import { pagePath, selfHostingGuideUrl, standalone } from '$lib/data/env';
@@ -214,7 +214,7 @@
           <span style:width="{Math.round((book.progress || 0) * 100)}%" />
         </span>
         {#if isReading(book)}
-          <span class="details-percent">{Math.round(book.progress * 100)}%</span>
+          <span class="details-percent">{percentLabel(book)}</span>
         {/if}
       </div>
       <BookFriends title={book.title} part="friends" />
@@ -235,9 +235,11 @@
             class="app-button app-button-primary"
             on:click={() => dispatch('read', { id: book.id })}
           >
-            {#if isReading(book)}{$t$('book.resumeAt', {
-                percent: Math.round(book.progress * 100)
-              })}{:else if isFinished(book)}{$t$('book.readAgain')}{:else}{$t$('book.read')}{/if}
+            {#if isReading(book)}{percentLabel(book)
+                ? $t$('book.resumeAt', { percent: percentLabel(book).slice(0, -1) })
+                : $t$('book.resume')}{:else if isFinished(book)}{$t$('book.readAgain')}{:else}{$t$(
+                'book.read'
+              )}{/if}
           </button>
         {/if}
         <button type="button" class="app-button" aria-pressed={onHome} on:click={toggleHome}>
@@ -356,9 +358,9 @@
           <div>
             <dt>{$t$('book.progress')}</dt>
             <dd>
-              {#if isFinished(book)}{$t$('book.finished')}{:else if isReading(book)}{Math.round(
-                  book.progress * 100
-                )}%{:else}{$t$('book.notStarted')}{/if}
+              {#if isFinished(book)}{$t$('book.finished')}{:else if isReading(book)}{percentLabel(
+                  book
+                ) || $t$('book.lengthNeeded')}{:else}{$t$('book.notStarted')}{/if}
             </dd>
           </div>
           {#if isCalibre && kind === 'manga' && book.calibreId !== undefined}

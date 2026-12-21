@@ -32,6 +32,17 @@ export function isReading(card: BookCardProps) {
   return card.progress > 0 && card.progress < completedThreshold;
 }
 
+/**
+ * A card's percentage: "<1%" once started, as long visual novels stay there for hours, and '' for
+ * a Windows game whose length isn't known (its progress only says it was started).
+ */
+export function percentLabel(card: BookCardProps) {
+  if (card.vn && !card.characters && isReading(card)) return '';
+  if (card.progress > 0 && card.progress < 0.01) return '<1%';
+
+  return `${Math.round((card.progress || 0) * 100)}%`;
+}
+
 export const allBooksFilter: LibraryFilter = {
   key: 'all',
   label: 'library.allBooks',

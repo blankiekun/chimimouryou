@@ -178,6 +178,8 @@ export const ja: Record<MessageKey, string> = {
   'book.read': '読む',
   'book.readAgain': 'もう一度読む',
   'book.resumeAt': '続きを読む（{percent}%）',
+  'book.resume': '続きを読む',
+  'book.lengthNeeded': 'プレイ中。下で作品情報を選ぶと進捗率が表示されます。',
   'book.vol': '第{index}巻',
   'book.volumes': '全{count}巻',
   'book.knownFigure': 'の語が既知',

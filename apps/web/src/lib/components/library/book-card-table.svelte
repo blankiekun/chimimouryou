@@ -1,6 +1,7 @@
 <script lang="ts">
   import { faArrowDown, faCheck, faTrash } from '@fortawesome/free-solid-svg-icons';
   import type { BookCardProps } from '$lib/components/book-card/book-card-props';
+  import { percentLabel } from '$lib/data/library/library-filters';
   import DifficultyBadge from '$lib/components/difficulty/difficulty-badge.svelte';
   import { formatSeries } from '$lib/data/library/library-sort';
   import { SortDirection, type SortOption } from '$lib/data/sort-types';
@@ -132,7 +133,7 @@
           <span class="library-list-progress">
             <span class="library-list-progress-value" style:width="{percent}%" />
           </span>
-          <span class="library-list-secondary font-extrabold">{percent}%</span>
+          <span class="library-list-secondary font-extrabold">{percentLabel(bookCard) || '—'}</span>
         </span>
         <span class="library-list-secondary">
           {bookCard.characters ? bookCard.characters.toLocaleString() : '—'}

@@ -272,7 +272,7 @@ export function applyRules(text: string, rules: HookRule[] = []) {
 }
 
 // A line ends at one of these; a redraw cut mid-sentence (あ, あい) is not a finished line.
-const lineEnd = /[。！？!?」』）)…―〜～♪]$/u;
+export const lineEnd = /[。！？!?」』）)…―〜～♪]$/u;
 
 /** The stateless filters, in order (everything but newOnly and recentLines). */
 export function cleanHookLine(line: string, cleanup: HookCleanup) {

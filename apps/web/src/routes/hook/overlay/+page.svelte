@@ -30,8 +30,8 @@
   let textEl = $state<HTMLElement>();
   let root = $state<HTMLElement>();
   let popup = $state<LookupPopup>();
-  let solid = false;
-  let reading = false;
+  let solid = $state(false);
+  let reading = $state(false);
   let solidTimer: ReturnType<typeof setTimeout> | undefined;
   let awayTimer: ReturnType<typeof setTimeout> | undefined;
   let lastSent = '';
@@ -182,17 +182,20 @@
   }
 
   function setSolid(value: boolean) {
-    clearTimeout(solidTimer);
     if (value) {
+      clearTimeout(solidTimer);
+      solidTimer = undefined;
       if (!solid) {
         solid = true;
         report();
       }
       return;
     }
-    // A short grace: the pointer crosses the gap between a word and its popup.
+    // A short grace: the pointer crosses the gap between a word and its popup. Not started over by
+    // each move, or a click right after moving off would land here.
     if (solid)
-      solidTimer = setTimeout(() => {
+      solidTimer ??= setTimeout(() => {
+        solidTimer = undefined;
         solid = false;
         report();
       }, 300);
@@ -288,6 +291,16 @@
       view = state;
       area = state.area;
     });
+    // Hidden with the game left while a popup was open: main lets clicks through again.
+    const offLeft = overlay?.onLeft(() => {
+      popup?.close();
+      pointer = undefined;
+      clearTimeout(solidTimer);
+      solidTimer = undefined;
+      solid = reading = false;
+      lastSent = '';
+      report();
+    });
     // The built-in popup opening, closing or moving.
     const observer = new MutationObserver(report);
     observer.observe(document.body, {
@@ -308,6 +321,7 @@
       channel?.close();
       clearTimeout(noticeTimer);
       off?.();
+      offLeft?.();
       observer.disconnect();
       resized.disconnect();
     };
@@ -398,8 +412,11 @@
 
 <LookupPopup bind:this={popup} scope=".hook-text" plainHover />
 
-{#if view?.scaled && pointer}
-  <!-- The same pointer as the scaled view's (apps/desktop/scaled.html). -->
+{#if view?.scaled && pointer && (view.platform !== 'win32' || solid || (reading && !invisible))}
+  <!--
+    The same pointer as the scaled view's (apps/desktop/scaled.html). On Windows this page is sent
+    the moves the view gets too, and the view draws them: only what covers the view (a popup, Band's text) needs one here.
+  -->
   <svg
     class="ov-pointer"
     width="13"

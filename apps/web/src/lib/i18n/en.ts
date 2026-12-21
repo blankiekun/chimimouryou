@@ -182,6 +182,8 @@ export const en = {
   'book.read': 'Read',
   'book.readAgain': 'Read again',
   'book.resumeAt': 'Resume at {percent}%',
+  'book.resume': 'Resume',
+  'book.lengthNeeded': 'Started. Find its details below for a percentage.',
   'book.vol': 'Vol. {index}',
   'book.volumes': '{count} volumes',
   'book.knownFigure': 'of its words are known to you',
