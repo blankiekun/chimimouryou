@@ -13,9 +13,7 @@
     type MetadataSource
   } from '$lib/data/library/book-metadata';
   import { guessSeriesName } from '$lib/data/library/series-overrides';
-  import { database } from '$lib/data/store';
-  import { vnBookmark } from '$lib/data/vn/vn';
-  import { ReplicationSaveBehavior } from '$lib/functions/replication/replication-options';
+  import { saveVnLength } from '$lib/data/vn/vn-length';
   import { t$, tr } from '$lib/i18n';
   import Fa from 'svelte-fa';
 
@@ -120,27 +118,12 @@
    */
   async function useJitenLength(entry: MetadataCandidate) {
     const characters = await jitenCharacters(entry);
-    const stored = characters && (await database.getDataByTitle(book.title));
 
     if (!characters) {
       lengthNote = $t$('book.noJitenLength');
       return;
     }
-    if (!stored) return;
-    await database.upsertData(
-      { ...stored, characters, lastBookModified: Date.now() },
-      ReplicationSaveBehavior.Overwrite,
-      false,
-      false
-    );
-
-    const bookmark = await database.getBookmark(stored.id);
-
-    if (bookmark) {
-      await database.putBookmark(
-        vnBookmark(stored.id, bookmark.exploredCharCount ?? 0, characters)
-      );
-    }
+    await saveVnLength(book.title, characters);
   }
 </script>
 

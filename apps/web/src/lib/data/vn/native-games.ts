@@ -294,6 +294,8 @@ export interface DesktopOverlay {
   /** Overlay page: the game's window now, a PNG (none when it can't be captured) */
   frame(): Promise<Uint8Array | undefined>;
   onState(callback: (state: OverlayState) => void): () => void;
+  /** The game was left while the overlay took every click (a popup open): it doesn't any more */
+  onLeft(callback: () => void): () => void;
 }
 
 export function desktopOverlay(): DesktopOverlay | undefined {

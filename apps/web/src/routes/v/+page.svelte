@@ -208,7 +208,7 @@
   $: percent = book?.characters ? Math.min(100, (readCharacters / book.characters) * 100) : 0;
   $: place = book?.characters
     ? `Visual novel · ${readCharacters.toLocaleString('en')} / ${book.characters.toLocaleString('en')} chars · ${Math.floor(percent)}%${todayCharacters ? ` · +${todayCharacters.toLocaleString('en')} today` : ''}`
-    : 'Visual novel';
+    : `Visual novel${readCharacters ? ` · ${readCharacters.toLocaleString('en')} chars${todayCharacters ? ` · +${todayCharacters.toLocaleString('en')} today` : ''}` : ''}`;
   // One reader side panel: the Backlog (More, gamepad Y) is the sidebar wherever it shows.
   $: if (showBacklog && !matchMedia('(orientation: portrait) and (max-width: 767px)').matches) {
     showBacklog = false;

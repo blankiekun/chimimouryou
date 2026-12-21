@@ -434,7 +434,16 @@ async function jitenGet(path: string) {
  * deck linked to that VNDB id (looked up only on the player's pick: Jiten's API is small scale).
  */
 export async function jitenCharacters(candidate: MetadataCandidate): Promise<number | undefined> {
-  if (candidate.source === 'jiten') return candidate.characters;
+  if (candidate.source === 'jiten') {
+    const deckId = candidate.url.match(/^https:\/\/jiten\.moe\/decks\/media\/(\d+)\/detail$/)?.[1];
+
+    // A saved pick has no count: its deck is asked again.
+    if (candidate.characters || !deckId) return candidate.characters;
+
+    const detail = await jitenGet(`api/media-deck/${deckId}/detail?pageSize=1`);
+
+    return detail?.data?.mainDeck?.characterCount || undefined;
+  }
 
   const vndbId =
     candidate.source === 'vndb' && candidate.url.match(/^https:\/\/vndb\.org\/(v\d+)$/)?.[1];

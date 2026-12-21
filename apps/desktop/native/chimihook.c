@@ -22,7 +22,7 @@
 // game (Yomitan's scan key, while the pointer is on the overlay's text) until "shift 0";
 // "mouse <move|ldown|lup|rdown|rup|wheel> <x> <y> [delta]" posts the scaled view's pointer to the
 // game's main window (x/y: its client pixels); "front" brings that window to the front; "view 1"
-// (the scaled view shows the game) loads chimicursor32/64.dll into the game, which answers its
+// (the scaled view is on screen) loads chimicursor32/64.dll into the game, which answers its
 // cursor and mouse button questions from the view's pointer until "view 0" (or stdin's end).
 // Lines: {"type":"text","thread":{pid,addr,ctx,ctx2,hookcode,name},"sentence":"…"}; also "thread"
 // (a new thread), "inject", "connect", "disconnect", "error" {message}, "window" {hwnd, xid, title,
@@ -308,22 +308,34 @@ static BOOL loadCursor(void) {
 }
 
 
+// The view's buttons the game has as held (MK_*), and where they were last.
+static WPARAM held;
+static LPARAM heldAt;
+
 static void viewCommand(BOOL on) {
   if (on && !loadCursor()) {
     EnterCriticalSection(&out); printf("{\"type\":\"error\",\"message\":\"chimicursor not loaded\"}\n"); fflush(stdout); LeaveCriticalSection(&out);
   }
-  if (cursor) cursor->on = on;
+  // Left mid-press, the release went elsewhere: without one the game keeps the button held.
+  if (!on && held) {
+    if (held & MK_LBUTTON) PostMessageW(gameHwnd, WM_LBUTTONUP, held & MK_RBUTTON, heldAt);
+    if (held & MK_RBUTTON) PostMessageW(gameHwnd, WM_RBUTTONUP, 0, heldAt);
+    held = 0;
+  }
+  if (cursor) {
+    cursor->buttons = 0;
+    cursor->on = on;
+  }
 }
 
 // The scaled view (desktop scaler.js) draws the game elsewhere and bigger, so its pointer is
 // posted to the game as messages. Games that read the cursor (GetCursorPos, DirectInput) see the
 // real one instead: shortcut: posted messages only, a SendInput path if such VNs need it.
 static void mouseCommand(const char *args) {
-  static WPARAM held;
   char kind[8]; int x, y, delta = 0;
   HWND hwnd = gameHwnd;
   if (!hwnd || sscanf(args, "%7s %d %d %d", kind, &x, &y, &delta) < 3) return;
-  LPARAM at = MAKELPARAM(x, y);
+  LPARAM at = heldAt = MAKELPARAM(x, y);
   if (cursor && cursorPid == gamePid) {
     POINT p = {x, y}; ClientToScreen(hwnd, &p);
     cursor->realX = p.x; cursor->realY = p.y;
@@ -367,7 +379,7 @@ static DWORD WINAPI readCommands(LPVOID host) {
     LeaveCriticalSection(&out);
   }
   // The app is gone: the game back where it was.
-  if (cursor) cursor->on = 0;
+  viewCommand(FALSE);
   return 0;
 }
 

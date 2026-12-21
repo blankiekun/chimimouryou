@@ -1162,6 +1162,7 @@ export function registerGames({
       platform,
       page: join(import.meta.dirname, 'scaled.html'),
       preload: join(import.meta.dirname, 'scaled-preload.cjs'),
+      prepare,
       sourceId: () => ctx.media.sourceId(),
       onShown: () => ctx.overlay.raise(),
       // chimihook's cursor answers in the game (chimicursor.c).

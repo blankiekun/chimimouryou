@@ -84,6 +84,7 @@
     type NativeThread
   } from '$lib/data/vn/native-games';
   import { isVn, vnInfo } from '$lib/data/vn/vn';
+  import { findVnLength, saveVnLength } from '$lib/data/vn/vn-length';
   import { saveVnHook, syncVnHook } from '$lib/data/vn/vn-hook-sync';
   import MessageDialog from '$lib/components/message-dialog.svelte';
   import { goto } from '$app/navigation';
@@ -197,12 +198,47 @@
   };
   /** The current title's link; lines from before a title change stay with the old one. */
   let current: BookLink | undefined;
+  /** The linked book's place: characters read of its length (0: not known, so no percentage) */
+  let place = $state<{ read: number; total: number }>();
+  let findingLength = $state(false);
+  let lengthNote = $state('');
+
+  function showPlace() {
+    const saver = current?.saver;
+
+    place = saver && { read: saver.reading.read.characters, total: saver.book.characters };
+  }
+
+  /** Jiten's count for the linked game, on the player's click. */
+  async function findLength() {
+    const saver = current?.saver;
+
+    if (!saver || findingLength) return;
+    findingLength = true;
+    lengthNote = '';
+    try {
+      const found = await findVnLength(saver.book);
+      const book = found && (await saveVnLength(saver.book.title, found.characters));
+
+      if (book) saver.book = book;
+      lengthNote = found
+        ? `Length from Jiten: ${found.title}. Wrong game? Pick it under Find details on its library page.`
+        : 'Jiten has no single match for this title. Pick the game under Find details on its library page.';
+      showPlace();
+    } catch (error: any) {
+      lengthNote = `Jiten couldn’t be asked: ${error.message}`;
+    } finally {
+      findingLength = false;
+    }
+  }
 
   $effect(() => {
     const link: BookLink = { name: title.trim(), held: [], started: false, done: false };
     const previous = current;
 
     current = link;
+    place = undefined;
+    lengthNote = '';
     if (previous?.done) leaveLink(previous);
     // Native play's title is known at launch; a typed one is looked up once typing stops.
     const timer = setTimeout(() => resolveLink(link), untrack(() => nativeId) ? 0 : 500);
@@ -551,6 +587,12 @@
         if (auto) {
           pickThread(auto);
           autoPicked = true;
+          // The lines it was picked by were read too: shown and counted now.
+          if (!replayed)
+            auto.recent.forEach(({ text }) => {
+              keepRaw(text);
+              addLine(clean(text, auto.hookcode).trim());
+            });
         }
       }, 250);
       if (!replayed && isSavedThread(thread, nativeHook)) {
@@ -768,6 +810,7 @@
 
   /** What is open, for the plugins (Discord status): a running native game stays without lines. */
   function reportActivity() {
+    showPlace();
     readingActivity({
       kind: 'vn',
       title: gameTitle(),
@@ -993,6 +1036,25 @@
             {formatDuration(sessionSeconds) || $t$('hook.underMinute')} ·
             <a href="{pagePath}/statistics">{$t$('hook.toLog')}</a>
           </p>
+          {#if place}
+            <p class="hook-session" role="status">
+              {#if place.total}
+                {place.read.toLocaleString('en-US')} / {place.total.toLocaleString('en-US')} chars ·
+                {Math.min(100, (place.read / place.total) * 100).toFixed(1)}%
+              {:else}
+                {place.read.toLocaleString('en-US')} chars read, length unknown
+                <button
+                  type="button"
+                  class="app-button app-button-quiet"
+                  disabled={findingLength}
+                  onclick={findLength}
+                >
+                  {findingLength ? 'Asking Jiten…' : 'Find length'}
+                </button>
+              {/if}
+            </p>
+            {#if lengthNote}<p class="hook-hint" role="status">{lengthNote}</p>{/if}
+          {/if}
           {#if !$statisticsEnabled$}
             <p class="hook-hint">{$t$('hook.statisticsOff')}</p>
           {/if}

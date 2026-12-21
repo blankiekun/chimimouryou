@@ -16,6 +16,7 @@ import {
   ipcMain,
   Menu,
   net,
+  powerMonitor,
   screen,
   session,
   shell
@@ -46,6 +47,7 @@ import {
 import { registerGames, startPage } from './games.js';
 import { handleJiten } from './jiten.js';
 import { registerMihon } from './mihon.js';
+import { recoverWindow, watchApp } from './recovery.js';
 import { serve } from './serve.js';
 import { checkForUpdates } from './updater.js';
 
@@ -239,22 +241,6 @@ async function loadYomitan() {
     log(`Yomitan failed to load: ${error.stack}`);
     return undefined;
   }
-}
-
-/** A window's crashes and failed loads go to the log (the game overlay's above all). */
-function logErrors(contents, name) {
-  contents.on('render-process-gone', (_event, { reason, exitCode }) =>
-    log(`${name} window: renderer gone (${reason}, ${exitCode})`)
-  );
-  contents.on('did-fail-load', (_event, code, description, _url, mainFrame) =>
-    // -3: a navigation that another one replaced
-    mainFrame && code !== -3
-      ? log(`${name} window: load failed (${code} ${description})`)
-      : undefined
-  );
-  contents.on('preload-error', (_event, _path, error) =>
-    log(`${name} window: preload failed: ${error.stack}`)
-  );
 }
 
 /** Whether a program runs here (pactl, parec: Anki clips' sound on Linux). */
@@ -509,6 +495,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(async () => {
+    watchApp({ app, BrowserWindow, powerMonitor, log });
     if (!existsSync(join(webDir, 'index.html'))) {
       dialog.showErrorBox('chimimouryou', `The reader isn't built: ${webDir} has no index.html.`);
       app.quit();
@@ -556,9 +543,9 @@ if (!app.requestSingleInstanceLock()) {
       hookDir,
       overlayUrl: `${origin}/hook/overlay`,
       preload: appPreferences.preload,
-      prepare: (contents) => {
-        keepExternalLinksOut(contents);
-        logErrors(contents, 'overlay');
+      prepare: (window, name) => {
+        keepExternalLinksOut(window.webContents);
+        recoverWindow(window, { name, log });
       },
       isApp,
       log
@@ -571,7 +558,7 @@ if (!app.requestSingleInstanceLock()) {
       { width: 1200, height: 900, title: 'chimimouryou' },
       appPreferences
     );
-    logErrors(mainWindow.webContents, 'main');
-    checkForUpdates(mainWindow);
+    recoverWindow(mainWindow, { name: 'main', log, dialog });
+    checkForUpdates(mainWindow, log);
   });
 }

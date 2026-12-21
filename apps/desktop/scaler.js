@@ -11,9 +11,9 @@ import { toDip } from './overlay.js';
 // as big, or filling its screen ('fill': pseudo fullscreen, the game stays windowed behind it).
 // - The game keeps the keyboard: the view never takes focus (focusable: false, as the overlay),
 //   and its pointer goes to the game through the helper (`mouse …` on its stdin, posted as window
-//   messages by chimihook.c), in the game's own pixels. While on (`onView`, `view 1`), chimihook
-//   loads chimicursor.c into the game, so its cursor and button questions (engines that poll)
-//   get the view's pointer too. (Parking the game off-screen to keep the real pointer off it was
+//   messages by chimihook.c), in the game's own pixels. While it shows (`onView`, `view 1`; hidden,
+//   the game has the real pointer back), chimihook loads chimicursor.c into the game,
+//   so its cursor and button questions (engines that poll) get the view's pointer too. (Parking the game off-screen to keep the real pointer off it was
 //   tried: KWin keeps the X window on screen, and the game loses focus.)
 // - Shown only while the game is in front and not minimized, like the overlay, which moves onto
 //   the picture (`window` returns its place) and stays above it: on X11 by being made after it
@@ -55,6 +55,7 @@ export function gameScaler({
   platform,
   page,
   preload,
+  prepare = () => {},
   sourceId,
   onShown,
   onView
@@ -68,8 +69,15 @@ export function gameScaler({
   let place;
   let loaded = false; // the view's page, while not 100 %
   let sharp = true; // scaled.js: crisp upscaling, else the browser's smooth one
+  let viewed = false; // what onView was last told
 
   const alive = () => win && !win.isDestroyed();
+
+  function view(on) {
+    if (on === viewed) return;
+    viewed = on;
+    onView(on);
+  }
 
   function send() {
     if (!alive() || !place || !pixels) return;
@@ -99,6 +107,7 @@ export function gameScaler({
       win.showInactive();
       onShown();
     } else if (!show && win.isVisible()) win.hide();
+    view(!!show);
     send();
   }
 
@@ -142,6 +151,7 @@ export function gameScaler({
         title: 'chimimouryou scaled view',
         webPreferences: { preload, backgroundThrottling: false }
       });
+      prepare(win, 'scaled view');
       win.webContents.on('did-finish-load', send);
     },
 
@@ -153,10 +163,9 @@ export function gameScaler({
 
     /** A new size: 1 hides the view and unloads its page (its capture stops). */
     set(value) {
-      const was = scale;
       scale = gameScale(value);
-      if ((was === 1) !== (scale === 1)) onView(scale !== 1);
       if (scale === 1) {
+        view(false);
         place = undefined;
         source = undefined;
         if (alive() && loaded) {
@@ -211,6 +220,7 @@ export function gameScaler({
 
     /** The game ended or the view was turned off. */
     close() {
+      view(false);
       if (alive()) win.destroy();
       win = undefined;
       place = undefined;
