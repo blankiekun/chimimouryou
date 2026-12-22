@@ -282,8 +282,8 @@ static BOOL injectInto(DWORD pid, const wchar_t *name, BOOL *wow) {
   BOOL ok;
   if (!*wow) { swprintf(path, MAX_PATH, L"%ls\\%ls64.dll", hookDir, name); ok = inject64(proc, path); }
   else {
-    // A 32-bit game: a 32-bit helper finds its kernel32's LoadLibraryW.
-    swprintf(cmd, 2048, L"\"%ls\\inject32.exe\" %lu \"%ls\\%ls32.dll\"", hookDir, pid, hookDir, name);
+    // A 32-bit game: a 32-bit helper finds its kernel32's LoadLibraryW, and the DLL beside it.
+    swprintf(cmd, 2048, L"\"%ls\\inject32.exe\" %lu %ls", hookDir, pid, name);
     PROCESS_INFORMATION p2;
     ok = run(cmd, NULL, &p2);
     if (ok) { WaitForSingleObject(p2.hProcess, 15000); DWORD c = 1; GetExitCodeProcess(p2.hProcess, &c); ok = c == 0; }
