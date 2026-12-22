@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What inject32.exe is, for Windows' file properties and antivirus: name, version, manifest.
+#include <windows.h>
+
+1 VERSIONINFO
+FILEVERSION 1,1,0,0
+PRODUCTVERSION 1,1,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "chimimouryou"
+      VALUE "FileDescription", "chimimouryou text hook helper for 32-bit games"
+      VALUE "FileVersion", "1.1.0.0"
+      VALUE "InternalName", "inject32"
+      VALUE "LegalCopyright", "GPL-3.0-or-later"
+      VALUE "OriginalFilename", "inject32.exe"
+      VALUE "ProductName", "chimimouryou"
+      VALUE "ProductVersion", "1.1.0.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END
+
+1 24
+BEGIN
+  "<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?>"
+  "<assembly xmlns=""urn:schemas-microsoft-com:asm.v1"" manifestVersion=""1.0"">"
+  "<assemblyIdentity type=""win32"" name=""chimimouryou.inject32"" version=""1.1.0.0"" processorArchitecture=""x86""/>"
+  "<trustInfo xmlns=""urn:schemas-microsoft-com:asm.v3""><security><requestedPrivileges>"
+  "<requestedExecutionLevel level=""asInvoker"" uiAccess=""false""/>"
+  "</requestedPrivileges></security></trustInfo>"
+  "</assembly>"
+END

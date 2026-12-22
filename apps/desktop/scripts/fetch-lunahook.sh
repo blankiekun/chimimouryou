@@ -40,7 +40,9 @@ cp "$work/$root"/LICENSES/* "$out/licenses/"
 
 flags=(-municode -O2 -s -static)
 x86_64-w64-mingw32-gcc "${flags[@]}" -o "$out/chimihook.exe" "$here/native/chimihook.c" -lole32
-i686-w64-mingw32-gcc "${flags[@]}" -o "$out/inject32.exe" "$here/native/inject32.c"
+# Named, versioned and with its symbols (no -s): antivirus distrusts small anonymous injectors.
+i686-w64-mingw32-windres "$here/native/inject32.rc" -O coff -o "$work/inject32.res.o"
+i686-w64-mingw32-gcc -municode -O2 -static -o "$out/inject32.exe" "$here/native/inject32.c" "$work/inject32.res.o"
 # The scaled view's cursor answers in the game (native/chimicursor.c), for 64- and 32-bit games.
 x86_64-w64-mingw32-gcc -shared -O2 -s -static -o "$out/chimicursor64.dll" "$here/native/chimicursor.c"
 i686-w64-mingw32-gcc -shared -O2 -s -static -o "$out/chimicursor32.dll" "$here/native/chimicursor.c"
