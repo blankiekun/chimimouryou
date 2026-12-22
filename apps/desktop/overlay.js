@@ -20,6 +20,9 @@
 //   Shift from the game (`keepShift`), and Yomitan reads it off the mouse events. Not on Windows,
 //   where a key kept from the game is kept from those too.
 // Hidden while the game is minimized or not in front, except while its text box area is adjusted.
+//   On Windows that is see-through with the mouse passing by, not hide(): a window that can't take
+//   focus loses every mouse press once hidden and shown again (its page's inner window no longer gets
+//   the click, and Chromium has Windows drop it; touch and releases still arrive).
 // - Per game (`overlayMode` in native-games.json): Band shows the line on a background; Invisible
 //   draws it transparent on the game's own text (the page places it from a read of the game's
 //   frame, or shows nothing), so only lookups show, and it has no area. Input works the same.
@@ -81,6 +84,7 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
   let solid = false;
   let reading = false;
   let shiftKept = false;
+  let shown = false;
 
   const alive = () => win && !win.isDestroyed();
   const send = () =>
@@ -105,20 +109,23 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
     if (!alive()) return;
     const { width, height } = win.getBounds();
     const whole = editing || solid;
-    if (platform === 'win32') win.setIgnoreMouseEvents(!whole, { forward: true });
-    else if (whole || rects.length) win.setShape(whole ? [{ x: 0, y: 0, width, height }] : rects);
+    if (platform !== 'win32' && (whole || rects.length))
+      win.setShape(whole ? [{ x: 0, y: 0, width, height }] : rects);
     const show =
       editing || (game.width > 0 && game.active && !game.minimized && (whole || rects.length > 0));
-    if (show && !win.isVisible()) win.showInactive();
-    else if (!show && win.isVisible()) {
-      win.hide();
-      // Left with a popup open: `solid` would still take every click on the game when it is back.
-      if (solid) {
-        solid = false;
-        win.webContents.send('overlay-left');
-        if (platform === 'win32') win.setIgnoreMouseEvents(true, { forward: true });
-      }
+    if (show !== shown) {
+      shown = show;
+      if (platform === 'win32') win.setOpacity(show ? 1 : 0);
+      else if (!show) win.hide();
+      if (show && !win.isVisible()) win.showInactive();
     }
+    // Left with a popup open: `solid` would still take every click on the game when it is back.
+    if (!show && solid) {
+      solid = false;
+      win.webContents.send('overlay-left');
+    }
+    // Out of sight it gets no forwarded moves either: they would look words up over another window.
+    if (platform === 'win32') win.setIgnoreMouseEvents(!show || !whole, { forward: show });
     holdShift(show && reading);
   }
 
@@ -138,6 +145,7 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
       rects = [];
       solid = false;
       reading = false;
+      shown = false;
       win = new BrowserWindow({
         show: false,
         frame: false,
@@ -208,7 +216,7 @@ export function gameOverlay({ BrowserWindow, screen, url, preload, prepare, plat
      * these override-redirect X windows ignore it (made in order instead: scaler's `prepare`).
      */
     raise() {
-      if (alive() && win.isVisible()) win.moveTop();
+      if (alive() && shown) win.moveTop();
     },
 
     /**

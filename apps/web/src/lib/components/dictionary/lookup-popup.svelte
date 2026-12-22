@@ -63,7 +63,10 @@
 
   /** Selector of the elements whose text is scanned (e.g. `.book-content`) */
   export let scope: string;
-  /** Hover alone scans, whatever keys the profile's inputs ask for (the desktop overlay: games take them). */
+  /**
+   * Hover alone scans the page, whatever keys the profile's inputs ask for (the desktop overlay: games
+   * take them). In the popup the inputs keep their keys, or crossing it would replace the entry.
+   */
   export let plainHover = false;
   /** What Add to Anki's {screenshot} takes (the game frame, the manga page); none: empty */
   export let screenshot: ScreenshotSource | undefined = undefined;
@@ -167,7 +170,7 @@
   const scanner = new ScanInput({
     options: () =>
       $builtInLookups$ && profile
-        ? plainHover
+        ? plainHover && !pointerInPopup
           ? {
               ...profile.scanning,
               inputs: profile.scanning.inputs.map((input) => ({ ...input, include: '' }))
@@ -180,7 +183,11 @@
     inPopup: (target) => inPopup(target)
   });
 
+  /** The last pointer event was in the popup (a keydown's target says nothing about the pointer) */
+  let pointerInPopup = false;
+
   function onScanEvent(event: Event) {
+    if (event.type !== 'keydown') pointerInPopup = inPopup(event.target);
     if (event.type === 'pointerdown') pointerDown(event as PointerEvent);
     scanner.handle(event);
   }
