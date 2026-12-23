@@ -22,67 +22,36 @@
 // game skips through aren't marked read, or count as today's; what was read isn't there after a restart.
 // Artifact: script.png (/hook at the end) and script.json (what was measured).
 
-/* global document, indexedDB, localStorage, TextDecoder -- used inside page.evaluate */
-import { Buffer } from 'node:buffer';
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import {
+  addGame,
+  buildGame,
+  counted,
+  fail,
+  placeText,
+  startApp,
+  state,
+  step,
+  toSjis,
+  unique,
+  until,
+  wait
+} from './script-lib.mjs';
 
-const desktop = join(import.meta.dirname, '..');
-const { _electron } = createRequire(join(desktop, '../web/package.json'))('playwright');
 const root = process.env.E2E_DIR ?? mkdtempSync(join(tmpdir(), 'chimi-script-'));
 const gameDir = join(root, 'games', 'Test VN');
-const home = join(root, 'home');
 const title = 'テストVN';
-const step = (text) => console.log(`- ${text}`);
-const fail = (text) => {
-  throw new Error(text);
-};
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function until(what, check, ms = 60_000) {
-  let value;
-  for (const end = Date.now() + ms; Date.now() < end; await wait(200)) {
-    value = await check();
-    if (value) return value;
-  }
-  fail(`timed out: ${what}`);
-}
-
 rmSync(root, { recursive: true, force: true });
 mkdirSync(gameDir, { recursive: true });
-mkdirSync(home, { recursive: true });
-const runtime = join(root, 'runtime');
-mkdirSync(runtime, { mode: 0o700 });
 
-// Shift JIS from its decoder: Node only encodes UTF-8.
-const codes = new Map();
-const decoder = new TextDecoder('shift_jis');
-for (let high = 0x81; high < 0xeb; high += high === 0x9f ? 0x41 : 1)
-  for (let low = 0x40; low < 0xfd; low += 1) {
-    const char = decoder.decode(Uint8Array.of(high, low));
-    if (char.length === 1 && !codes.has(char)) codes.set(char, [high, low]);
-  }
-const toSjis = (text) => Buffer.from([...text].flatMap((c) => codes.get(c) ?? [c.charCodeAt(0)]));
-
-// Every line different, of common words: a seeded pick, so each run has the same script.
-let seed = 11;
-const pick = (list) => list[(seed = (seed * 48271) % 2147483647) % list.length];
-const line = () =>
-  `${pick(['私は', '彼は', '妹が', '先生も', '友人の'])}${pick(['昨日の', '静かな', '遠い町の', '古びた', '冬の'])}${pick(['教室で', '駅前に', '海辺を', '屋上から', '図書館へ'])}${pick(['小さな声を', '長い手紙を', '白い花を', '忘れた傘を', '約束の話を'])}${pick(['そっと見つけたのだ。', 'ずっと待っていたのだ。', 'また思い出したのだ。', 'ひとりで探していたのだ。', '急に信じたくなったのだ。'])}`;
-const unique = (count) => {
-  const lines = new Set();
-  while (lines.size < count) lines.add(line());
-  return [...lines];
-};
 const all = unique(1000);
 const opening = all.slice(0, 30);
 const files = {
   'aa_flashback.scr': [...all.slice(500, 700), ...opening, ...all.slice(700)],
   'bb_start.scr': [...opening, ...all.slice(30, 500)]
 };
-const counted = (text) => text.replace(/[^ぁ-ゖァ-ヺー一-鿿]/g, '').length;
 const shownLength = Object.values(files)
   .flat()
   .reduce((sum, text) => sum + counted(text), 0);
@@ -118,98 +87,24 @@ writeFileSync(
     `-1 1 once auto 6000 ${lastLine}`
   ].join('\n')
 );
-execFileSync('i686-w64-mingw32-gcc', [
-  '-municode',
-  '-mwindows',
-  '-O2',
-  '-s',
-  '-o',
-  join(gameDir, 'testvn.exe'),
-  join(import.meta.dirname, 'testvn.c'),
-  ...['-lole32', '-luuid', '-lwinmm', '-ldinput8', '-ldxguid']
-]);
+buildGame('testvn', gameDir);
 
-const start = () =>
-  _electron.launch({
-    executablePath: join(desktop, 'node_modules/electron/dist/electron'),
-    args: ['--no-sandbox', '--ozone-platform=x11', desktop],
-    env: {
-      ...process.env,
-      // Only the X display it was given, never the desktop's own Wayland session or sound.
-      WAYLAND_DISPLAY: '',
-      XDG_SESSION_TYPE: 'x11',
-      XDG_RUNTIME_DIR: runtime,
-      XDG_CONFIG_HOME: join(root, 'config'),
-      HOME: home,
-      // Nothing listens there and ALSA has only its null device: the run can't be heard.
-      PULSE_SERVER: `unix:${root}/no-sound`,
-      ALSA_CONFIG_PATH: join(root, 'silent.conf')
-    }
-  });
-writeFileSync(
-  join(root, 'silent.conf'),
-  'pcm.!default { type null }\nctl.!default { type null }\n'
-);
-/** The database's and the page's state */
-const state = (page) =>
-  page.evaluate(async (wanted) => {
-    const all = (name, store) =>
-      new Promise((resolve, reject) => {
-        const open = indexedDB.open(name);
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const request = open.result.transaction(store).objectStore(store).getAll();
-          request.onsuccess = () => {
-            open.result.close();
-            resolve(request.result);
-          };
-        };
-      });
-    const book = (await all('books', 'data')).find((each) => each.title === wanted);
-    const read = (await all('ttu-annotations', 'vnRead')).find((each) => each.title === wanted);
-    const today = (await all('books', 'statistic')).filter((each) => each.title === wanted);
-    return {
-      id: book?.id,
-      length: book?.characters,
-      read: read?.characters,
-      ranges: read?.script?.read,
-      today: today.reduce((sum, each) => sum + each.charactersRead, 0)
-    };
-  }, title);
-const placeText = (page) =>
-  page.evaluate(() => document.querySelector('.vp [role=status]')?.textContent.trim());
-
-let app = await start();
+let app = await startApp(root);
 const seen = [];
 try {
   let page = await app.firstWindow();
-  await page.waitForLoadState('load');
-  await app.evaluate(({ dialog }, picked) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] });
-  }, gameDir);
-  await page.evaluate(() => {
-    localStorage.setItem('storageChosen', '1');
-    localStorage.setItem('statisticsEnabled', '1');
-  });
-  await page.goto('http://127.0.0.1:41917/manage');
-  await page.getByTitle('Import books').click();
-  await page.getByRole('button', { name: 'Installed game…' }).click();
-  await page.getByRole('button', { name: 'Choose folder…' }).click();
-  await page.locator('.ng-program', { hasText: 'testvn.exe' }).click();
-  await page.locator('.ng-field input').fill(title);
-  await page.getByRole('button', { name: 'Add game' }).click();
-  await page.locator('.ng').waitFor({ state: 'detached' });
+  await addGame(app, page, gameDir, 'testvn', title);
   step('the game is in the library');
 
-  await page.goto(`http://127.0.0.1:41917/hook?native=${(await state(page)).id}`);
+  await page.goto(`http://127.0.0.1:41917/hook?native=${(await state(page, title)).id}`);
   // The title line is on for 12 s: time to pick its thread before the script starts.
   await page.locator('button', { hasText: titleLine }).first().click({ timeout: 180_000 });
   step('the text thread is picked');
   // Both files hold the opening, so its length is known before the place is.
-  const early = await until('the length', async () => (await state(page)).length, 180_000);
+  const early = await until('the length', async () => (await state(page, title)).length, 180_000);
   if (early !== shownLength) fail(`length ${early} during the opening, not ${shownLength}`);
   if ((await placeText(page))?.includes('is known')) fail('no length before the place was sure');
-  if ((await state(page)).ranges?.length) fail('read text is marked while two files fit');
+  if ((await state(page, title)).ranges?.length) fail('read text is marked while two files fit');
   step(`the length during the opening: ${early}`);
   // Read text is only marked once the opening is over: its lines fit both files.
   await until(
@@ -230,14 +125,14 @@ try {
   step(`the place, after ${shownLines} lines: ${seen.join(' / ')}`);
 
   const chars = (lines) => lines.reduce((sum, text) => sum + counted(text), 0);
-  await until('the length', async () => (await state(page)).length);
+  await until('the length', async () => (await state(page, title)).length);
   // The last line comes within the hook's 500 ms of the skipped ones, so in one text with them.
   const flewPast = [...skippedLines, lastLine];
   const today = chars([titleLine, ...readLines]);
   const settled = await until(
     'the skipped lines',
     async () => {
-      const now = await state(page);
+      const now = await state(page, title);
       const sum = now.ranges?.reduce((total, [from, to]) => total + to - from, 0) ?? 0;
       return sum >= chars([...readLines, ...flewPast]) ? { ...now, sum } : undefined;
     },
@@ -261,10 +156,10 @@ try {
       .join('\n')
   );
 
-  app = await start();
+  app = await startApp(root);
   page = await app.firstWindow();
   await page.waitForURL(/^http/);
-  const after = await state(page);
+  const after = await state(page, title);
   if (JSON.stringify(after.ranges) !== JSON.stringify(settled.ranges))
     fail('what was read is gone after a restart');
   step('kept after a restart');
@@ -273,7 +168,7 @@ try {
   const flashback = await until(
     'the flashback told from the opening',
     async () => {
-      const now = await state(page);
+      const now = await state(page, title);
       const marked = now.ranges
         .filter(([from]) => from < flashbackEnd)
         .reduce((sum, [from, to]) => sum + to - from, 0);
@@ -288,7 +183,7 @@ try {
 } catch (error) {
   const page = app.windows()[0];
   if (!page) throw error;
-  console.log(JSON.stringify(await state(page)));
+  console.log(JSON.stringify(await state(page, title)));
   console.log((await page.locator('.hook-text li').allTextContents()).slice(-12).join('\n'));
   throw error;
 } finally {

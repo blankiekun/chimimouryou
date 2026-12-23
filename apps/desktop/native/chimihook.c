@@ -3,13 +3,15 @@
 // text line as one JSON object per line on stdout (UTF-8). A separate program from the desktop app
 // (it loads the GPL-3.0 LunaHost64.dll in-process), like the bundled Yomitan.
 //
-// Usage: chimihook.exe [--locale] [--no-hook] [--audio <pipe>] <game.exe>
+// Usage: chimihook.exe [--locale] [--no-hook] [--script <dir>] [--audio <pipe>] <game.exe>
 //        chimihook.exe [--audio <pipe>] --attach <pid>
 //        chimihook.exe --list
 //   --locale  start the game through Locale Remulator (LRProc.exe, LGPL-3.0, beside this exe) with
 //             its "Run in Japanese" profile (Windows: Shift JIS games on any system locale).
 //   --no-hook start the game but load no LunaHook (the reader hooks it with their own tool):
 //             window, input, audio and exit messages as usual, no text.
+//   --script  load chimiscript32/64.dll into the game, which reads the game's packed script into the
+//             folder <dir> (native/chimiscript.c); the game stands still meanwhile.
 //   --audio   Windows: record the game's sound (its process tree; Windows 10 2004+, else the whole
 //             system) as PCM s16le mono 24 kHz into the named pipe <pipe>, for Anki clips.
 //   --attach  hook a game that is already running, process <pid>, then as for one started here.
@@ -32,7 +34,8 @@
 // shows, title bar included; active: it is the foreground window), "input" (a click on the game's
 // window or a key pressed while it is in front, not modifiers or key repeats: where Anki clips
 // start; low-level hooks, which may not fire under every Wine), "audio" {mode:
-// "process" | "system" | "none"} (with --audio) and "exit" last.
+// "process" | "system" | "none"} (with --audio), "script" {state: "reading" | "done" | "none"} (with
+// --script) and "exit" last.
 // LunaHost64.dll, LunaHook32/64.dll and inject32.exe sit next to it. Same under Wine and Windows.
 #include <initguid.h>
 #include <windows.h>
@@ -123,9 +126,9 @@ static BOOL inject64(HANDLE proc, const wchar_t *dll) {
   return code != 0;
 }
 
-static BOOL run(wchar_t *cmd, const wchar_t *cwd, PROCESS_INFORMATION *pi) {
+static BOOL run(wchar_t *cmd, const wchar_t *cwd, DWORD flags, PROCESS_INFORMATION *pi) {
   STARTUPINFOW si = {sizeof si};
-  return CreateProcessW(NULL, cmd, NULL, NULL, FALSE, 0, NULL, cwd, &si, pi);
+  return CreateProcessW(NULL, cmd, NULL, NULL, FALSE, flags, NULL, cwd, &si, pi);
 }
 
 // The game LRProc.exe started (LRProc exits right after): the newest process running <game> that
@@ -271,7 +274,7 @@ static DWORD cursorPid; // the game process chimicursor was loaded into
 
 
 static BOOL inject64(HANDLE proc, const wchar_t *dll);
-static BOOL run(wchar_t *cmd, const wchar_t *cwd, PROCESS_INFORMATION *pi);
+static BOOL run(wchar_t *cmd, const wchar_t *cwd, DWORD flags, PROCESS_INFORMATION *pi);
 
 /** LoadLibraryW of <name>32.dll or <name>64.dll from hookDir in process `pid` (by its bitness). */
 static BOOL injectInto(DWORD pid, const wchar_t *name, BOOL *wow) {
@@ -285,7 +288,7 @@ static BOOL injectInto(DWORD pid, const wchar_t *name, BOOL *wow) {
     // A 32-bit game: a 32-bit helper finds its kernel32's LoadLibraryW, and the DLL beside it.
     swprintf(cmd, 2048, L"\"%ls\\inject32.exe\" %lu %ls", hookDir, pid, name);
     PROCESS_INFORMATION p2;
-    ok = run(cmd, NULL, &p2);
+    ok = run(cmd, NULL, 0, &p2);
     if (ok) { WaitForSingleObject(p2.hProcess, 15000); DWORD c = 1; GetExitCodeProcess(p2.hProcess, &c); ok = c == 0; }
   }
   CloseHandle(proc);
@@ -569,11 +572,25 @@ static DWORD WINAPI recordAudio(LPVOID pipeName) {
   return 0;
 }
 
+// --script: tells when chimiscript starts reading and when it has finished (its files in <dir>).
+static DWORD WINAPI watchScript(LPVOID dir) {
+  static const char *const files[] = {"list.txt", "done", "none"}, *const states[] = {"reading", "done", "none"};
+  for (BOOL said = FALSE;; Sleep(200)) {
+    for (int i = said ? 1 : 0; i < 3; i++) {
+      wchar_t path[MAX_PATH + 16]; swprintf(path, MAX_PATH + 16, L"%ls\\%hs", (wchar_t *)dir, files[i]);
+      if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) continue;
+      EnterCriticalSection(&out); printf("{\"type\":\"script\",\"state\":\"%s\"}\n", states[i]); fflush(stdout); LeaveCriticalSection(&out);
+      if (i) return 0;
+      said = TRUE;
+    }
+  }
+}
+
 int wmain(int argc, wchar_t **argv) {
   // Window places in real pixels: without it Windows gives them divided by the display's scale.
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   int arg = 1;
-  BOOL locale = FALSE, hook = TRUE; wchar_t *audioPipe = NULL; DWORD attach = 0;
+  BOOL locale = FALSE, hook = TRUE; wchar_t *audioPipe = NULL, *script = NULL; DWORD attach = 0;
   if (argc == 2 && !wcscmp(argv[1], L"--list")) {
     int n = 0;
     printf("{\"type\":\"windows\",\"list\":[");
@@ -584,12 +601,13 @@ int wmain(int argc, wchar_t **argv) {
   for (; arg < argc - 1; arg++) {
     if (!wcscmp(argv[arg], L"--locale")) locale = TRUE;
     else if (!wcscmp(argv[arg], L"--no-hook")) hook = FALSE;
+    else if (!wcscmp(argv[arg], L"--script") && arg + 2 < argc) script = argv[++arg];
     else if (!wcscmp(argv[arg], L"--audio") && arg + 2 < argc) audioPipe = argv[++arg];
     else if (!wcscmp(argv[arg], L"--attach") && arg + 2 == argc) attach = wcstoul(argv[++arg], NULL, 10);
     else break;
   }
   if (attach ? arg != argc : arg != argc - 1) {
-    fprintf(stderr, "usage: chimihook [--locale] [--no-hook] [--audio pipe] game.exe | [--audio pipe] --attach pid | --list\n");
+    fprintf(stderr, "usage: chimihook [--locale] [--no-hook] [--script dir] [--audio pipe] game.exe | [--audio pipe] --attach pid | --list\n");
     return 2;
   }
   InitializeCriticalSection(&out);
@@ -614,6 +632,8 @@ int wmain(int argc, wchar_t **argv) {
     GetFullPathNameW(argv[arg], MAX_PATH, game, NULL);
     wcscpy(gameDir, game); *wcsrchr(gameDir, L'\\') = 0;
   }
+  BOOL wow;
+  if (script) SetEnvironmentVariableW(L"CHIMI_SCRIPT_DIR", script); // the game inherits it
   if (attach) {
     proc = OpenProcess(PROCESS_ALL_ACCESS, FALSE, attach);
     if (!proc) { fail("The game isn't running any more", GetLastError()); return 1; }
@@ -621,14 +641,16 @@ int wmain(int argc, wchar_t **argv) {
   } else if (locale) {
     swprintf(cmd, 2048, L"\"%ls\\LRProc.exe\" " LR_JAPANESE L" \"%ls\"", dir, game);
     PROCESS_INFORMATION lr;
-    if (!run(cmd, gameDir, &lr)) { fail("Locale Remulator didn't start", GetLastError()); return 1; }
+    if (!run(cmd, gameDir, 0, &lr)) { fail("Locale Remulator didn't start", GetLastError()); return 1; }
     CloseHandle(lr.hThread); CloseHandle(lr.hProcess);
     proc = findGame(game, since, &pid);
     if (!proc) { fail("The game didn't start through Locale Remulator", 0); return 1; }
+    if (script) injectInto(pid, L"chimiscript", &wow);
   } else {
     PROCESS_INFORMATION pi;
     swprintf(cmd, 2048, L"\"%ls\"", game);
-    if (!run(cmd, gameDir, &pi)) { fail("The game didn't start", GetLastError()); return 1; }
+    if (!run(cmd, gameDir, script ? CREATE_SUSPENDED : 0, &pi)) { fail("The game didn't start", GetLastError()); return 1; }
+    if (script) { injectInto(pi.dwProcessId, L"chimiscript", &wow); ResumeThread(pi.hThread); }
     CloseHandle(pi.hThread); proc = pi.hProcess; pid = pi.dwProcessId;
   }
   gamePid = pid;
@@ -641,8 +663,11 @@ int wmain(int argc, wchar_t **argv) {
     WaitForInputIdle(proc, 5000);
     Sleep(300);
     proc = follow(proc, since);
+    // A launcher handed over: the game itself, a little late.
+    if (script && pid != gamePid) injectInto(gamePid, L"chimiscript", &wow);
     pid = gamePid;
   }
+  if (script) CloseHandle(CreateThread(NULL, 0, watchScript, script, 0, NULL));
 
   if (hook) ((PidFn)GetProcAddress(host, "Luna_ConnectProcess"))(pid);
   if (hook && ((NeedFn)GetProcAddress(host, "Luna_CheckIfNeedInject"))(pid)) {

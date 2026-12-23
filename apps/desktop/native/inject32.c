@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// 32-bit side of chimihook: inject32 <pid> LunaHook|chimicursor loads <name>32.dll, from this exe's
-// own folder, in the 32-bit game <pid>. Only those two DLLs, so nothing else can use it to load its
+// 32-bit side of chimihook: inject32 <pid> LunaHook|chimicursor|chimiscript loads <name>32.dll, from this exe's
+// own folder, in the 32-bit game <pid>. Only those DLLs, so nothing else can use it to load its
 // own (which also makes it look less like malware to antivirus). Exit 0 = loaded.
 #include <windows.h>
 #include <stdlib.h>
 #include <wchar.h>
 
-static const wchar_t *const names[] = {L"LunaHook", L"chimicursor"};
+static const wchar_t *const names[] = {L"LunaHook", L"chimicursor", L"chimiscript"};
 
 int wmain(int argc, wchar_t **argv) {
   const wchar_t *name = NULL;
   if (argc != 3) return 2;
-  for (int i = 0; i < 2; i++) if (!wcscmp(argv[2], names[i])) name = names[i];
+  for (int i = 0; i < 3; i++) if (!wcscmp(argv[2], names[i])) name = names[i];
   if (!name) return 2;
 
   wchar_t dll[MAX_PATH + 32];

@@ -46,6 +46,8 @@ export type NativeMessage =
   /** A hook code inserted from /hook: whether LunaHook took it */
   | { type: 'hookcode'; ok: boolean; code: string }
   | { type: 'connect' | 'disconnect'; pid: number }
+  /** The game reads its packed script out (`options` readScript): it stands still while `reading` */
+  | { type: 'script'; state: 'reading' | 'done' | 'none' }
   | { type: 'exit' };
 
 export type LaunchResult =
@@ -147,11 +149,14 @@ export interface DesktopGames {
     folder?: string
   ): Promise<{ folder: string; running: boolean; messages: NativeMessage[] } | undefined>;
   onHook(callback: (message: NativeMessage) => void): () => void;
-  /** Per-game options on this computer (undefined when not linked); `launchOnly`: no LunaHook */
+  /**
+   * Per-game options on this computer (undefined when not linked); `launchOnly`: no LunaHook;
+   * `readScript`: at its next start the game reads its packed script out, once
+   */
   options(
     folder: string,
-    changes?: { launchOnly?: boolean }
-  ): Promise<{ launchOnly: boolean } | undefined>;
+    changes?: { launchOnly?: boolean; readScript?: boolean }
+  ): Promise<{ launchOnly: boolean; readScript: boolean } | undefined>;
   /**
    * Start Anki with games, on this computer: `on`, whether `url` (AnkiConnect's address) is this
    * computer, what would start (`command`, none when not found) and where it was looked for
