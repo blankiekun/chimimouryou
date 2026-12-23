@@ -23,7 +23,12 @@ function getRawCharacterCount(node: Node) {
 
 /** Characters of a string as counted for bookmarks and statistics. */
 export function countTextCharacters(text: string) {
-  return countUnicodeCharacters(text.replace(isNotJapaneseRegex, ''));
+  return countUnicodeCharacters(countedText(text));
+}
+
+/** The characters of a string that are counted, the rest left out. */
+export function countedText(text: string) {
+  return text.replace(isNotJapaneseRegex, '');
 }
 
 /** Whether a single character (code point) counts towards character counts. */

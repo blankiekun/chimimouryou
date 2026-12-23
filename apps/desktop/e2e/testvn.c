@@ -211,7 +211,7 @@ static void paint(HWND hwnd) {
 // (after ms). Every scene's text goes through drawLine (one TextOutW thread). A line "music 1"
 // picks the other music (the held-out bank's).
 typedef struct { int voice, cut, type, autoMs; wchar_t text[128]; } Scene;
-static Scene scenes[64];
+static Scene scenes[128];
 static int sceneCount = 0, typed = 0, musicKind = 0;
 static HWAVEOUT bgmOut, voiceOut;
 static WAVEHDR bgmHdr, voiceHdr;
@@ -223,7 +223,7 @@ static int loadScenes(void) {
   FILE *f = _wfopen(L"scenes.txt", L"rb");
   if (!f) return 0;
   char line[1024];
-  while (sceneCount < 64 && fgets(line, sizeof line, f)) {
+  while (sceneCount < 128 && fgets(line, sizeof line, f)) {
     Scene *sc = &scenes[sceneCount];
     char draw[16], adv[16]; int used = 0;
     if (sscanf(line, "music %d", &musicKind) == 1) continue;

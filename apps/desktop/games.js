@@ -36,6 +36,7 @@ import { gameMedia } from './game-media.js';
 import { gameHotkeys, hotkeySettings } from './hotkeys.js';
 import { gameOverlay, overlayMode, overlaySettings } from './overlay.js';
 import { gameScale, gameScaler } from './scaler.js';
+import { scanScript } from './script-scan.js';
 import { findProton, fontReplacements, protonCommand, protonEnv } from './proton.js';
 
 /** Programs listed last when a folder is picked: setup and settings tools, not the game. */
@@ -1258,6 +1259,15 @@ export function registerGames({
     delete games[folder];
     ctx.store = { ...ctx.store, games };
     save(ctx);
+  });
+  // The game's own script for /hook, read anew each time: a patched game is never out of date.
+  handle('games-script', async (event, folder) => {
+    const game = Object.hasOwn(ctx.store.games, folder) ? ctx.store.games[folder] : undefined;
+    if (!game) return undefined;
+    const started = Date.now();
+    const script = await scanScript(game.installDir);
+    log(`script: ${script ? `${script.files.length} files` : 'none'}, ${Date.now() - started} ms`);
+    return script;
   });
   handle('games-list', async () => ({
     platform,

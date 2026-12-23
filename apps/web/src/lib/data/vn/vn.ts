@@ -76,6 +76,8 @@ export interface VnRead {
   pages: string[];
   /** Characters counted, the reading position */
   characters: number;
+  /** What was read of the game's own script (vn-script.ts), good for the script with this id */
+  script?: { id: string; read: [number, number][]; at?: number };
 }
 
 export type VnLine = { text: string; ruby?: string }[];

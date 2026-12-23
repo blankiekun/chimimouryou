@@ -86,6 +86,8 @@
   import { isVn, vnInfo } from '$lib/data/vn/vn';
   import { findVnLength, saveVnLength } from '$lib/data/vn/vn-length';
   import { saveVnHook, syncVnHook } from '$lib/data/vn/vn-hook-sync';
+  import VnPlace from '$lib/components/vn/vn-place.svelte';
+  import { ScriptFollower, VnScript, mergeRanges, type ScriptPlace } from '$lib/data/vn/vn-script';
   import MessageDialog from '$lib/components/message-dialog.svelte';
   import { goto } from '$app/navigation';
   import { VnSaveSync } from '$lib/data/vn/vn-save-store';
@@ -184,7 +186,14 @@
   let libraryTitles = $state<string[]>([]);
   const linked = $derived(libraryTitles.includes(title.trim()));
   /** A counted line while its title's link is being looked up, with the hook's own count. */
-  type HeldLine = { text: string; at: number; seconds: number; characters: number };
+  type HeldLine = {
+    text: string;
+    at: number;
+    seconds: number;
+    characters: number;
+    /** Flew past in the game's skip mode */
+    skipped: boolean;
+  };
   /**
    * One title's link: a library VN's lines count in its progress and statistics (`saver`, as on
    * /v), any other title's in the immersion log. Until `done`, its lines wait in `held`.
@@ -193,6 +202,11 @@
     name: string;
     held: HeldLine[];
     saver?: VnReadingSaver;
+    /** Follows the lines in the game's own script, when its files here hold one (desktop app) */
+    follower?: ScriptFollower;
+    /** Lines from before the script was read */
+    unplaced: string[];
+    scriptDone?: boolean;
     started: boolean;
     done: boolean;
   };
@@ -200,6 +214,10 @@
   let current: BookLink | undefined;
   /** The linked book's place: characters read of its length (0: not known, so no percentage) */
   let place = $state<{ read: number; total: number }>();
+  /** The current title's place in its script; the script itself is too big to be reactive */
+  let scriptPlace = $state<ScriptPlace>();
+  let follower = $state.raw<ScriptFollower>();
+  let placedLines = 0;
   let findingLength = $state(false);
   let lengthNote = $state('');
 
@@ -207,6 +225,80 @@
     const saver = current?.saver;
 
     place = saver && { read: saver.reading.read.characters, total: saver.book.characters };
+    scriptPlace = current?.follower?.place;
+    follower = current?.follower;
+  }
+
+  /** Reads the game's script from its files, then places what was read so far in it. */
+  async function openScript(link: BookLink) {
+    const { saver } = link;
+    const folder = saver && vnInfo(saver.book).folder;
+
+    if (!saver || !folder || !games) return;
+
+    const found = await games.script(folder);
+
+    if (!found) return;
+
+    const script = new VnScript(found);
+    const { read } = saver.reading;
+    const kept = read.script?.id === script.id ? read.script : undefined;
+
+    link.follower = new ScriptFollower(
+      script,
+      mergeRanges(kept?.read ?? script.recover(read.pages)),
+      kept?.at
+    );
+    link.unplaced.splice(0).forEach((text) => followLine(link, text));
+    keepPlace(link);
+    await saveScriptLength(link);
+  }
+
+  function followLine(link: BookLink, text: string) {
+    if (!link.follower) {
+      link.unplaced.push(text);
+      return;
+    }
+    if (!link.follower.add(text)) return;
+    placedLines += 1;
+    keepPlace(link);
+    // Settles as more is read; the first lines may still be few.
+    if (placedLines % 20 === 0) saveScriptLength(link).catch((error) => logger.warn(error.message));
+  }
+
+  /** What was read of the script goes with the book's reading; progress never goes back. */
+  function keepPlace({ saver, follower }: BookLink) {
+    if (!saver || !follower) return;
+
+    const { reading } = saver;
+
+    if (reading.read.script?.read !== follower.read || reading.read.script.at !== follower.at) {
+      reading.read.script = { id: follower.script.id, read: follower.read, at: follower.at };
+      reading.read.characters = Math.max(reading.read.characters, follower.characters);
+      reading.dirty = true;
+      saver.changed();
+    }
+    showPlace();
+  }
+
+  function goToPlace(at: number) {
+    current?.follower?.goTo(at);
+    showPlace();
+  }
+
+  function markEarlier() {
+    if (!current?.follower) return;
+    current.follower.markEarlier();
+    keepPlace(current);
+  }
+
+  /** The script's own length, in place of Jiten's count or none. */
+  async function saveScriptLength({ saver, follower }: BookLink) {
+    const length = follower?.length;
+
+    if (!saver || !length || length === saver.book.characters) return;
+    saver.book = (await saveVnLength(saver.book.title, length)) ?? saver.book;
+    showPlace();
   }
 
   /** Jiten's count for the linked game, on the player's click. */
@@ -233,11 +325,19 @@
   }
 
   $effect(() => {
-    const link: BookLink = { name: title.trim(), held: [], started: false, done: false };
+    const link: BookLink = {
+      name: title.trim(),
+      held: [],
+      unplaced: [],
+      started: false,
+      done: false
+    };
     const previous = current;
 
     current = link;
     place = undefined;
+    scriptPlace = undefined;
+    placedLines = 0;
     lengthNote = '';
     if (previous?.done) leaveLink(previous);
     // Native play's title is known at launch; a typed one is looked up once typing stops.
@@ -265,11 +365,19 @@
     link.done = true;
     link.held.splice(0).forEach((line) => countLine(link, line));
     if (link !== current) leaveLink(link);
-    else reportActivity();
+    else {
+      reportActivity();
+      openScript(link)
+        .catch((error) => logger.warn(`Couldn't read the game's script: ${error.message}`))
+        .finally(() => {
+          link.unplaced = [];
+          link.scriptDone = true;
+        });
+    }
   }
 
   /** Counts a line toward the link's book, or in the immersion log under its title. */
-  function countLine(link: BookLink, { text, at, seconds, characters }: HeldLine) {
+  function countLine(link: BookLink, { text, at, seconds, characters, skipped }: HeldLine) {
     const { saver } = link;
 
     if (saver) {
@@ -277,13 +385,14 @@
       saver.reading.lastTextTime = at - seconds * 1000;
       const added = saver.reading.add(
         text,
-        false,
+        skipped,
         false,
         { statistics: $statisticsEnabled$, startDayHours: $startDayHoursForTracker$ },
         at
       );
 
       if (added) saver.changed();
+      if (link.follower || !link.scriptDone) followLine(link, text);
     } else {
       if (characters) vnLines.add($startDayHoursForTracker$, at);
       if (!$statisticsEnabled$) return;
@@ -797,11 +906,17 @@
       return;
     }
 
+    // The game's skip mode: read before, not now. Hooks send what comes without a pause as one
+    // text, and no page is this long.
+    // shortcut: a skip of only a few lines counts as reading; tell by the game's skip key if it matters.
+    const skipped = !!current?.follower && count.characters > 600;
+
+    if (skipped) count.characters = 0;
     sessionCharacters += count.characters;
     sessionSeconds += count.seconds;
     if (count.characters) sessionLines += 1;
     // Each line at once: a closed tab loses nothing.
-    const held = { text, at, seconds: count.seconds, characters: count.characters };
+    const held = { text, at, seconds: count.seconds, characters: count.characters, skipped };
 
     if (current && !current.done) current.held.push(held);
     else if (current) countLine(current, held);
@@ -1054,6 +1169,9 @@
               {/if}
             </p>
             {#if lengthNote}<p class="hook-hint" role="status">{lengthNote}</p>{/if}
+            {#if scriptPlace && follower}
+              <VnPlace {follower} place={scriptPlace} ongoto={goToPlace} onearlier={markEarlier} />
+            {/if}
           {/if}
           {#if !$statisticsEnabled$}
             <p class="hook-hint">{$t$('hook.statisticsOff')}</p>

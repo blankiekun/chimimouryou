@@ -31,6 +31,7 @@
       "scaled.html",
       "scaled.js",
       "scaled-preload.cjs",
+      "script-scan.js",
       "proton.js",
       "recovery.js",
       "mihon.js",
