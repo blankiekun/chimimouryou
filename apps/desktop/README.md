@@ -293,7 +293,7 @@ e2e/native-vn.e2e.mjs` runs the whole flow through this path with stand-in scrip
 `.github/workflows/release.yml` builds the standalone edition once (with Yomitan), packages it on
 GitHub's Linux, Windows and macOS runners with the tag's version (`--publish never`), and attaches the
 installers and electron-updater's `latest*.yml` to the tag's release (making the release if it doesn't
-exist yet). CI packages an unpacked Linux build when `apps/desktop` changes.
+exist yet); macOS on its own, so a late runner doesn't hold up Windows and Linux. CI packages an unpacked Linux build when `apps/desktop` changes.
 
 ## Google Drive client
 

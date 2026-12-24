@@ -45,7 +45,7 @@ jobs:
           if grep -qE '^(apps/desktop/|pnpm-lock\.yaml|\.github/workflows/)' changed.txt; then
             echo desktop=true >> "$GITHUB_OUTPUT"
           fi
-          if grep -qE '^(apps/android/|apps/mihon-host/(core|android-compat|gradle)/|apps/web/src/lib/data/standalone/(android-drive|android-bars|native-save)\.ts|pnpm-lock\.yaml|\.github/workflows/)' changed.txt; then
+          if grep -qE '^(apps/android/|apps/mihon-host/(core|android-compat|gradle)/|apps/web/src/lib/data/standalone/(android-drive|android-bars|native-save)\.ts|scripts/gradle-retry\.sh|pnpm-lock\.yaml|\.github/(actions|workflows)/)' changed.txt; then
             echo android=true >> "$GITHUB_OUTPUT"
           fi
 
@@ -269,7 +269,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
+
+      - name: Restore the Gradle downloads
+        uses: ./.github/actions/gradle-cache
 
       - name: Build the standalone edition
         run: |
@@ -294,7 +296,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.0' > /dev/null
           pnpm exec cap sync android
           # The address fences (PublicAddressPluginTest, GuardTest) run here too.
-          cd android && ./gradlew --no-daemon assembleGithubDebug testGithubDebugUnitTest :mihon-core:test
+          cd android && bash ../../../scripts/gradle-retry.sh assembleGithubDebug testGithubDebugUnitTest :mihon-core:test
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
