@@ -29,16 +29,17 @@ typedef uint32_t v4 __attribute__((vector_size(16)));
 #define SP(c) (c)->Esp
 #define NARG 9
 #endif
-#define P 4096
+#define PG 4096
 static WCHAR dir[MAX_PATH];
-static FILE *lg;
+static FILE *log_file;
 static CRITICAL_SECTION cs;
-static volatile int wbusy;
-static DWORD worker, wtid;
+static volatile int watchdog_busy;
+static DWORD watchdog_id, game_thread;
 static DWORD t0;
 static volatile int armed, busy, done;
-#define LOG(...) \
-  (fprintf(lg, "%6lu ", GetTickCount() - t0), fprintf(lg, __VA_ARGS__), fputc('\n', lg), fflush(lg))
+#define LOG(...)                                                                    \
+  (fprintf(log_file, "%6lu ", GetTickCount() - t0), fprintf(log_file, __VA_ARGS__), \
+   fputc('\n', log_file), fflush(log_file))
 // Windows' own text functions (lstrcpyn, MultiByteToWideChar) are what LunaHook hooks: the names
 // this DLL handles would come up as the game's lines.
 static void copy_text(char *to, const char *from, int size) {
@@ -88,13 +89,12 @@ typedef struct {
   int len, hits, named[NARG], tries[NARG], dead, good[NARG];
   char bad[NARG][8];
   short ar[4];
-  int nar, once;
+  int nareas, once;
   char last[40];
 } Bp;
 static Bp bp[1200];
 static int nbp;
 static __thread Bp *rearm;
-static BYTE *tried;
 static void put(BYTE *a, BYTE v) {
   *(volatile BYTE *)a = v;
   FlushInstructionCache(GetCurrentProcess(), a, 1);
@@ -162,20 +162,21 @@ static void modules(void) {
   }
   nmod = k;
 }
-static int own(W a) {
+static int in_game(W a) {
   for (int i = 0; i < nmod; i++)
     if (a > mod[i].lo && a < mod[i].hi) return 1;
   return 0;
 }
-static void ret(W r) {
+/** Puts a breakpoint on the call that returns to r, if the game's own code holds one. */
+static void site_of(W r) {
   BYTE c[8];
-  if (!own(r - 8)) return;
+  if (!in_game(r - 8)) return;
   memcpy(c + 1, (void *)(r - 7), 7);
   int l = 0;  // the call before a return address, the long forms first; c[8-l] is its first byte
 #define M(l) (c[8 - (l) + 1])
   if (c[3] == 0xe8) {
     W t = r + *(int *)(c + 4);
-    if (own(t)) l = 5;
+    if (in_game(t)) l = 5;
   }
   if (!l && c[2] == 0xff && (M(6) == 0x15 || ((M(6) & 0xf8) == 0x90 && M(6) != 0x94))) l = 6;
   if (!l && c[5] == 0xff && (M(3) & 0xf8) == 0x50 && M(3) != 0x54) l = 3;
@@ -203,7 +204,7 @@ static void frames(CONTEXT *c) {
       x.Rip = q;
       x.Rsp += 8;
     }
-    ret(x.Rip);
+    site_of(x.Rip);
   }
 #else
   DWORD v[2048], k = 2048;
@@ -216,14 +217,14 @@ static void frames(CONTEXT *c) {
       while (k > 64 && !rd((void *)c->Esp, v, k * 4)) k -= 64;
   }
   for (DWORD i = 0, n = 0; i < k && n < 40; i++)
-    if (own(v[i])) {
+    if (in_game(v[i])) {
       int o = nbp;
-      ret(v[i]);
+      site_of(v[i]);
       n += nbp > o || 1;
     }
   DWORD b = c->Ebp, f[2];
   for (int i = 0; i < 48 && rd((void *)b, f, 8); i++) {
-    ret(f[1]);
+    site_of(f[1]);
     if (f[0] <= b) break;
     b = f[0];
   }
@@ -258,7 +259,7 @@ static int str(W p, Name *o) {
   SIZE_T g = 0;
   ReadProcessMemory(GetCurrentProcess(), (void *)p, b, 520, &g);
   if (g < 520) {
-    g = P - (p & (P - 1));
+    g = PG - (p & (PG - 1));
     if (g >= 520 || !rd((void *)p, b, g)) return 0;
   }
   b[g - 1] = 0;
@@ -361,7 +362,7 @@ static int same(const char *a, const char *b) {
 }
 static char arch[64][MAX_PATH];
 static int isarch(Bp *b, const char *s) {
-  for (int i = 0; i < b->nar; i++)
+  for (int i = 0; i < b->nareas; i++)
     if (same(tail(arch[b->ar[i]]), tail(s))) return 1;
   return 0;
 }
@@ -398,12 +399,12 @@ static int len8(const BYTE *p, const BYTE *e) {
   }
   return p + i < e && !p[i] && i >= 3 ? i : 0;
 }
-static char *alt_[4000];
-static int nalt;
+static char *strays[4000];
+static int nstrays;
 static void stray(const char *s) {
-  for (int i = 0; i < nalt; i++)
-    if (same(alt_[i], s)) return;
-  if (nalt < 4000) alt_[nalt++] = _strdup(s);
+  for (int i = 0; i < nstrays; i++)
+    if (same(strays[i], s)) return;
+  if (nstrays < 4000) strays[nstrays++] = _strdup(s);
 }
 static void byext(const BYTE *b, SIZE_T n, const char *x, int enc) {
   int l = strlen(x);
@@ -482,15 +483,15 @@ typedef struct {
   W page;
   uint32_t h;
   BYTE *old;
-} Pg;
-static Pg *pg;
-static uint32_t cap = 1 << 21;
-static W mine[16][2];
-static int nmine;
-static Pg *slot(W p) {
-  uint32_t i = (uint32_t)((p >> 12) * 2654435761u) & (cap - 1);
-  while (pg[i].page && pg[i].page != p) i = (i + 1) & (cap - 1);
-  return pg + i;
+} Page;
+static Page *pages;
+static uint32_t pages_cap = 1 << 21;
+static W own_memory[16][2];
+static int nown_memory;
+static Page *slot(W p) {
+  uint32_t i = (uint32_t)((p >> 12) * 2654435761u) & (pages_cap - 1);
+  while (pages[i].page && pages[i].page != p) i = (i + 1) & (pages_cap - 1);
+  return pages + i;
 }
 static uint32_t hash(const BYTE *b) {
   v4 h = {1, 2, 3, 4}, g = {5, 6, 7, 8};
@@ -502,7 +503,7 @@ static uint32_t hash(const BYTE *b) {
   h = (h << 3) ^ g;
   return h[0] ^ (h[1] * 3) ^ (h[2] * 5) ^ (h[3] * 7);
 }
-static int japd(const BYTE *b, const BYTE *o, int n) {
+static int new_kana(const BYTE *b, const BYTE *o, int n) {
 #define NEW(k) (!o || memcmp(b + i, o + i, k))
   int s = 0, u = 0, w = 0;
   for (int i = 0; i + 5 < n; i++) {
@@ -520,47 +521,32 @@ static int japd(const BYTE *b, const BYTE *o, int n) {
   }
   return s > u ? (s > w ? s : w) : (u > w ? u : w);
 }  // two kana in a row: pictures have single ones by chance
-static int jap(const BYTE *b, int n) { return japd(b, 0, n); }
+static int count_kana(const BYTE *b, int n) { return new_kana(b, 0, n); }
 typedef struct {
   W a;
   int n, j;
 } Area;
 static Area area[4096];
-static int nar;
-static BYTE *spare;
-static SIZE_T nspare;
-static BYTE *copy(void) {
-  if (nspare < P) {
-    spare = VirtualAlloc(0, 4 << 20, MEM_COMMIT | MEM_RESERVE, PAGE_READONLY);
-    DWORD o;
-    VirtualProtect(spare, 4 << 20, PAGE_READWRITE, &o);
-    nspare = 4 << 20;
-  }
-  BYTE *r = spare;
-  spare += P;
-  nspare -= P;
-  return r;
-}
+static int nareas;
 static int ours(W a) {
-  for (int i = 0; i < nmine; i++)
-    if (a >= mine[i][0] && a < mine[i][1]) return 1;
-  Pg *q;
+  for (int i = 0; i < nown_memory; i++)
+    if (a >= own_memory[i][0] && a < own_memory[i][1]) return 1;
   return 0;
 }
 static BYTE *arena;
 static SIZE_T narena;
-static BYTE *copy2(void) {
-  if (narena + P > (sizeof(W) == 8 ? 1024u : 128u) << 20) return 0;
+static BYTE *page_copy(void) {
+  if (narena + PG > (sizeof(W) == 8 ? 1024u : 128u) << 20) return 0;
   BYTE *r = arena + narena;
   if (!(narena & 0xfffff)) VirtualAlloc(r, 1 << 20, MEM_COMMIT, PAGE_READWRITE);
-  narena += P;
+  narena += PG;
   return r;
 }
 static void look(int first) {  // notes every page; not first: the changed ones with Japanese go to
                                // area[], old copies stay until settle()
   MEMORY_BASIC_INFORMATION m;
   W a = 0x10000, top = sizeof(W) == 8 ? (W)0x7fffffff0000ull : 0xffff0000u;
-  nar = 0;
+  nareas = 0;
   while (a < top && VirtualQuery((void *)a, &m, sizeof m)) {
     W e = (W)m.BaseAddress + m.RegionSize;
     if (e <= a) break;
@@ -568,31 +554,32 @@ static void look(int first) {  // notes every page; not first: the changed ones 
         (m.Protect == PAGE_READWRITE || m.Protect == PAGE_EXECUTE_READWRITE ||
          m.Protect == PAGE_WRITECOPY || m.Protect == PAGE_EXECUTE_WRITECOPY) &&
         !ours(a) &&
-        (m.Type == MEM_PRIVATE || own(a + 1) || m.Type == MEM_MAPPED && m.RegionSize < (64 << 20)))
+        (m.Type == MEM_PRIVATE || in_game(a + 1) ||
+         m.Type == MEM_MAPPED && m.RegionSize < (64 << 20)))
       for (W c = a; c < e; c += 65536) {
         static BYTE cb[65536] __attribute__((aligned(16)));
         SIZE_T cn = min(65536, e - c);
         if (!rd((void *)c, cb, cn)) continue;
-        for (W p = c; p < c + cn; p += P) {
+        for (W p = c; p < c + cn; p += PG) {
           BYTE *d = cb + (p - c);
           uint32_t h = hash(d);
-          Pg *q = slot(p);
+          Page *q = slot(p);
           if (q->page && q->h == h) continue;
-          int j = jap(d, P);
+          int j = count_kana(d, PG);
           q->page = p;
           q->h = h;
           if (!first && j >= 3) {
-            if (nar && area[nar - 1].a + area[nar - 1].n + 2 * P >= p) {
-              area[nar - 1].n = p + P - area[nar - 1].a;
-              area[nar - 1].j += j;
-            } else if (nar < 4096) {
-              area[nar].a = p;
-              area[nar].n = P;
-              area[nar++].j = j;
+            if (nareas && area[nareas - 1].a + area[nareas - 1].n + 2 * PG >= p) {
+              area[nareas - 1].n = p + PG - area[nareas - 1].a;
+              area[nareas - 1].j += j;
+            } else if (nareas < 4096) {
+              area[nareas].a = p;
+              area[nareas].n = PG;
+              area[nareas++].j = j;
             }
           } else if (j >= 3 || q->old) {
-            if (!q->old) q->old = copy2();
-            if (q->old) memcpy(q->old, d, P);
+            if (!q->old) q->old = page_copy();
+            if (q->old) memcpy(q->old, d, PG);
           }
         }
       }
@@ -601,27 +588,27 @@ static void look(int first) {  // notes every page; not first: the changed ones 
 }
 static int fresh(Area *r) {
   int t = 0;
-  for (W p = r->a; p < r->a + r->n; p += P) {
-    BYTE *o = slot(p)->old, d[P];
-    if (!rd((void *)p, d, P)) continue;
-    int j = jap(d, P);
-    if (o && j >= 3) j = japd(d, o, P);
+  for (W p = r->a; p < r->a + r->n; p += PG) {
+    BYTE *o = slot(p)->old, d[PG];
+    if (!rd((void *)p, d, PG)) continue;
+    int j = count_kana(d, PG);
+    if (o && j >= 3) j = new_kana(d, o, PG);
     t += j;
   }
   return t;
 }  // roughly: Japanese not there before
 static void settle(void) {
-  for (int i = 0; i < nar; i++)
-    for (W p = area[i].a; p < area[i].a + area[i].n; p += P) {
-      Pg *q = slot(p);
-      if (!q->old) q->old = copy2();
-      if (q->old) rd((void *)p, q->old, P);
+  for (int i = 0; i < nareas; i++)
+    for (W p = area[i].a; p < area[i].a + area[i].n; p += PG) {
+      Page *q = slot(p);
+      if (!q->old) q->old = page_copy();
+      if (q->old) rd((void *)p, q->old, PG);
     }
 }
 static Area *best(int *f) {
   Area *b = 0;
   *f = 0;
-  for (int i = 0; i < nar; i++) {
+  for (int i = 0; i < nareas; i++) {
     int t = area[i].j >= *f ? fresh(area + i) : 0;
     if (t > *f) {
       *f = t;
@@ -636,22 +623,23 @@ static Area *best(int *f) {
 typedef struct {
   W a, n, base;
   uint64_t off;
-} Rg;
-static Rg *rg;
-static int nrg;
-static HANDLE sec;
-static uint64_t secn;
+} Region;
+static Region *region;
+static int nregions;
+static HANDLE copy_section;
+static uint64_t copy_size;
 static W *bases;
 static int nbases;
-static DWORD sus[256];
-static HANDLE sth[256];
-static int nsus;
-static W stk[2], dll[2];
+static DWORD paused_id[256];
+static HANDLE paused_thread[256];
+static int npaused;
+static W own_stack[2], own_dll[2];
 static volatile int incall;
 #define WIN (4u << 20)
 static int skip(MEMORY_BASIC_INFORMATION *m) {
   W a = (W)m->BaseAddress, e = a + m->RegionSize;
-  if (ours(a) || (W)m->AllocationBase == dll[0] || (W)m->AllocationBase == stk[0]) return 1;
+  if (ours(a) || (W)m->AllocationBase == own_dll[0] || (W)m->AllocationBase == own_stack[0])
+    return 1;
   W t = (W)NtCurrentTeb();
   return (a <= t && t < e) || m->Type == MEM_MAPPED;
 }
@@ -691,69 +679,71 @@ static struct {
   CONTEXT c;
 } was[256];
 static int nwas;
-static W sysm[2][2];
+static W system_code[2][2];
 static int idle(HANDLE h) {
   CONTEXT c;
   c.ContextFlags = CONTEXT_CONTROL;
   if (!GetThreadContext(h, &c)) return 1;
   for (int i = 0; i < 2; i++)
-    if (IP(&c) >= sysm[i][0] && IP(&c) < sysm[i][1]) return 1;
+    if (IP(&c) >= system_code[i][0] && IP(&c) < system_code[i][1]) return 1;
   return 0;
 }
 static void others(int stop) {
   if (!stop) {
-    for (int i = 0; i < nsus; i++) {
-      ResumeThread(sth[i]);
-      CloseHandle(sth[i]);
+    for (int i = 0; i < npaused; i++) {
+      ResumeThread(paused_thread[i]);
+      CloseHandle(paused_thread[i]);
     }
-    nsus = 0;
+    npaused = 0;
     return;
   }
-  if (!sysm[0][0])
+  if (!system_code[0][0])
     for (int i = 0; i < 2; i++) {
       HMODULE m = GetModuleHandleA(i ? "win32u.dll" : "ntdll.dll");
       if (m) {
-        sysm[i][0] = (W)m;
-        sysm[i][1] = (W)m + ((IMAGE_NT_HEADERS *)((BYTE *)m + ((IMAGE_DOS_HEADER *)m)->e_lfanew))
-                                ->OptionalHeader.SizeOfImage;
+        system_code[i][0] = (W)m;
+        system_code[i][1] =
+            (W)m + ((IMAGE_NT_HEADERS *)((BYTE *)m + ((IMAGE_DOS_HEADER *)m)->e_lfanew))
+                       ->OptionalHeader.SizeOfImage;
       }
     }
   HANDLE q = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
   THREADENTRY32 t = {sizeof t};
-  nsus = 0;
+  npaused = 0;
   if (Thread32First(q, &t)) do
       if (t.th32OwnerProcessID == GetCurrentProcessId() && t.th32ThreadID != GetCurrentThreadId() &&
-          t.th32ThreadID != worker && nsus < 256) {
+          t.th32ThreadID != watchdog_id && npaused < 256) {
         HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, 0,
                               t.th32ThreadID);
-        if (h) sus[nsus] = t.th32ThreadID, sth[nsus++] = h;
+        if (h) paused_id[npaused] = t.th32ThreadID, paused_thread[npaused++] = h;
       }
     while (Thread32Next(q, &t));
   CloseHandle(q);
   for (int k = 0;; k++) {
     locks(1);
-    for (int i = 0; i < nsus; i++) SuspendThread(sth[i]);
+    for (int i = 0; i < npaused; i++) SuspendThread(paused_thread[i]);
     int busyt = 0;
-    for (int i = 0; i < nsus; i++) busyt += !idle(sth[i]);
+    for (int i = 0; i < npaused; i++) busyt += !idle(paused_thread[i]);
     locks(0);
     if (!busyt || k == 200 || stop == 2) break;
-    for (int i = 0; i < nsus; i++) ResumeThread(sth[i]);
+    for (int i = 0; i < npaused; i++) ResumeThread(paused_thread[i]);
     Sleep(1);
   }
   if (stop == 1) {
     nwas = 0;
-    for (int i = 0; i < nsus; i++) {
+    for (int i = 0; i < npaused; i++) {
       was[nwas].c.ContextFlags = CONTEXT_FULL;
-      if (GetThreadContext(sth[i], &was[nwas].c)) was[nwas++].id = sus[i];
+      if (GetThreadContext(paused_thread[i], &was[nwas].c)) was[nwas++].id = paused_id[i];
     }
   } else
-    for (int i = 0; i < nsus; i++)
+    for (int i = 0; i < npaused; i++)
       for (int k = 0; k < nwas; k++)
-        if (was[k].id == sus[i]) {
+        if (was[k].id == paused_id[i]) {
           CONTEXT c;
           c.ContextFlags = CONTEXT_CONTROL;
-          if (GetThreadContext(sth[i], &c) && (IP(&c) != IP(&was[k].c) || SP(&c) != SP(&was[k].c)))
-            SetThreadContext(sth[i], &was[k].c);
+          if (GetThreadContext(paused_thread[i], &c) &&
+              (IP(&c) != IP(&was[k].c) || SP(&c) != SP(&was[k].c)))
+            SetThreadContext(paused_thread[i], &was[k].c);
         }
 }
 static void files(int back);
@@ -761,30 +751,31 @@ static int freeze(void) {
   files(0);
   MEMORY_BASIC_INFORMATION k;
   VirtualQuery(&k, &k, sizeof k);
-  stk[0] = (W)k.AllocationBase;
+  own_stack[0] = (W)k.AllocationBase;
   VirtualQuery((void *)freeze, &k, sizeof k);
-  dll[0] = (W)k.AllocationBase;
-  nrg = nbases = 0;
-  secn = 0;
+  own_dll[0] = (W)k.AllocationBase;
+  nregions = nbases = 0;
+  copy_size = 0;
   {
     EACH(m) {
       if (m.State != MEM_FREE && nbases < 65536 &&
           (!nbases || bases[nbases - 1] != (W)m.AllocationBase))
         bases[nbases++] = (W)m.AllocationBase;
-      if (!rw(&m) || skip(&m) || nrg == 16384) continue;
-      rg[nrg++] = (Rg){a_, e_ - a_, (W)m.AllocationBase, secn};
-      secn += (e_ - a_ + 65535) & ~65535ull;
+      if (!rw(&m) || skip(&m) || nregions == 16384) continue;
+      region[nregions++] = (Region){a_, e_ - a_, (W)m.AllocationBase, copy_size};
+      copy_size += (e_ - a_ + 65535) & ~65535ull;
     }
   }
-  sec = CreateFileMappingA(INVALID_HANDLE_VALUE, 0, PAGE_READWRITE, secn >> 32, (DWORD)secn, 0);
-  if (!sec) return 0;
-  for (int i = 0; i < nrg; i++)
-    for (W o = 0; o < rg[i].n; o += WIN) {
-      SIZE_T n = min(WIN, rg[i].n - o);
-      uint64_t f = rg[i].off + o;
-      BYTE *v = MapViewOfFile(sec, FILE_MAP_WRITE, f >> 32, (DWORD)f, n);
+  copy_section = CreateFileMappingA(INVALID_HANDLE_VALUE, 0, PAGE_READWRITE, copy_size >> 32,
+                                    (DWORD)copy_size, 0);
+  if (!copy_section) return 0;
+  for (int i = 0; i < nregions; i++)
+    for (W o = 0; o < region[i].n; o += WIN) {
+      SIZE_T n = min(WIN, region[i].n - o);
+      uint64_t f = region[i].off + o;
+      BYTE *v = MapViewOfFile(copy_section, FILE_MAP_WRITE, f >> 32, (DWORD)f, n);
       if (!v) return 0;
-      memcpy(v, (void *)(rg[i].a + o), n);
+      memcpy(v, (void *)(region[i].a + o), n);
       UnmapViewOfFile(v);
     }
   return 1;
@@ -793,25 +784,25 @@ static struct {
   HANDLE h;
   LARGE_INTEGER p;
   int ok;
-} fh[64];
-static int nfh;
+} open_file[64];
+static int nopen;
 static void files(int back) {
   LARGE_INTEGER z = {0};
-  for (int i = 0; i < nfh; i++) {
+  for (int i = 0; i < nopen; i++) {
     if (!back)
-      fh[i].ok = SetFilePointerEx(fh[i].h, z, &fh[i].p, FILE_CURRENT);
-    else if (fh[i].ok)
-      SetFilePointerEx(fh[i].h, fh[i].p, 0, FILE_BEGIN);
+      open_file[i].ok = SetFilePointerEx(open_file[i].h, z, &open_file[i].p, FILE_CURRENT);
+    else if (open_file[i].ok)
+      SetFilePointerEx(open_file[i].h, open_file[i].p, 0, FILE_BEGIN);
   }
 }
 static void sawfile(HANDLE h) {
-  for (int i = 0; i < nfh; i++)
-    if (fh[i].h == h) return;
-  if (nfh < 64) fh[nfh++].h = h;
+  for (int i = 0; i < nopen; i++)
+    if (open_file[i].h == h) return;
+  if (nopen < 64) open_file[nopen++].h = h;
 }
 static void unfreeze(void) {
-  CloseHandle(sec);
-  sec = 0;
+  CloseHandle(copy_section);
+  copy_section = 0;
 }
 static volatile int myfree;
 static int isbase(W b) {
@@ -825,23 +816,23 @@ static int isbase(W b) {
   }
   return l < nbases && bases[l] == b;
 }
-// after a call: the largest new Japanese text goes to out (new) and out2 (what was there),
-// everything is put back
-static BYTE *out, *out2;
-static int nout, ncur;
-static W curend;
-static BYTE *cur, *cur2;
-static int curj, outj;
+// after a call: the largest new Japanese text goes to found_new (new) and found_old (what was
+// there), everything is put back
+static BYTE *found_new, *found_old;
+static int nfound, npart;
+static W part_end;
+static BYTE *part_new, *part_old;
+static int part_kana, found_kana;
 static uint32_t sig[4096];
 static BYTE sigc[4096];
 static int nsig, final;
 static int common(void) {
-  if (curj < 15) return 0;
-  uint32_t h = curj;
-  for (int i = 0; i + 1 < ncur; i++)
-    if ((cur[i] == 0x82 || cur[i] == 0xe3 || cur[i + 1] == 0x30) &&
-        (cur[i] != cur2[i] || cur[i + 1] != cur2[i + 1]))
-      h = h * 31 + cur[i] * 257 + cur[i + 1];
+  if (part_kana < 15) return 0;
+  uint32_t h = part_kana;
+  for (int i = 0; i + 1 < npart; i++)
+    if ((part_new[i] == 0x82 || part_new[i] == 0xe3 || part_new[i + 1] == 0x30) &&
+        (part_new[i] != part_old[i] || part_new[i + 1] != part_old[i + 1]))
+      h = h * 31 + part_new[i] * 257 + part_new[i + 1];
   for (int i = 0; i < nsig; i++)
     if (sig[i] == h) {
       if (final) return sigc[i] > 1;
@@ -855,88 +846,89 @@ static int common(void) {
 typedef struct {
   W a;
   int n, off, j;
-} Pc;
-static Pc pc[2048];
-static int npc, used_;  // changed pieces: bytes in out/out2, joined by address in pick_()
+} Piece;
+static Piece piece[2048];
+static int npieces,
+    pieces_used;  // changed pieces: bytes in found_new/found_old, joined by address in take_best()
 static void endarea(void) {
-  if (curj > 0 && npc < 2048 && used_ + ncur <= BUF) {
-    memcpy(out + used_, cur, ncur);
-    memcpy(out2 + used_, cur2, ncur);
-    pc[npc++] = (Pc){curend - ncur, ncur, used_, curj};
-    used_ += ncur;
+  if (part_kana > 0 && npieces < 2048 && pieces_used + npart <= BUF) {
+    memcpy(found_new + pieces_used, part_new, npart);
+    memcpy(found_old + pieces_used, part_old, npart);
+    piece[npieces++] = (Piece){part_end - npart, npart, pieces_used, part_kana};
+    pieces_used += npart;
   }
-  ncur = curj = 0;
+  npart = part_kana = 0;
 }
 static int bypc(const void *a, const void *b) {
-  W x = ((Pc *)a)->a, y = ((Pc *)b)->a;
+  W x = ((Piece *)a)->a, y = ((Piece *)b)->a;
   return x < y ? -1 : x > y;
 }
-static void pick_(void) {
-  qsort(pc, npc, sizeof *pc, bypc);
+static void take_best(void) {
+  qsort(piece, npieces, sizeof *piece, bypc);
   static char gone[2048];
-  memset(gone, 0, npc);
+  memset(gone, 0, npieces);
   for (;;) {
     int b0 = -1, b1 = 0, bj = 0;
-    for (int i = 0; i < npc;) {
-      int k = i + 1, j = pc[i].j;
-      while (k < npc && pc[k].a <= pc[k - 1].a + pc[k - 1].n + 4 * P) {
-        j += pc[k].j;
+    for (int i = 0; i < npieces;) {
+      int k = i + 1, j = piece[i].j;
+      while (k < npieces && piece[k].a <= piece[k - 1].a + piece[k - 1].n + 4 * PG) {
+        j += piece[k].j;
         k++;
       }
       if (!gone[i] && j > bj) b0 = i, b1 = k, bj = j;
       i = k;
     }
     if (b0 < 0) return;
-    ncur = 0;
-    for (int i = b0; i < b1 && ncur + pc[i].n <= BUF; i++) {
-      memcpy(cur + ncur, out + pc[i].off, pc[i].n);
-      memcpy(cur2 + ncur, out2 + pc[i].off, pc[i].n);
-      ncur += pc[i].n;
+    npart = 0;
+    for (int i = b0; i < b1 && npart + piece[i].n <= BUF; i++) {
+      memcpy(part_new + npart, found_new + piece[i].off, piece[i].n);
+      memcpy(part_old + npart, found_old + piece[i].off, piece[i].n);
+      npart += piece[i].n;
     }
-    curj = bj;
+    part_kana = bj;
     int c = common();
     gone[b0] = 1;
     if (c) continue;
-    BYTE *t = out;
-    out = cur;
-    cur = t;
-    t = out2;
-    out2 = cur2;
-    cur2 = t;
-    nout = ncur;
-    outj = bj;
+    BYTE *t = found_new;
+    found_new = part_new;
+    part_new = t;
+    t = found_old;
+    found_old = part_old;
+    part_old = t;
+    nfound = npart;
+    found_kana = bj;
     return;
   }
 }
 static void page(W p, const BYTE *o) {
   const BYTE *n = (BYTE *)p;
-  int j = japd(n, o, P);
-  while (curend && p > curend && p - curend <= 4 * P && ncur + 2 * P <= BUF &&
-         rd((void *)curend, cur + ncur, P)) {
-    memcpy(cur2 + ncur, cur + ncur, P);
-    ncur += P;
-    curend += P;
+  int j = new_kana(n, o, PG);
+  while (part_end && p > part_end && p - part_end <= 4 * PG && npart + 2 * PG <= BUF &&
+         rd((void *)part_end, part_new + npart, PG)) {
+    memcpy(part_old + npart, part_new + npart, PG);
+    npart += PG;
+    part_end += PG;
   }
-  if (p != curend || ncur + P > BUF) endarea();
-  memcpy(cur + ncur, n, P);
+  if (p != part_end || npart + PG > BUF) endarea();
+  memcpy(part_new + npart, n, PG);
   if (o)
-    memcpy(cur2 + ncur, o, P);
+    memcpy(part_old + npart, o, PG);
   else
-    memset(cur2 + ncur, 0, P);
-  ncur += P;
-  curj += j;
-  curend = p + P;
+    memset(part_old + npart, 0, PG);
+  npart += PG;
+  part_kana += j;
+  part_end = p + PG;
 }
 static int nkill;
 static void newthreads(void) {
   HANDLE q = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
   THREADENTRY32 t = {sizeof t};
   if (Thread32First(q, &t)) do
-      if (t.th32OwnerProcessID == GetCurrentProcessId() && t.th32ThreadID != wtid &&
-          t.th32ThreadID != worker) {
+      if (t.th32OwnerProcessID == GetCurrentProcessId() && t.th32ThreadID != game_thread &&
+          t.th32ThreadID != watchdog_id) {
         int i = 0;
-        while (i < nsus && sus[i] != t.th32ThreadID) i++;
-        if (i < nsus) continue;
+        while (i < npaused && paused_id[i] != t.th32ThreadID) i++;
+        if (i < npaused) continue;
         HANDLE h = OpenThread(THREAD_TERMINATE, 0, t.th32ThreadID);
         if (h) {
           if (nkill++ < 5) LOG("  a thread the call started: %lx", t.th32ThreadID);
@@ -947,38 +939,40 @@ static void newthreads(void) {
     while (Thread32Next(q, &t));
   CloseHandle(q);
 }
+/** Undoes a trial call: files, threads and memory as at freeze(); what changed goes to
+ * found_new/found_old. */
 static int thaw(void) {
   newthreads();
   files(1);
-  outj = nout = ncur = curj = npc = used_ = 0;
-  curend = 0;
+  found_kana = nfound = npart = part_kana = npieces = pieces_used = 0;
+  part_end = 0;
   int lost = 0;
-  for (int i = 0; i < nrg; i++)
-    for (W o = 0; o < rg[i].n; o += WIN) {
-      SIZE_T n = min(WIN, rg[i].n - o);
-      uint64_t f = rg[i].off + o;
-      BYTE *v = MapViewOfFile(sec, FILE_MAP_READ, f >> 32, (DWORD)f, n);
+  for (int i = 0; i < nregions; i++)
+    for (W o = 0; o < region[i].n; o += WIN) {
+      SIZE_T n = min(WIN, region[i].n - o);
+      uint64_t f = region[i].off + o;
+      BYTE *v = MapViewOfFile(copy_section, FILE_MAP_READ, f >> 32, (DWORD)f, n);
       if (!v) {
         lost++;
         continue;
       }
-      for (SIZE_T q = 0; q < n; q += P) {
-        BYTE *g = (BYTE *)rg[i].a + o + q;
+      for (SIZE_T q = 0; q < n; q += PG) {
+        BYTE *g = (BYTE *)region[i].a + o + q;
         if (q % 65536 == 0) {
           MEMORY_BASIC_INFORMATION m;
           if (!VirtualQuery(g, &m, sizeof m) || !rw(&m)) {
             lost++;
-            q += 65536 - P;
+            q += 65536 - PG;
             continue;
           }
           if (n - q >= 65536 && !memcmp(g, v + q, 65536)) {
-            q += 65536 - P;
+            q += 65536 - PG;
             continue;
           }
         }
-        if (memcmp(g, v + q, P)) {
+        if (memcmp(g, v + q, PG)) {
           page((W)g, v + q);
-          memcpy(g, v + q, P);
+          memcpy(g, v + q, PG);
         }
       }
       UnmapViewOfFile(v);
@@ -993,20 +987,20 @@ static int thaw(void) {
       if (isbase((W)m.AllocationBase)) {
         if (!rw(&m) || skip(&m)) continue;
         for (W p = a_; p < e_;) {
-          int l = 0, h = nrg;
+          int l = 0, h = nregions;
           while (l < h) {
             int x = (l + h) / 2;
-            if (rg[x].a + rg[x].n <= p)
+            if (region[x].a + region[x].n <= p)
               l = x + 1;
             else
               h = x;
           }
-          if (l < nrg && rg[l].a <= p) {
-            p = rg[l].a + rg[l].n;
+          if (l < nregions && region[l].a <= p) {
+            p = region[l].a + region[l].n;
             continue;
           }
-          W q = l < nrg && rg[l].a < e_ ? rg[l].a : e_;
-          for (W z = p; z < q; z += P) page(z, 0);
+          W q = l < nregions && region[l].a < e_ ? region[l].a : e_;
+          for (W z = p; z < q; z += PG) page(z, 0);
           if (m.Type == MEM_PRIVATE && ndc < 1024) {
             dc[ndc][0] = p;
             dc[ndc++][1] = q - p;
@@ -1016,7 +1010,7 @@ static int thaw(void) {
         continue;
       }
       if (rw(&m))
-        for (W p = a_; p < e_; p += P) page(p, 0);
+        for (W p = a_; p < e_; p += PG) page(p, 0);
       if ((!k || nb[k - 1] != (W)m.AllocationBase) && k < 4096) {
         nt[k] = m.Type == MEM_PRIVATE ? 1 : m.Type == MEM_MAPPED ? 2 : 0;
         nb[k++] = (W)m.AllocationBase;
@@ -1024,7 +1018,7 @@ static int thaw(void) {
     }
   }
   endarea();
-  pick_();
+  take_best();
   myfree = 1;
   for (int i = 0; i < ndc; i++) VirtualFree((void *)dc[i][0], dc[i][1], MEM_DECOMMIT);
   for (int i = 0; i < k; i++)
@@ -1049,21 +1043,21 @@ static void wr(const char *nm, const void *b, DWORD n) {
     CloseHandle(h);
   }
 }
-static HANDLE lh;
+static HANDLE list_file;
 static int nfull;
 static void save(int k, const char *nm, int f, const char *note) {
   static char p[700];
   DWORD g;
   if (f) {
     wsprintfA(p, "%d.new", k);
-    wr(p, out, nout);
+    wr(p, found_new, nfound);
     wsprintfA(p, "%d.old", k);
-    wr(p, out2, nout);
+    wr(p, found_old, nfound);
   }
-  if (!lh) lh = create("list.txt");
+  if (!list_file) list_file = create("list.txt");
   nfull += f >= 15;
   wsprintfA(p, "%d\t%d\t%d\t%s\t%s\n", set, k, f, note, nm);
-  WriteFile(lh, p, strlen(p), &g, 0);
+  WriteFile(list_file, p, strlen(p), &g, 0);
 }
 
 // ---- the call made again
@@ -1077,16 +1071,16 @@ typedef struct {
   Name nm;
   int reads;
 } Watch;
-static Watch wt[16];
-static int nw;
-static DWORD wt0;
+static Watch watches[16];
+static int nwatches;
+static DWORD watch_started;
 static int narch;
 static volatile int looked;
-static Watch *tr;
-static int ti, tn, tgood, tphase;
-static DWORD tt;
-static BYTE *nbuf;
-static int pick[1300], pgr[1300];
+static Watch *on_trial;
+static int trial_at, trial_count, trials_good, reading_all;
+static DWORD call_started;
+static BYTE *name_buf;
+static int samples[1300], sample_group[1300];
 #define STK 32768
 static W arg(CONTEXT *c, int j) {
   W v = 0;
@@ -1136,18 +1130,19 @@ static W teb(W *set) {
   return (W)t->ExceptionList;
 #endif
 }
+/** Sets the thread back to where the watched call began, with nm as its name argument. */
 static void again(CONTEXT *c, Watch *w, const char *nm) {
-  DWORD fl = c->ContextFlags;
+  DWORD flags = c->ContextFlags;
   memcpy((void *)SP(&w->c), w->st, w->nst);
   *c = w->c;
-  c->ContextFlags = fl;
+  c->ContextFlags = flags;
   teb(&w->seh);
   IP(c) = (W)w->b->a;
-  tt = GetTickCount();
+  call_started = GetTickCount();
   if (!nm || nm == list[0]) return;
-  WCHAR *v = (WCHAR *)(nbuf + 512);
+  WCHAR *v = (WCHAR *)(name_buf + 512);
   int n = strlen(nm);
-  BYTE *s = nbuf + 512;
+  BYTE *s = name_buf + 512;
   if (w->nm.enc == W16)
     n = to_wide(nm, v, 250) - 1;
   else
@@ -1157,32 +1152,32 @@ static void again(CONTEXT *c, Watch *w, const char *nm) {
     BYTE o[32];  // a std::string of the runtime, short text inside it
     if (sizeof(W) == 4 && rd((void *)a, o, 24) && *(int *)(o + 16) == w->nm.n &&
         *(int *)(o + 20) == 15) {
-      memset(nbuf, 0, 32);
+      memset(name_buf, 0, 32);
       if (n < 16)
-        memcpy(nbuf, s, n + 1);
+        memcpy(name_buf, s, n + 1);
       else
-        *(W *)nbuf = (W)s;
-      *(int *)(nbuf + 16) = n;
-      *(int *)(nbuf + 20) = n < 16 ? 15 : n;
-      s = nbuf;
+        *(W *)name_buf = (W)s;
+      *(int *)(name_buf + 16) = n;
+      *(int *)(name_buf + 20) = n < 16 ? 15 : n;
+      s = name_buf;
     } else if (sizeof(W) == 8 && rd((void *)a, o, 32) && *(int64_t *)(o + 16) == w->nm.n &&
                *(int64_t *)(o + 24) == 15) {
-      memset(nbuf, 0, 32);
+      memset(name_buf, 0, 32);
       if (n < 16)
-        memcpy(nbuf, s, n + 1);
+        memcpy(name_buf, s, n + 1);
       else
-        *(W *)nbuf = (W)s;
-      *(int64_t *)(nbuf + 16) = n;
-      *(int64_t *)(nbuf + 24) = n < 16 ? 15 : n;
-      s = nbuf;
+        *(W *)name_buf = (W)s;
+      *(int64_t *)(name_buf + 16) = n;
+      *(int64_t *)(name_buf + 24) = n < 16 ? 15 : n;
+      s = name_buf;
     }
     setarg(c, w->arg, (W)s);
   } else {
-    rd((void *)a, nbuf, 128);
-    *(W *)(nbuf + w->nm.obj - 1) = (W)s;
+    rd((void *)a, name_buf, 128);
+    *(W *)(name_buf + w->nm.obj - 1) = (W)s;
     for (int i = 0; i < 64; i += 4)
-      if (i != w->nm.obj - 1 && *(int *)(nbuf + i) == w->nm.n) *(int *)(nbuf + i) = n;
-    setarg(c, w->arg, (W)nbuf);
+      if (i != w->nm.obj - 1 && *(int *)(name_buf + i) == w->nm.n) *(int *)(name_buf + i) = n;
+    setarg(c, w->arg, (W)name_buf);
   }
 }
 static void quiet(int q) {
@@ -1192,10 +1187,12 @@ static void quiet(int q) {
     else if (bp[i].kind == FREE)
       on(bp + i, q);
 }
-static int gs[600], ng, use[600];
+static int group_start[600], ngroups, group_used[600];
+/** Fills list with the names like the one given: in memory, the archives' tables and those of the
+ * archives beside them. */
 static void findnames(Watch *w) {
-  nalt = 0;
-  ng = 1;
+  nstrays = 0;
+  ngroups = 1;
   nlist = 0;
   memset(seen, 0, 65536 * 4);
   keep(w->nm.s);
@@ -1208,14 +1205,14 @@ static void findnames(Watch *w) {
     W e = (W)m.BaseAddress + m.RegionSize;
     if (e <= a) break;
     if (m.State == MEM_COMMIT && !(m.Protect & (PAGE_GUARD | PAGE_NOACCESS)) && !ours(a) &&
-        (m.Type == MEM_PRIVATE || own(a + 1))) {
+        (m.Type == MEM_PRIVATE || in_game(a + 1))) {
       if (x) byext((BYTE *)a, e - a, x, w->nm.enc);
       if (w->nm.enc == A8 && !x) bytable((BYTE *)a, e - a, w->nm.s);
     }
     a = e;
   }
   BYTE *b = VirtualAlloc(0, 8 << 20, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-  for (int i = 0; i < w->b->nar; i++) {
+  for (int i = 0; i < w->b->nareas; i++) {
     char g[MAX_PATH], h[8];
     strcpy(g, arch[w->b->ar[i]]);
     FILE *f = fopen(g, "rb");
@@ -1234,7 +1231,7 @@ static void findnames(Watch *w) {
            o++);
       if (o + l >= n || o >= 65536) continue;
     }
-    if (ng == 1) gs[0] = 1, gs[1] = nlist, ng = 2;
+    if (ngroups == 1) group_start[0] = 1, group_start[1] = nlist, ngroups = 2;
     char *t = strrchr(g, '\\');
     const char *y = ext(g);
     if (!t || !y) continue;
@@ -1251,7 +1248,7 @@ static void findnames(Watch *w) {
         fclose(f);
         if (memcmp(h, b, 8)) continue;
         memset(seen, 0, 65536 * 4);
-        for (int q = 0; q < gs[1]; q++) {
+        for (int q = 0; q < group_start[1]; q++) {
           int z = at_(list[q]);
           if (z >= 0) seen[z] = q + 1;
         }
@@ -1265,17 +1262,17 @@ static void findnames(Watch *w) {
         for (SIZE_T z = o; z + 128 < n && len8(b + z, b + n); z += s1)
           if (!only || ext((char *)b + z) && !_stricmp(ext((char *)b + z), only))
             keep((char *)b + z);
-        if (nlist > gs[ng - 1] && ng < 598) gs[ng++] = nlist;
+        if (nlist > group_start[ngroups - 1] && ngroups < 598) group_start[ngroups++] = nlist;
       } while (FindNextFileA(q, &fd));
       FindClose(q);
     }
   }
-  if (ng == 1) {
-    for (int i = 0; i < nalt; i++) keep(alt_[i]);
-    gs[0] = 1, gs[1] = nlist, ng = 2;
+  if (ngroups == 1) {
+    for (int i = 0; i < nstrays; i++) keep(strays[i]);
+    group_start[0] = 1, group_start[1] = nlist, ngroups = 2;
   }
   VirtualFree(b, 0, MEM_RELEASE);
-  char d[MAX_PATH];
+  char d[700];  // a folder of the first name (up to 250) and another name
   int l = tail(w->nm.s) - w->nm.s;
   if (l) {
     for (int i = 1; i < nlist; i++)
@@ -1291,11 +1288,11 @@ typedef struct {
   W a;
   int n;
 } At;
-static At *oc, *pt;
-static int noc, npt, recm;
-static W *recs[4];
-static int reco[4], nrec;
-static uint32_t *hn;
+static At *name_places, *name_pointers;
+static int nplaces, npointers, overwrite;
+static W *record_of[4];
+static int record_offset[4], nrecords;
+static uint32_t *name_index;
 #define MAXAT 262144
 static uint32_t lowh(const char *s, int n) {
   uint32_t h = 5381;
@@ -1314,21 +1311,21 @@ static int alike(W a, W b) {
   return n;
 }
 static void records(Watch *w) {
-  nrec = recm = 0;
+  nrecords = overwrite = 0;
   if (w->nm.enc != A8 || nlist < 2) return;
-  if (!oc) {
+  if (!name_places) {
     SIZE_T z = 2 * MAXAT * sizeof(At) + 4 * MAXN * sizeof(W) + 65536 * 4;
     BYTE *q = VirtualAlloc(0, z, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     if (!q) return;
-    mine[nmine][0] = (W)q;
-    mine[nmine++][1] = (W)q + z;
-    oc = (At *)q;
-    pt = oc + MAXAT;
+    own_memory[nown_memory][0] = (W)q;
+    own_memory[nown_memory++][1] = (W)q + z;
+    name_places = (At *)q;
+    name_pointers = name_places + MAXAT;
     q += 2 * MAXAT * sizeof(At);
-    for (int i = 0; i < 4; i++) recs[i] = (W *)q, q += MAXN * sizeof(W);
-    hn = (uint32_t *)q;
+    for (int i = 0; i < 4; i++) record_of[i] = (W *)q, q += MAXN * sizeof(W);
+    name_index = (uint32_t *)q;
   }
-  memset(hn, 0, 65536 * 4);
+  memset(name_index, 0, 65536 * 4);
   BYTE lens[128] = {0};
   int ends[256] = {0};
   for (int i = 0; i < nlist; i++) {
@@ -1337,18 +1334,18 @@ static void records(Watch *w) {
     if (n < 3 || n > 100) continue;
     uint32_t h = lowh(t, n) & 65535;
     int dup = 0;
-    while (hn[h]) {
-      if (!_stricmp(tail(list[hn[h] - 1]), t)) {
+    while (name_index[h]) {
+      if (!_stricmp(tail(list[name_index[h] - 1]), t)) {
         dup = 1;
         break;
       }
       h = (h + 1) & 65535;
     }
-    if (!dup) hn[h] = i + 1;
+    if (!dup) name_index[h] = i + 1;
     lens[n] = 1;
     ends[tolower((BYTE)t[n - 1])] = 1;
   }
-  noc = 0;
+  nplaces = 0;
   {
     EACH(m) {
       if (!rw(&m) || skip(&m)) continue;
@@ -1359,32 +1356,35 @@ static void records(Watch *w) {
           for (int l = 3; l <= 100 && (SIZE_T)l <= e && b[e - l] >= 32; l++)
             if (lens[l]) {
               uint32_t h = lowh((char *)b + e - l, l) & 65535;
-              for (; hn[h]; h = (h + 1) & 65535) {
-                const char *t = tail(list[hn[h] - 1]);
+              for (; name_index[h]; h = (h + 1) & 65535) {
+                const char *t = tail(list[name_index[h] - 1]);
                 if (!_strnicmp(t, (char *)b + e - l, l) && !t[l]) {
-                  if (noc < MAXAT) oc[noc].a = (W)b + e - l, oc[noc++].n = hn[h] - 1;
+                  if (nplaces < MAXAT)
+                    name_places[nplaces].a = (W)b + e - l,
+                    name_places[nplaces++].n = name_index[h] - 1;
                   break;
                 }
               }
             }
     }
   }
-  qsort(oc, noc, sizeof *oc, byat);
-  npt = 0;
-  if (noc) {
+  qsort(name_places, nplaces, sizeof *name_places, byat);
+  npointers = 0;
+  if (nplaces) {
     EACH(m) {
       if (!rw(&m) || skip(&m)) continue;
       for (W *p = (W *)a_; (W)p < e_; p++) {
-        if (*p < oc[0].a || *p > oc[noc - 1].a) continue;
-        int l = 0, h = noc;
+        if (*p < name_places[0].a || *p > name_places[nplaces - 1].a) continue;
+        int l = 0, h = nplaces;
         while (l < h) {
           int x = (l + h) / 2;
-          if (oc[x].a < *p)
+          if (name_places[x].a < *p)
             l = x + 1;
           else
             h = x;
         }
-        if (l < noc && oc[l].a == *p && npt < MAXAT) pt[npt].a = (W)p, pt[npt++].n = oc[l].n;
+        if (l < nplaces && name_places[l].a == *p && npointers < MAXAT)
+          name_pointers[npointers].a = (W)p, name_pointers[npointers++].n = name_places[l].n;
       }
     }
   }
@@ -1392,22 +1392,24 @@ static void records(Watch *w) {
   int own_ = 0;
   {
     uint32_t h = lowh(me, strlen(me)) & 65535;
-    while (hn[h] && _stricmp(tail(list[hn[h] - 1]), me)) h = (h + 1) & 65535;
-    own_ = hn[h] ? hn[h] - 1 : 0;
+    while (name_index[h] && _stricmp(tail(list[name_index[h] - 1]), me)) h = (h + 1) & 65535;
+    own_ = name_index[h] ? name_index[h] - 1 : 0;
   }
   W base_ = arg(&w->c, w->arg);
-  for (int o = 0; o < 0x200 && nrec < 4; o += sizeof(W)) {
+  for (int o = 0; o < 0x200 && nrecords < 4; o += sizeof(W)) {
     W q;
-    if (!rd((void *)(base_ + o), &q, sizeof q) || q < 0x10000 || own(q)) continue;
+    if (!rd((void *)(base_ + o), &q, sizeof q) || q < 0x10000 || in_game(q)) continue;
     long k = -1;
     At *t = 0;
     int nt = 0;
-    for (int i = 0; i < npt && k < 0; i++)
-      if (pt[i].n == own_ && pt[i].a >= q && pt[i].a - q < 0x80) k = pt[i].a - q, t = pt, nt = npt;
-    for (int i = 0; i < noc && k < 0; i++)
-      if (oc[i].n == own_ && oc[i].a >= q && oc[i].a - q < 0x100) k = oc[i].a - q, t = oc, nt = noc;
+    for (int i = 0; i < npointers && k < 0; i++)
+      if (name_pointers[i].n == own_ && name_pointers[i].a >= q && name_pointers[i].a - q < 0x80)
+        k = name_pointers[i].a - q, t = name_pointers, nt = npointers;
+    for (int i = 0; i < nplaces && k < 0; i++)
+      if (name_places[i].n == own_ && name_places[i].a >= q && name_places[i].a - q < 0x100)
+        k = name_places[i].a - q, t = name_places, nt = nplaces;
     if (k < 0) continue;
-    W *R = recs[nrec];
+    W *R = record_of[nrecords];
     static int best_[MAXN];
     memset(R, 0, MAXN * sizeof(W));
     memset(best_, 255, sizeof best_);
@@ -1421,99 +1423,103 @@ static void records(Watch *w) {
       }
     }
     LOG(" record at +%x, name at %ld in it, %d names have one", o, k, got);
-    if (got > 2) reco[nrec++] = o;
+    if (got > 2) record_offset[nrecords++] = o;
   }
 }
-static BYTE *seenb;
-static int nseen, fseen;
-static CONTEXT rc;
-static BYTE *rst;
-static SIZE_T nrst;
-static W rseh;
-static LONG nread, nr0;
+static BYTE *seen_text;
+static int nseen_text, seen_kana;
+static CONTEXT game_context;
+static BYTE *game_stack;
+static SIZE_T ngame_stack;
+static W game_seh;
+static LONG reads_seen, reads_before;
 static int64_t own_bytes;  // read by the call with its own name
-static int alike_;         // calls with another name that read just as much: they never saw it
-static int64_t nbytes;
+static int same_reads;     // calls with another name that read just as much: they never saw it
+static int64_t bytes_read;
 static char *rname[MAXN];
-static long gsum[600];
-static int gcnt[600], atret, n1, base;
+static long group_sum[600];
+static int group_tried[600], from_return, first_group, base;
 static long total;
 static volatile int broke;
 static BYTE *stub;
-static int lok;
+static int back_ok;
 #define ALT (512 << 10)
-static BYTE *alt;
-static const char *pname;
-static int pend;
-static void hop(CONTEXT *c, int what) {
-  pend = what;
+static BYTE *alt_stack;
+static const char *pending_name;
+static int pending;
+// The game's stack is about to be written over, so the handler first returns onto a stack of its
+// own (alt_stack), at a breakpoint in stub that brings it back here: 1 makes the call, 2 goes back
+// to the game.
+static void on_own_stack(CONTEXT *c, int what) {
+  pending = what;
   IP(c) = (W)stub + 16;
-  SP(c) = (W)alt + ALT - 256;
+  SP(c) = (W)alt_stack + ALT - 256;
   c->EFlags &= ~0x100;
 }
-static void go(CONTEXT *c, const char *nm) {
-  pname = nm;
-  hop(c, 1);
+static void call_with(CONTEXT *c, const char *nm) {
+  pending_name = nm;
+  on_own_stack(c, 1);
 }
-static void go_(CONTEXT *c, const char *nm) {
-  nr0 = nread;
-  nbytes = 0;
+static void make_call(CONTEXT *c, const char *nm) {
+  reads_before = reads_seen;
+  bytes_read = 0;
   incall = 1;
-  if (!recm || nm == list[0]) {
-    again(c, tr, nm);
+  if (!overwrite || nm == list[0]) {
+    again(c, on_trial, nm);
     return;
   }
-  again(c, tr, 0);
-  if (tr->nm.enc == W16)
-    to_wide(nm, (WCHAR *)tr->nm.p, 250);
+  again(c, on_trial, 0);
+  if (on_trial->nm.enc == W16)
+    to_wide(nm, (WCHAR *)on_trial->nm.p, 250);
   else
-    memcpy((void *)tr->nm.p, nm, strlen(nm) + 1);
-  if (!nrec) return;
+    memcpy((void *)on_trial->nm.p, nm, strlen(nm) + 1);
+  if (!nrecords) return;
   int i;
   const char *t = tail(nm);
   uint32_t h = lowh(t, strlen(t)) & 65535;
-  while (hn[h] && _stricmp(tail(rname[hn[h] - 1]), t)) h = (h + 1) & 65535;
-  if (!hn[h]) return;
-  i = hn[h] - 1;
-  W b = arg(&tr->c, tr->arg);
-  for (int k = 0; k < nrec; k++)
-    if (recs[k][i]) *(W *)(b + reco[k]) = recs[k][i];
+  while (name_index[h] && _stricmp(tail(rname[name_index[h] - 1]), t)) h = (h + 1) & 65535;
+  if (!name_index[h]) return;
+  i = name_index[h] - 1;
+  W b = arg(&on_trial->c, on_trial->arg);
+  for (int k = 0; k < nrecords; k++)
+    if (record_of[k][i]) *(W *)(b + record_offset[k]) = record_of[k][i];
 }
-static void leave(CONTEXT *c, int ok) {
-  lok = ok;
-  hop(c, 2);
+static void go_back(CONTEXT *c, int ok) {
+  back_ok = ok;
+  on_own_stack(c, 2);
 }
-static void leave_(CONTEXT *c) {
-  int ok = lok;
-  DWORD fl = c->ContextFlags;
-  memcpy((void *)SP(&rc), rst, nrst);
-  *c = rc;
-  c->ContextFlags = fl;
-  teb(&rseh);
+static void go_back_now(CONTEXT *c) {
+  int ok = back_ok;
+  DWORD flags = c->ContextFlags;
+  memcpy((void *)SP(&game_context), game_stack, ngame_stack);
+  *c = game_context;
+  c->ContextFlags = flags;
+  teb(&game_seh);
   unfreeze();
   quiet(0);
   if (!ok) {
-    const char *x = ext(tr->nm.s);
-    if (!atret) copy_text(tr->b->bad[tr->arg], x ? x : "-", 8);
+    const char *x = ext(on_trial->nm.s);
+    if (!from_return) copy_text(on_trial->b->bad[on_trial->arg], x ? x : "-", 8);
   } else {
     done = 1;
     for (int i = 0; i < nbp; i++)
       if (bp[i].kind != LINK) on(bp + i, 0);
   }
-  atret = 0;
-  tr = 0;
-  nw = 0;
+  from_return = 0;
+  on_trial = 0;
+  nwatches = 0;
   busy = 0;
   others(0);
 }
+/** A loader: finds the other names, freezes the game and starts the first trial call. */
 static void begin(CONTEXT *c, Watch *w, int f) {
   busy = 1;
   MemoryBarrier();
-  for (int i = 0; wbusy; i++) {
+  for (int i = 0; watchdog_busy; i++) {
     if (i == 500) {
       LOG("the watchdog is held up");
       busy = 0;
-      nw = 0;
+      nwatches = 0;
       return;
     }
     Sleep(2);
@@ -1521,46 +1527,53 @@ static void begin(CONTEXT *c, Watch *w, int f) {
   others(1);
   findnames(w);
   LOG("loader? %p arg %d enc %d obj %d \"%s\" japanese %d names %d archives %d", w->b->a, w->arg,
-      w->nm.enc, w->nm.obj, w->nm.s, f, nlist, w->b->nar);
-  tn = 0;
-  ti = 0;
-  tgood = 0;
+      w->nm.enc, w->nm.obj, w->nm.s, f, nlist, w->b->nareas);
+  trial_count = 0;
+  trial_at = 0;
+  trials_good = 0;
   nsig = final = 0;
-  tphase = 0;
+  reading_all = 0;
   broke = 0;
-  memset(use, 0, sizeof use), memset(gsum, 0, sizeof gsum), memset(gcnt, 0, sizeof gcnt);
-  int k = nlist < 2 ? 0 : gs[1] - 1;
-  n1 = k < 16 ? k : 16;
-  for (int i = 0; i < n1; i++) pgr[tn] = 0, pick[tn++] = 1 + k * i / n1;
-  if (n1)
-    n1++, memmove(pick + 1, pick, tn * sizeof *pick), memmove(pgr + 1, pgr, tn * sizeof *pgr),
-        pick[0] = pgr[0] = 0, tn++;
-  for (int g = 1; g + 1 < ng; g++)
-    for (int i = 0; i < 2 && i < gs[g + 1] - gs[g]; i++)
-      pgr[tn] = g, pick[tn++] = gs[g] + (gs[g + 1] - gs[g]) * i / 2;
+  memset(group_used, 0, sizeof group_used), memset(group_sum, 0, sizeof group_sum),
+      memset(group_tried, 0, sizeof group_tried);
+  int k = nlist < 2 ? 0 : group_start[1] - 1;
+  first_group = k < 16 ? k : 16;
+  for (int i = 0; i < first_group; i++)
+    sample_group[trial_count] = 0, samples[trial_count++] = 1 + k * i / first_group;
+  if (first_group)
+    first_group++, memmove(samples + 1, samples, trial_count * sizeof *samples),
+        memmove(sample_group + 1, sample_group, trial_count * sizeof *sample_group),
+        samples[0] = sample_group[0] = 0, trial_count++;
+  for (int g = 1; g + 1 < ngroups; g++)
+    for (int i = 0; i < 2 && i < group_start[g + 1] - group_start[g]; i++)
+      sample_group[trial_count] = g,
+      samples[trial_count++] = group_start[g] + (group_start[g + 1] - group_start[g]) * i / 2;
   records(w);
   memcpy(rname, list, nlist * sizeof *list);
-  if (!n1 || !freeze()) {
-    LOG(" %s", n1 ? "no room for a copy" : "no other names");
+  if (!first_group || !freeze()) {
+    LOG(" %s", first_group ? "no room for a copy" : "no other names");
     {
       const char *x = ext(w->nm.s);
       copy_text(w->b->bad[w->arg], x ? x : "-", 8);
     }
-    nw = 0;
+    nwatches = 0;
     busy = 0;
     others(0);
     return;
   }
-  LOG(" frozen: %d MB in %d regions", (int)(secn >> 20), nrg);
-  rc = *c;
-  rseh = teb(0);
-  nrst = STK;
-  nrst = stack(SP(c), rst);
+  LOG(" frozen: %d MB in %d regions", (int)(copy_size >> 20), nregions);
+  game_context = *c;
+  game_seh = teb(0);
+  ngame_stack = STK;
+  ngame_stack = stack(SP(c), game_stack);
   busy = 1;
   quiet(1);
-  tr = w;
-  go(c, list[pick[0]]);
+  on_trial = w;
+  call_with(c, list[samples[0]]);
 }
+/** A trial call has ended (note: ok, or how it broke off): keeps what it left, puts the game back
+ * and starts the next one. First a sample of the names (reading_all 0), then, if they give text,
+ * all. */
 static void next(CONTEXT *c, const char *note) {
 #ifdef _WIN64
   W rax = c->Rax;
@@ -1569,62 +1582,64 @@ static void next(CONTEXT *c, const char *note) {
 #endif
   incall = 0;
   if (broke) others(2), broke = 0;
-  int lost = thaw(), f = *note == 'o' ? outj : 0;
-  const char *nm = tphase ? list[ti] : list[pick[ti]];
+  int lost = thaw(), f = *note == 'o' ? found_kana : 0;
+  const char *nm = reading_all ? list[trial_at] : list[samples[trial_at]];
   if (lost) LOG(" %d pieces of memory gone", lost);
-  if (tphase == 0) {
-    if (ti < n1)
-      LOG(" try \"%s\" %s japanese %d, %ld reads %d bytes, eax %p", nm, note, f, nread - nr0,
-          (int)nbytes, (void *)rax);
-    gsum[pgr[ti]] += f;
-    gcnt[pgr[ti]]++;
+  if (reading_all == 0) {
+    if (trial_at < first_group)
+      LOG(" try \"%s\" %s japanese %d, %ld reads %d bytes, eax %p", nm, note, f,
+          reads_seen - reads_before, (int)bytes_read, (void *)rax);
+    group_sum[sample_group[trial_at]] += f;
+    group_tried[sample_group[trial_at]]++;
     if (f >= 15) {
-      if (ti) tgood++;
-      use[pgr[ti]] = 1;
+      if (trial_at) trials_good++;
+      group_used[sample_group[trial_at]] = 1;
     }
-    if (!ti)
-      own_bytes = nbytes, alike_ = 0;
+    if (!trial_at)
+      own_bytes = bytes_read, same_reads = 0;
     else
-      alike_ += nbytes == own_bytes;
-    if (++ti == 1 && *note != 'o' || ti == tn && tgood < 2) {
+      same_reads += bytes_read == own_bytes;
+    if (++trial_at == 1 && *note != 'o' || trial_at == trial_count && trials_good < 2) {
       // The name also goes by another way (a register, a record looked up before): written over
       // where it stands, which every way leads to.
       MEMORY_BASIC_INFORMATION m;
-      if (ti == tn && !recm &&
-          (nrec || alike_ >= tn - 1 && own_bytes && VirtualQuery((void *)tr->nm.p, &m, sizeof m) &&
-                       rw(&m))) {
-        LOG(" again, the name written over, %d records", nrec);
-        recm = 1;
-        ti = 0;
-        tgood = 0;
+      if (trial_at == trial_count && !overwrite &&
+          (nrecords || same_reads >= trial_count - 1 && own_bytes &&
+                           VirtualQuery((void *)on_trial->nm.p, &m, sizeof m) && rw(&m))) {
+        LOG(" again, the name written over, %d records", nrecords);
+        overwrite = 1;
+        trial_at = 0;
+        trials_good = 0;
         nsig = 0;
-        memset(use, 0, sizeof use), memset(gsum, 0, sizeof gsum), memset(gcnt, 0, sizeof gcnt);
-        go(c, list[pick[0]]);
+        memset(group_used, 0, sizeof group_used), memset(group_sum, 0, sizeof group_sum),
+            memset(group_tried, 0, sizeof group_tried);
+        call_with(c, list[samples[0]]);
         return;
       }
       LOG(" no");
-      leave(c, 0);
+      go_back(c, 0);
       return;
     }
-    if (ti < tn) {
-      go(c, list[pick[ti]]);
+    if (trial_at < trial_count) {
+      call_with(c, list[samples[trial_at]]);
       return;
     }
-    use[0] = 1;
+    group_used[0] = 1;
     double est = 0;
-    for (int g = 0; g + 1 < ng; g++)
-      if (use[g] && gcnt[g]) est += (double)gsum[g] / gcnt[g] * (gs[g + 1] - gs[g]);
+    for (int g = 0; g + 1 < ngroups; g++)
+      if (group_used[g] && group_tried[g])
+        est += (double)group_sum[g] / group_tried[g] * (group_start[g + 1] - group_start[g]);
     if (est < 4000) {
       LOG(" too little: about %d", (int)est);
-      if (npoor < 8 && ext(tr->nm.s)) copy_text(poor[npoor++], ext(tr->nm.s), 8);
-      leave(c, 0);
+      if (npoor < 8 && ext(on_trial->nm.s)) copy_text(poor[npoor++], ext(on_trial->nm.s), 8);
+      go_back(c, 0);
       return;
     }
     int k = 1, u = 0;
-    for (int g = 0; g + 1 < ng; g++) {
-      u += use[g];
-      for (int i = gs[g]; i < gs[g + 1]; i++)
-        if (use[g]) list[k++] = list[i];
+    for (int g = 0; g + 1 < ngroups; g++) {
+      u += group_used[g];
+      for (int i = group_start[g]; i < group_start[g + 1]; i++)
+        if (group_used[g]) list[k++] = list[i];
     }
     memset(seen, 0, 65536 * 4);
     nlist = 0;
@@ -1632,35 +1647,35 @@ static void next(CONTEXT *c, const char *note) {
       int z = at_(list[i]);
       if (z >= 0) list[nlist++] = list[i], seen[z] = nlist;
     }
-    LOG(" yes: %d of %d groups, %d names", u, ng - 1, nlist);
-    tphase = 1;
+    LOG(" yes: %d of %d groups, %d names", u, ngroups - 1, nlist);
+    reading_all = 1;
     final = 1;
-    ti = 0;
+    trial_at = 0;
     total = 0;
     nfull = 0;
-    go(c, list[0]);
+    call_with(c, list[0]);
     return;
   }
-  if (atret && !ti && f < fseen / 2 && nseen) {
-    memcpy(out, seenb, nseen);
-    memset(out2, 0, nseen);
-    nout = nseen;
-    f = fseen;
+  if (from_return && !trial_at && f < seen_kana / 2 && nseen_text) {
+    memcpy(found_new, seen_text, nseen_text);
+    memset(found_old, 0, nseen_text);
+    nfound = nseen_text;
+    f = seen_kana;
     note = "ok";
   }
-  save(base + ti, nm, f, note);
+  save(base + trial_at, nm, f, note);
   total += f;
-  if (++ti < nlist) {
-    go(c, list[ti]);
+  if (++trial_at < nlist) {
+    call_with(c, list[trial_at]);
     return;
   }
   LOG("%s set %d: %d files, japanese %ld", total >= 8000 && nfull >= 8 ? "done:" : "too little,",
       set, nlist, total);
   base += nlist;
   set++;
-  if (!atret && total < 8000 && npoor < 8 && ext(tr->nm.s))
-    copy_text(poor[npoor++], ext(tr->nm.s), 8);
-  leave(c, total >= 8000 && nfull >= 8);
+  if (!from_return && total < 8000 && npoor < 8 && ext(on_trial->nm.s))
+    copy_text(poor[npoor++], ext(on_trial->nm.s), 8);
+  go_back(c, total >= 8000 && nfull >= 8);
 }
 
 // ---- KiriKiri
@@ -1670,20 +1685,20 @@ typedef struct Exp {
     char(__cdecl *narrow)(struct Exp *, const char **, void **, unsigned);
   } *v;
 } Exp;
-static Exp *ex;
-static DWORD etid;
-static IStream *(__stdcall *open_)(void *, DWORD);
-static void *(__stdcall *mk)(const WCHAR *);
-static HHOOK hk;
-static int ki;
+static Exp *krkr_api;
+static DWORD krkr_thread;
+static IStream *(__stdcall *krkr_open)(void *, DWORD);
+static void *(__stdcall *krkr_string)(const WCHAR *);
+static HHOOK krkr_hook;
+static int krkr_at;
 static LRESULT CALLBACK msg(int code, WPARAM w, LPARAM l) {
   MSG *m = (MSG *)l;
-  if (code >= 0 && w == PM_REMOVE && m->message == WM_APP + 771 && ki < nlist) {
+  if (code >= 0 && w == PM_REMOVE && m->message == WM_APP + 771 && krkr_at < nlist) {
     m->message = WM_NULL;
     WCHAR n[300];
-    to_wide(list[ki], n, 300);
-    void *s = mk(n);
-    IStream *f = open_(&s, 0);
+    to_wide(list[krkr_at], n, 300);
+    void *s = krkr_string(n);
+    IStream *f = krkr_open(&s, 0);
     STATSTG t;
     char p[MAX_PATH];
     ULONG g = 0, q;
@@ -1693,32 +1708,32 @@ static LRESULT CALLBACK msg(int code, WPARAM w, LPARAM l) {
         while (g < t.cbSize.LowPart &&
                !FAILED(f->lpVtbl->Read(f, b + g, t.cbSize.LowPart - g, &q)) && q)
           g += q;
-        sprintf(p, "%d.new", ki);
+        sprintf(p, "%d.new", krkr_at);
         wr(p, b, g);
         free(b);
       }
       f->lpVtbl->Release(f);
     }
-    save(ki, list[ki], 0, f ? "ok" : "none");
-    if (++ki < nlist)
-      PostThreadMessageA(etid, WM_APP + 771, 0, 0);
+    save(krkr_at, list[krkr_at], 0, f ? "ok" : "none");
+    if (++krkr_at < nlist)
+      PostThreadMessageA(krkr_thread, WM_APP + 771, 0, 0);
     else {
       done = 1;
       LOG("done: %d files", nlist);
-      UnhookWindowsHookEx(hk);
+      UnhookWindowsHookEx(krkr_hook);
     }
   }
-  return CallNextHookEx(hk, code, w, l);
+  return CallNextHookEx(krkr_hook, code, w, l);
 }
 static void krkr(void) {
   const char *q[2] = {"IStream * ::TVPCreateIStream(const ttstr &,tjs_uint32)",
                       "tTJSVariantString * ::TJSAllocVariantString(const tjs_char *)"};
   void *f[2] = {0, 0};
-  ex->v->narrow(ex, q, f, 2);
-  open_ = f[0];
-  mk = f[1];
+  krkr_api->v->narrow(krkr_api, q, f, 2);
+  krkr_open = f[0];
+  krkr_string = f[1];
   LOG("krkr open %p string %p", f[0], f[1]);
-  if (!open_ || !mk) return;
+  if (!krkr_open || !krkr_string) return;
   nlist = 0;
   memset(seen, 0, 65536 * 4);
   for (int k = 0; k < 2; k++) {
@@ -1748,37 +1763,37 @@ static void krkr(void) {
       return;
     }
   }
-  hk = SetWindowsHookExA(WH_GETMESSAGE, msg, 0, etid);
-  PostThreadMessageA(etid, WM_APP + 771, 0, 0);
+  krkr_hook = SetWindowsHookExA(WH_GETMESSAGE, msg, 0, krkr_thread);
+  PostThreadMessageA(krkr_thread, WM_APP + 771, 0, 0);
 }
 typedef struct {
-  ULONG fl;
+  ULONG flags;
   const void *full, *base;
-  void *dll;
+  void *own_dll;
   ULONG size;
 } Note;
 static void CALLBACK loaded(ULONG why, const Note *n, void *x) {
-  if (why != 1 || ex) return;
-  void *p = (void *)GetProcAddress(n->dll, "V2Link");
-  if (!p) p = (void *)GetProcAddress(n->dll, "_V2Link@4");
+  if (why != 1 || krkr_api) return;
+  void *p = (void *)GetProcAddress(n->own_dll, "V2Link");
+  if (!p) p = (void *)GetProcAddress(n->own_dll, "_V2Link@4");
   if (p) add(p, LINK, 0);
 }
 
-static volatile int inveh;
-static LONG CALLBACK veh_(EXCEPTION_POINTERS *e);
-static void imports(HMODULE m);
-static LONG CALLBACK veh(EXCEPTION_POINTERS *e) {
-  int m = GetCurrentThreadId() == wtid;
-  if (m) inveh++;
-  LONG r = veh_(e);
-  if (m) inveh--;
+static volatile int in_handler;
+static LONG CALLBACK handle(EXCEPTION_POINTERS *e);
+static LONG CALLBACK on_exception(EXCEPTION_POINTERS *e) {
+  int m = GetCurrentThreadId() == game_thread;
+  if (m) in_handler++;
+  LONG r = handle(e);
+  if (m) in_handler--;
   return r;
 }
 static void onread(W h, W n, CONTEXT *c) {
-  nread++;
-  if (n < 64 || done || tr || ex || busy || GetFileType((HANDLE)h) != FILE_TYPE_DISK) return;
+  reads_seen++;
+  if (n < 64 || done || on_trial || krkr_api || busy || GetFileType((HANDLE)h) != FILE_TYPE_DISK)
+    return;
   sawfile((HANDLE)h);
-  if (nw && GetCurrentThreadId() == wtid) {
+  if (nwatches && GetCurrentThreadId() == game_thread) {
     char f[MAX_PATH];
     if (!looked) {
       looked = 1;
@@ -1795,18 +1810,18 @@ static void onread(W h, W n, CONTEXT *c) {
         else
           strcpy(arch[narch++], g);
       }
-      for (int k = 0; i >= 0 && k < nw; k++) {
-        Bp *b = wt[k].b;
+      for (int k = 0; i >= 0 && k < nwatches; k++) {
+        Bp *b = watches[k].b;
         int q = 0;
-        while (q < b->nar && b->ar[q] != i) q++;
-        if (q == b->nar && q < 4) b->ar[b->nar++] = i;
+        while (q < b->nareas && b->ar[q] != i) q++;
+        if (q == b->nareas && q < 4) b->ar[b->nareas++] = i;
       }
     }
-    for (int i = 0; i < nw; i++) wt[i].reads++;
+    for (int i = 0; i < nwatches; i++) watches[i].reads++;
   }
   frames(c);
 }
-static BOOL(WINAPI *rf)(HANDLE, void *, DWORD, DWORD *, OVERLAPPED *);
+static BOOL(WINAPI *real_read)(HANDLE, void *, DWORD, DWORD *, OVERLAPPED *);
 static BOOL WINAPI myread(HANDLE h, void *b, DWORD n, DWORD *g, OVERLAPPED *o) {
   if (n >= 64 && !incall) {
     CONTEXT c;
@@ -1818,13 +1833,13 @@ static BOOL WINAPI myread(HANDLE h, void *b, DWORD n, DWORD *g, OVERLAPPED *o) {
     LeaveCriticalSection(&cs);
     SetLastError(le);
   } else {
-    nread++;
-    if (incall) nbytes += n;
+    reads_seen++;
+    if (incall) bytes_read += n;
   }
-  return rf(h, b, n, g, o);
+  return real_read(h, b, n, g, o);
 }
 static void imports(HMODULE m) {
-  if ((W)m == dll[1]) return;
+  if ((W)m == own_dll[1]) return;
   BYTE *b = (void *)m;
   IMAGE_NT_HEADERS *h = (void *)(b + ((IMAGE_DOS_HEADER *)b)->e_lfanew);
   IMAGE_DATA_DIRECTORY *d = h->OptionalHeader.DataDirectory + 1;
@@ -1832,7 +1847,7 @@ static void imports(HMODULE m) {
   void *k = GetProcAddress(GetModuleHandleA("kernel32.dll"), "ReadFile");
   for (IMAGE_IMPORT_DESCRIPTOR *i = (void *)(b + d->VirtualAddress); i->Name; i++)
     for (void **t = (void **)(b + i->FirstThunk); *t; t++)
-      if (*t == k || *t == (void *)rf) {
+      if (*t == k || *t == (void *)real_read) {
         DWORD o;
         if (VirtualProtect(t, sizeof *t, PAGE_READWRITE, &o)) {
           *t = (void *)myread;
@@ -1840,7 +1855,8 @@ static void imports(HMODULE m) {
         }
       }
 }
-static LONG CALLBACK veh_(EXCEPTION_POINTERS *e) {
+/** Every breakpoint and fault of the game comes here first. */
+static LONG CALLBACK handle(EXCEPTION_POINTERS *e) {
   CONTEXT *c = e->ContextRecord;
   DWORD code = e->ExceptionRecord->ExceptionCode, me = GetCurrentThreadId();
   if (code == EXCEPTION_SINGLE_STEP && rearm) {
@@ -1852,39 +1868,39 @@ static LONG CALLBACK veh_(EXCEPTION_POINTERS *e) {
   }
   static int nav;
   if (code == EXCEPTION_ACCESS_VIOLATION && nav < 16 &&
-      (!tr || !incall || (IP(c) >= dll[1] && IP(c) < dll[1] + 0x400000))) {
+      (!on_trial || !incall || (IP(c) >= own_dll[1] && IP(c) < own_dll[1] + 0x400000))) {
     nav++;
-    if (IP(c) >= dll[1] && IP(c) < dll[1] + 0x400000)
-      LOG("MY FAULT at +%x phase %d ti %d", (int)(IP(c) - dll[1]), tphase, ti);
-    LOG("fault in thread %lx (loader's %lx, trial %d, in call %d) at %p, address %p", me, wtid,
-        !!tr, incall, (void *)IP(c), (void *)e->ExceptionRecord->ExceptionInformation[1]);
+    if (IP(c) >= own_dll[1] && IP(c) < own_dll[1] + 0x400000)
+      LOG("MY FAULT at +%x phase %d ti %d", (int)(IP(c) - own_dll[1]), reading_all, trial_at);
+    LOG("fault in thread %lx (loader's %lx, trial %d, in call %d) at %p, address %p", me,
+        game_thread, !!on_trial, incall, (void *)IP(c),
+        (void *)e->ExceptionRecord->ExceptionInformation[1]);
   }
-  if (tr && me == wtid &&
+  if (on_trial && me == game_thread &&
       (code == EXCEPTION_ACCESS_VIOLATION || code == 0xE06D7363 ||
        code == EXCEPTION_ILLEGAL_INSTRUCTION || code == EXCEPTION_INT_DIVIDE_BY_ZERO ||
        code == EXCEPTION_PRIV_INSTRUCTION) &&
-      incall && !(IP(c) >= dll[1] && IP(c) < dll[1] + 0x400000)) {
+      incall && !(IP(c) >= own_dll[1] && IP(c) < own_dll[1] + 0x400000)) {
     next(c, code == 0xE06D7363 ? "throw" : "fault");
     return EXCEPTION_CONTINUE_EXECUTION;
   }
-  if (tr && me == wtid && code == EXCEPTION_BREAKPOINT &&
+  if (on_trial && me == game_thread && code == EXCEPTION_BREAKPOINT &&
       e->ExceptionRecord->ExceptionAddress == stub + 16) {
-    if (pend == 1)
-      go_(c, pname);
+    if (pending == 1)
+      make_call(c, pending_name);
     else
-      leave_(c);
+      go_back_now(c);
     return EXCEPTION_CONTINUE_EXECUTION;
   }
-  if (tr && me == wtid && code == EXCEPTION_BREAKPOINT &&
+  if (on_trial && me == game_thread && code == EXCEPTION_BREAKPOINT &&
       (e->ExceptionRecord->ExceptionAddress == stub ||
        (at(e->ExceptionRecord->ExceptionAddress) &&
         at(e->ExceptionRecord->ExceptionAddress)->kind == BOX))) {
     int st = e->ExceptionRecord->ExceptionAddress == stub;
-    if (!st && tgood == 0 && ti < 3) {
+    if (!st && trials_good == 0 && trial_at < 3) {
       W a = arg(c, sizeof(W) == 8 ? 1 : 2);
       char t[300] = {0};
       WCHAR *w = (void *)a;
-      Bp *q = at(e->ExceptionRecord->ExceptionAddress);
       if (!IsBadReadPtr((void *)a, 300)) {
         if (((BYTE *)a)[1])
           copy_text(t, (char *)a, 300);
@@ -1903,7 +1919,7 @@ static LONG CALLBACK veh_(EXCEPTION_POINTERS *e) {
   IP(c) = (W)a;
   EnterCriticalSection(&cs);
   if (b->kind == FREE) {
-    if (tr && !myfree && me == wtid) {
+    if (on_trial && !myfree && me == game_thread) {
       W q;
       rd((void *)SP(c), &q, sizeof q);
       IP(c) = q;
@@ -1918,12 +1934,12 @@ static LONG CALLBACK veh_(EXCEPTION_POINTERS *e) {
     }
   } else if (b->kind == LINK) {
     on(b, 0);
-    if (!ex) {
+    if (!krkr_api) {
       W v[2];
       rd((void *)SP(c), v, sizeof v);
-      ex = (Exp *)(sizeof(W) == 8 ? arg(c, 0) : v[1]);
-      etid = me;
-      LOG("krkr interface %p", ex);
+      krkr_api = (Exp *)(sizeof(W) == 8 ? arg(c, 0) : v[1]);
+      krkr_thread = me;
+      LOG("krkr interface %p", krkr_api);
     }
   } else if (b->kind == READ) {
 #ifdef _WIN64
@@ -1933,16 +1949,16 @@ static LONG CALLBACK veh_(EXCEPTION_POINTERS *e) {
     rd((void *)c->Esp, v, 16);
     onread(v[1], v[3], c);
 #endif
-  } else if (b->kind == SITE && !done && !tr) {
-    if (nw && me != wtid) {
-      if (GetTickCount() - wt0 < 3000) {
+  } else if (b->kind == SITE && !done && !on_trial) {
+    if (nwatches && me != game_thread) {
+      if (GetTickCount() - watch_started < 3000) {
         put(b->a, b->old);
         rearm = b;
         c->EFlags |= 0x100;
         LeaveCriticalSection(&cs);
         return EXCEPTION_CONTINUE_EXECUTION;
       }
-      nw = 0;
+      nwatches = 0;
     }
     int nm = 0;
     for (int j = 0; j < NARG; j++)
@@ -1958,24 +1974,25 @@ static LONG CALLBACK veh_(EXCEPTION_POINTERS *e) {
         Name m;
         if (name(arg(c, j), &m) && !strstr(m.s, ":\\")) b->named[j]++;
       }
-    } else if (!nw || me == wtid) {
+    } else if (!nwatches || me == game_thread) {
       int made = 0;
       for (int j = 0; j < NARG; j++) {
         Name m;
         if (!name(arg(c, j), &m) || strstr(m.s, ":\\")) continue;
         b->named[j]++;
         copy_text(b->last, m.s, 40);
-        if (media(m.s) || b->named[j] * 5 < b->hits * 4 || b->tries[j] >= 98 || nw == 16 || made)
+        if (media(m.s) || b->named[j] * 5 < b->hits * 4 || b->tries[j] >= 98 || nwatches == 16 ||
+            made)
           continue;
         b->tries[j]++;
         const char *x = ext(m.s);
-        if (b->good[j] && !tr && b->tries[j] < 99 && !media(m.s) && !isarch(b, m.s) &&
+        if (b->good[j] && !on_trial && b->tries[j] < 99 && !media(m.s) && !isarch(b, m.s) &&
             !same(b->bad[j], x ? x : "-")) {
           static Watch g;
           void *st = g.st;
           g = (Watch){0};
           g.st = st;
-          nw = 0;
+          nwatches = 0;
           g.b = b;
           g.c = *c;
           g.arg = j;
@@ -1984,19 +2001,19 @@ static LONG CALLBACK veh_(EXCEPTION_POINTERS *e) {
           if (!g.st) g.st = malloc(STK);
           g.nst = STK;
           g.nst = stack(SP(c), g.st);
-          wtid = me;
+          game_thread = me;
           b->tries[j]--;
           begin(c, &g, b->good[j]);
           LeaveCriticalSection(&cs);
           return EXCEPTION_CONTINUE_EXECUTION;
         }
-        if (!nw) {
-          wtid = me;
+        if (!nwatches) {
+          game_thread = me;
           looked = 0;
-          wt0 = GetTickCount();
+          watch_started = GetTickCount();
         }
-        b->nar = 0;
-        Watch *w = wt + nw++;
+        b->nareas = 0;
+        Watch *w = watches + nwatches++;
         w->b = b;
         w->c = *c;
         w->arg = j;
@@ -2012,27 +2029,29 @@ static LONG CALLBACK veh_(EXCEPTION_POINTERS *e) {
         made = 1;
       }
     }
-  } else if (b->kind == RET && !nw && !tr)
+  } else if (b->kind == RET && !nwatches && !on_trial)
     on(b, 0);
-  if ((nw || tr) && me == wtid &&
-      (BYTE *)a == (tr ? tr : wt + nw - 1)->b->a + (tr ? tr : wt + nw - 1)->b->len &&
-      SP(c) >= SP(&(tr ? tr : wt + nw - 1)->c)) {  // the watched call is back
-    if (tr) {
+  if ((nwatches || on_trial) && me == game_thread &&
+      (BYTE *)a == (on_trial ? on_trial : watches + nwatches - 1)->b->a +
+                       (on_trial ? on_trial : watches + nwatches - 1)->b->len &&
+      SP(c) >=
+          SP(&(on_trial ? on_trial : watches + nwatches - 1)->c)) {  // the watched call is back
+    if (on_trial) {
       next(c, "ok");
-      if (tr) {
+      if (on_trial) {
         LeaveCriticalSection(&cs);
         return EXCEPTION_CONTINUE_EXECUTION;
       }
     } else {
-      Watch *w = wt + nw - 1;
+      Watch *w = watches + nwatches - 1;
       int f = 0;
       if (w->reads) {
         look(0);
         Area *ba = best(&f);
         if (ba && f >= 800) {
-          nseen = ba->n < BUF ? ba->n : BUF;
-          fseen = f;
-          if (!rd((void *)ba->a, seenb, nseen)) nseen = 0;
+          nseen_text = ba->n < BUF ? ba->n : BUF;
+          seen_kana = f;
+          if (!rd((void *)ba->a, seen_text, nseen_text)) nseen_text = 0;
         }
         if (f >= 120) {
           if (!w->b->good[w->arg])
@@ -2041,7 +2060,7 @@ static LONG CALLBACK veh_(EXCEPTION_POINTERS *e) {
             if (w->b->named[j] * 5 >= w->b->hits * 3 && w->b->tries[j] < 99)
               w->b->good[j] = f, w->b->tries[j] = 0;
           if (f >= 800)
-            for (int j = 0; j < NARG && !tr; j++) {
+            for (int j = 0; j < NARG && !on_trial; j++) {
               Name m;
               if (!w->b->good[j] || (w->b->once >> j & 1) || !name(arg(&w->c, j), &m) ||
                   isarch(w->b, m.s) || media(m.s))
@@ -2055,26 +2074,27 @@ static LONG CALLBACK veh_(EXCEPTION_POINTERS *e) {
               memcpy(st, w->st, w->nst);
               g.arg = j;
               g.nm = m;
-              atret = 1;
+              from_return = 1;
               begin(c, &g, f);
-              if (tr) {
+              if (on_trial) {
                 LeaveCriticalSection(&cs);
                 return EXCEPTION_CONTINUE_EXECUTION;
               }
-              atret = 0;
+              from_return = 0;
             }
         }
         settle();
         looked = 0;
-        if (nw) nw--;  // begin() may have dropped every watch
+        if (nwatches) nwatches--;  // begin() may have dropped every watch
       } else {
         w->b->tries[w->arg]--;
         w->b->named[w->arg]--;
-        nw--;
+        nwatches--;
       }
     }
-  } else if (nw && !tr && me == wtid && SP(c) > SP(&wt[nw - 1].c) + 256)
-    nw--;  // it left some other way
+  } else if (nwatches && !on_trial && me == game_thread &&
+             SP(c) > SP(&watches[nwatches - 1].c) + 256)
+    nwatches--;  // it left some other way
   put(b->a, b->old);
   if (b->on) {
     rearm = b;
@@ -2084,9 +2104,10 @@ static LONG CALLBACK veh_(EXCEPTION_POINTERS *e) {
   return EXCEPTION_CONTINUE_EXECUTION;
 }
 static int box;
-static DWORD WINAPI work(void *x) {
+/** The watchdog: finds new modules, breaks off trial calls that hang, and says when it is over. */
+static DWORD WINAPI watch_game(void *x) {
   for (int i = 0;; i++) {
-    if (done || (i > GIVEUP && !tr && !busy)) {
+    if (done || (i > GIVEUP && !on_trial && !busy)) {
       if (!done) {
         LOG("nothing found");
         EnterCriticalSection(&cs);
@@ -2095,15 +2116,15 @@ static DWORD WINAPI work(void *x) {
         LeaveCriticalSection(&cs);
         wr("none", "", 0);
       } else {
-        while (busy || tr) Sleep(50);
-        if (lh) CloseHandle(lh);
+        while (busy || on_trial) Sleep(50);
+        if (list_file) CloseHandle(list_file);
         wr("done", "", 0);
       }
       return 0;
     }
-    wbusy = 1;
+    watchdog_busy = 1;
     MemoryBarrier();
-    if (!busy && !tr) {
+    if (!busy && !on_trial) {
       modules();
       if (!i) {
         add(GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtFreeVirtualMemory"), FREE, 0);
@@ -2126,45 +2147,45 @@ static DWORD WINAPI work(void *x) {
         look(1);
         armed = 1;
       }
-      if (i == 50 && !nread) {
+      if (i == 50 && !reads_seen) {
         LOG("no imported reads: breakpoint");
-        add((void *)rf, READ, 0);
+        add((void *)real_read, READ, 0);
       }
       if (i % 25 == 24) {
-        if (ex && !hk) krkr();
+        if (krkr_api && !krkr_hook) krkr();
       }
     }
-    wbusy = 0;
-    if (tr && incall && !ti && !tphase && GetTickCount() - tt > 600) {
+    watchdog_busy = 0;
+    if (on_trial && incall && !trial_at && !reading_all && GetTickCount() - call_started > 600) {
       EnterCriticalSection(&cs);
-      if (tr && incall && !ti && !tphase) {
+      if (on_trial && incall && !trial_at && !reading_all) {
         LOG(" the call itself waits for another thread: left alone");
         incall = 0;
         {
-          const char *x = ext(tr->nm.s);
-          for (int j = 0; j < NARG; j++) copy_text(tr->b->bad[j], x ? x : "-", 8);
+          const char *x = ext(on_trial->nm.s);
+          for (int j = 0; j < NARG; j++) copy_text(on_trial->b->bad[j], x ? x : "-", 8);
         }
         unfreeze();
-        tr = 0;
-        nw = 0;
+        on_trial = 0;
+        nwatches = 0;
         quiet(0);
         busy = 0;
         others(0);
       }
       LeaveCriticalSection(&cs);
     }
-    if (tr && incall && (ti || tphase) && GetTickCount() - tt > 2000) {
-      HANDLE t = OpenThread(THREAD_ALL_ACCESS, 0, wtid);
+    if (on_trial && incall && (trial_at || reading_all) && GetTickCount() - call_started > 2000) {
+      HANDLE t = OpenThread(THREAD_ALL_ACCESS, 0, game_thread);
       if (t) {
         SuspendThread(t);
         CONTEXT c;
         c.ContextFlags = CONTEXT_CONTROL;
-        if (!inveh && GetTickCount() - tt > 2000 && GetThreadContext(t, &c)) {
-          LOG("stuck in \"%s\" at %p", ti < nlist ? list[ti] : "?", (void *)IP(&c));
+        if (!in_handler && GetTickCount() - call_started > 2000 && GetThreadContext(t, &c)) {
+          LOG("stuck in \"%s\" at %p", trial_at < nlist ? list[trial_at] : "?", (void *)IP(&c));
           IP(&c) = (W)stub;
           broke = 1;
           others(0);
-          tt = GetTickCount();
+          call_started = GetTickCount();
           SetThreadContext(t, &c);
         }
         ResumeThread(t);
@@ -2180,55 +2201,55 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, void *x) {
   if (!dn || dn >= MAX_PATH - 32) return FALSE;
   WCHAR p[MAX_PATH];
   wsprintfW(p, L"%s\\log.txt", dir);
-  lg = _wfopen(p, L"a")  /* a launcher and its game both write */;
-  if (!lg) return FALSE;
+  log_file = _wfopen(p, L"a");  // a launcher and its game both write
+  if (!log_file) return FALSE;
   t0 = GetTickCount();
   InitializeCriticalSection(&cs);
-  dll[1] = (W)h;
-  rf = (void *)GetProcAddress(GetModuleHandleA("kernelbase.dll"), "ReadFile");
+  own_dll[1] = (W)h;
+  real_read = (void *)GetProcAddress(GetModuleHandleA("kernelbase.dll"), "ReadFile");
   GetModuleFileNameA(0, home, MAX_PATH);
   *(strrchr(home, '\\') + 1) = 0;
-  pg = VirtualAlloc(0, cap * sizeof(Pg), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-  mine[nmine][0] = (W)pg;
-  mine[nmine++][1] = (W)(pg + cap);
+  pages = VirtualAlloc(0, pages_cap * sizeof(Page), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+  own_memory[nown_memory][0] = (W)pages;
+  own_memory[nown_memory++][1] = (W)(pages + pages_cap);
   SIZE_T z = (sizeof(W) == 8 ? 1024u : 128u);
   arena = VirtualAlloc(0, z << 20, MEM_RESERVE, PAGE_READWRITE);
-  mine[nmine][0] = (W)arena;
-  mine[nmine++][1] = (W)arena + (z << 20);
-  nbuf = VirtualAlloc(0, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-  mine[nmine][0] = (W)nbuf;
-  mine[nmine++][1] = (W)nbuf + 65536;
-  alt = VirtualAlloc(0, ALT, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-  mine[nmine][0] = (W)alt;
-  mine[nmine++][1] = (W)alt + ALT;
-  stub = VirtualAlloc(0, P, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-  memset(stub, 0xcc, P);
+  own_memory[nown_memory][0] = (W)arena;
+  own_memory[nown_memory++][1] = (W)arena + (z << 20);
+  name_buf = VirtualAlloc(0, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+  own_memory[nown_memory][0] = (W)name_buf;
+  own_memory[nown_memory++][1] = (W)name_buf + 65536;
+  alt_stack = VirtualAlloc(0, ALT, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+  own_memory[nown_memory][0] = (W)alt_stack;
+  own_memory[nown_memory++][1] = (W)alt_stack + ALT;
+  stub = VirtualAlloc(0, PG, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+  memset(stub, 0xcc, PG);
   {
-    SIZE_T bz = 5 * (SIZE_T)BUF + 16384 * sizeof(Rg) + 65536 * sizeof(W) + STK + P;
+    SIZE_T bz = 5 * (SIZE_T)BUF + 16384 * sizeof(Region) + 65536 * sizeof(W) + STK + PG;
     BYTE *q = VirtualAlloc(0, bz, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    mine[nmine][0] = (W)q;
-    mine[nmine++][1] = (W)q + bz;
-    out = q;
-    out2 = q + BUF;
-    cur = q + 2 * BUF;
-    cur2 = q + 3 * (SIZE_T)BUF;
+    own_memory[nown_memory][0] = (W)q;
+    own_memory[nown_memory++][1] = (W)q + bz;
+    found_new = q;
+    found_old = q + BUF;
+    part_new = q + 2 * BUF;
+    part_old = q + 3 * (SIZE_T)BUF;
     q += 4 * (SIZE_T)BUF;
-    seenb = q;
+    seen_text = q;
     q += BUF;
-    rg = (void *)q;
-    q += 16384 * sizeof(Rg);
+    region = (void *)q;
+    q += 16384 * sizeof(Region);
     bases = (void *)q;
     q += 65536 * sizeof(W);
-    rst = q;
+    game_stack = q;
   }
   list = calloc(MAXN, sizeof *list);
   seen = calloc(65536, 4);
   LOG("loaded, %d bit, arena %p", (int)sizeof(W) * 8, arena);
-  AddVectoredExceptionHandler(1, veh);
+  AddVectoredExceptionHandler(1, on_exception);
   LONG(NTAPI * reg)(ULONG, void *, void *, void **) =
       (void *)GetProcAddress(GetModuleHandleA("ntdll"), "LdrRegisterDllNotification");
   void *k;
   if (reg) reg(0, loaded, 0, &k);
-  CreateThread(0, 0, work, 0, 0, &worker);
+  CreateThread(0, 0, watch_game, 0, 0, &watchdog_id);
   return TRUE;
 }
