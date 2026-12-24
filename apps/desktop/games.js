@@ -14,6 +14,7 @@
 
 import { Buffer } from 'node:buffer';
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   accessSync,
   constants,
@@ -36,7 +37,7 @@ import { gameMedia } from './game-media.js';
 import { gameHotkeys, hotkeySettings } from './hotkeys.js';
 import { gameOverlay, overlayMode, overlaySettings } from './overlay.js';
 import { gameScale, gameScaler } from './scaler.js';
-import { scanScript } from './script-scan.js';
+import { filesState, scanScript } from './script-scan.js';
 import { findProton, fontReplacements, protonCommand, protonEnv } from './proton.js';
 
 /** Programs listed last when a folder is picked: setup and settings tools, not the game. */
@@ -212,6 +213,49 @@ const manifestOf = (dir) =>
 
 /** `Z:\…` for a Linux path, as Wine's Z: drive maps the root. */
 const winePath = (path) => `Z:${path.replaceAll('/', '\\')}`;
+
+/** Where a game's script goes: chimiscript's files while it reads, and what was made of them. */
+function scriptPlaces(ctx, folder) {
+  const name = createHash('sha256').update(folder).digest('hex').slice(0, 16);
+  const dir = join(ctx.app.getPath('userData'), 'scripts');
+  return { work: join(dir, name), kept: join(dir, `${name}.json`) };
+}
+
+/**
+ * An empty folder for chimiscript when the player asked for this game's script, else undefined.
+ * Asked for one start only: a game it goes wrong with starts as always the next time.
+ */
+function scriptWork(ctx, folder) {
+  if (!ctx.store.games[folder].readScript) return undefined;
+  update(ctx, folder, { readScript: undefined });
+  const { work } = scriptPlaces(ctx, folder);
+  rmSync(work, { recursive: true, force: true });
+  mkdirSync(work, { recursive: true });
+  return work;
+}
+
+/** chimiscript has finished: its files become the kept script. */
+async function keepScript(ctx, folder, state) {
+  const { work, kept } = scriptPlaces(ctx, folder);
+  const script = state === 'done' ? await scanScript(work, 'grabbedScript') : undefined;
+  if (script) {
+    const files = filesState(ctx.store.games[folder].installDir);
+    writeFileSync(kept, JSON.stringify({ files, script }));
+  }
+  rmSync(work, { recursive: true, force: true });
+  ctx.log(`packed script: ${script ? `${script.files.length} files` : 'none'}`);
+  return !!script;
+}
+
+/** The script chimiscript read, unless the game was patched since. */
+function keptScript(ctx, folder) {
+  try {
+    const { files, script } = JSON.parse(readFileSync(scriptPlaces(ctx, folder).kept, 'utf8'));
+    return files === filesState(ctx.store.games[folder].installDir) ? script : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Writes the store to its file. */
 function save(ctx) {
@@ -677,11 +721,13 @@ async function startLinux(ctx, folder, gameExe, saves) {
   ctx.session.grabOff = await pointerGrab(runner, game, ctx.log);
   carrySaves(ctx, folder, runner.kind);
   writeSaves(ctx, folder, ctx.store.games[folder], saves);
+  const work = scriptWork(ctx, folder);
   const audio = await media.start(runner.env);
   send(ctx, { type: 'audio', mode: audio.mode });
   const [command, args] = runner.argv([
     winePath(join(runner.hookDir, 'chimihook.exe')),
     ...(game.launchOnly ? ['--no-hook'] : []),
+    ...(work ? ['--script', winePath(work)] : []),
     winePath(gameExe)
   ]);
   ctx.log(`runner: ${runner.name}; sound: ${audio.mode}`);
@@ -723,6 +769,7 @@ async function launch(ctx, event, folder, saves) {
       if (!ctx.store.games[folder].saveFolders?.length && !game.watched)
         current.watch = topFolders(app);
     }
+    const work = platform === 'win32' ? scriptWork(ctx, folder) : undefined;
     child =
       platform === 'win32'
         ? spawn(
@@ -730,6 +777,7 @@ async function launch(ctx, event, folder, saves) {
             [
               '--locale',
               ...(game.launchOnly ? ['--no-hook'] : []),
+              ...(work ? ['--script', work] : []),
               ...(await media.start()).args,
               gameExe
             ],
@@ -779,6 +827,12 @@ function watchHelper(ctx, current, child) {
         if (message.type === 'text') Object.assign(message, media.stamp());
         // Never a text line: those are the game's.
         if (message.type === 'audio' || message.type === 'error') log(`chimihook: ${line}`);
+        if (message.type === 'script' && message.state !== 'reading') {
+          keepScript(ctx, folder, message.state)
+            .catch((error) => log(`packed script: ${error.message}`))
+            .then((ok) => send(ctx, { type: 'script', state: ok ? 'done' : 'none' }, current));
+          continue;
+        }
         if (message.type === 'window') {
           current.window = message;
           media.window(message);
@@ -803,6 +857,7 @@ function watchHelper(ctx, current, child) {
             'disconnect',
             'error',
             'audio',
+            'script',
             'exit'
           ].includes(message.type)
         )
@@ -1257,15 +1312,18 @@ export function registerGames({
   handle('games-forget', (event, folder) => {
     const games = { ...ctx.store.games };
     delete games[folder];
+    const { work, kept } = scriptPlaces(ctx, folder);
+    for (const path of [work, kept]) rmSync(path, { recursive: true, force: true });
     ctx.store = { ...ctx.store, games };
     save(ctx);
   });
-  // The game's own script for /hook, read anew each time: a patched game is never out of date.
+  // The game's own script for /hook, read anew each time (or as chimiscript kept it, while the
+  // game's files are the same): a patched game is never out of date.
   handle('games-script', async (event, folder) => {
     const game = Object.hasOwn(ctx.store.games, folder) ? ctx.store.games[folder] : undefined;
     if (!game) return undefined;
     const started = Date.now();
-    const script = await scanScript(game.installDir);
+    const script = keptScript(ctx, folder) ?? (await scanScript(game.installDir));
     log(`script: ${script ? `${script.files.length} files` : 'none'}, ${Date.now() - started} ms`);
     return script;
   });
@@ -1318,7 +1376,10 @@ export function registerGames({
     if (!Object.hasOwn(ctx.store.games, folder)) return undefined;
     if (typeof changes?.launchOnly === 'boolean')
       update(ctx, folder, { launchOnly: changes.launchOnly || undefined });
-    return { launchOnly: !!ctx.store.games[folder].launchOnly };
+    if (typeof changes?.readScript === 'boolean')
+      update(ctx, folder, { readScript: changes.readScript || undefined });
+    const { launchOnly, readScript } = ctx.store.games[folder];
+    return { launchOnly: !!launchOnly, readScript: !!readScript };
   });
   // Start Anki with games: per computer, never synced (Settings → Desktop games reads and sets it;
   // `url`: the reader's AnkiConnect address). /hook asks for the start before launching a game.

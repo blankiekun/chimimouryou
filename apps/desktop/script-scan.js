@@ -12,7 +12,15 @@
 /* global TextDecoder */
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import { closeSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+  readdirSync,
+  statSync
+} from 'node:fs';
 import { extname, join } from 'node:path';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 
@@ -42,8 +50,11 @@ const minScore = 8;
 /** A piece of a file: its text can be a small part, between pictures or code. */
 const pieceBytes = 64 << 10;
 
-/** The byte change that turns most of a sample's best piece into kana: { encoding, add, xor } */
-function readable(bytes) {
+/**
+ * The byte change that turns most of a sample's best piece into kana: { encoding, add, xor };
+ * `plain`: only as it is.
+ */
+function readable(bytes, plain = false) {
   if (bytes.length < 256) return undefined;
   const pairs = new Uint32Array(65536);
   let best;
@@ -57,7 +68,7 @@ function readable(bytes) {
       ['utf16', utf16],
       ['utf8', utf8]
     ]) {
-      for (let key = 0; key < 512; key += 1) {
+      for (let key = 0; key < (plain ? 1 : 512); key += 1) {
         const xor = key < 256 ? key : 0;
         const add = key < 256 ? 0 : key - 256;
         const found = codes.map((code) => {
@@ -118,8 +129,22 @@ const charLength = {
       ? 3
       : 0
 };
+/** Where the runs of `least` or more Japanese characters start and end */
+function runsOf(bytes, encoding, least) {
+  const runs = [];
+  for (let at = 0; at < bytes.length;) {
+    let end = at;
+    let characters = 0;
+    for (let length; (length = charLength[encoding](bytes, end)); end += length) characters += 1;
+    if (characters >= least) runs.push([at, end]);
+    at = Math.max(end, at + 1);
+  }
+  return runs;
+}
+
 const labels = { sjis: 'shift_jis', utf16: 'utf-16le', utf8: 'utf-8' };
 const kana = /[ぁ-ゖァ-ヺ]/;
+const japanese = /[ぁ-ゖァ-ヺ一-鿿]/g;
 
 /** The runs of Japanese text and the bytes around them. */
 function segmentsOf(bytes, encoding) {
@@ -179,6 +204,15 @@ function sampleOf(path) {
   }
 }
 
+/**
+ * Changes when a game is patched, not when it saves (many save in their own folder).
+ * shortcut: only files of 1 MB and more count, so a smaller patch goes unnoticed until read again.
+ */
+export const filesState = (dir) =>
+  createHash('sha256')
+    .update(JSON.stringify(scriptFiles(dir).filter(({ size }) => size >= 1 << 20)))
+    .digest('hex');
+
 /** The files a script can be in, with what tells whether they changed. */
 export function scriptFiles(dir) {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -209,7 +243,7 @@ export function findScript(dir, files = scriptFiles(dir)) {
         for (let index = 0; index < bytes.length; index += 1)
           bytes[index] = (bytes[index] - found.add) ^ found.xor;
       const segments = segmentsOf(bytes, found.encoding);
-      const characters = count(segments, /[ぁ-ゖァ-ヺ一-鿿]/g);
+      const characters = count(segments, japanese);
       // Pictures can look like text by chance, but then as random kanji: Japanese is half kana (less
       // with Chinese beside it).
       if (count(segments, /[ぁ-ゖァ-ヺ]/g) < characters / 6) continue;
@@ -223,19 +257,99 @@ export function findScript(dir, files = scriptFiles(dir)) {
   }
   // One engine writes its script files one way and under one extension (readmes aside): the group with the most text is the script.
   const best = [...groups.values()].sort((a, b) => b.characters - a.characters)[0];
-  if (!best || best.characters < minCharacters) return undefined;
-  const id = createHash('sha256').update(JSON.stringify(best.files)).digest('hex').slice(0, 16);
-  return { id, files: best.files };
+  return best && named(best.files);
 }
 
-/** findScript off the main thread; undefined too when it fails. */
-export function scanScript(dir) {
+/** Bytes kept around a file's text, for what stands before its first line and after its last */
+const around = 4;
+
+/**
+ * One file's text out of the memory its load changed (chimiscript.c): `old` is what was there
+ * before. The loader's buffer and the engine's copy of it are the same text twice, one fixed
+ * distance apart: only the first is kept.
+ */
+function caught(bytes, old, encoding) {
+  // Text left there by an earlier file changes by a few bytes too, when something is put on it.
+  const isNew = ([from, to]) => {
+    let changed = 0;
+    for (let at = from; at < to; at += 1) if (bytes[at] !== old[at]) changed += 1;
+    return changed * 4 >= to - from;
+  };
+  const runs = runsOf(bytes, encoding, 6).filter(isNew);
+  if (!runs.length) return undefined;
+
+  const seen = new Map();
+  const gaps = new Map();
+  for (const [from, to] of runs) {
+    const text = bytes.latin1Slice(from, to);
+    const gap = from - seen.get(text);
+    if (gap) gaps.set(gap, (gaps.get(gap) ?? 0) + 1);
+    seen.set(text, from);
+  }
+  const [gap, times] = [...gaps].sort((a, b) => b[1] - a[1])[0] ?? [0, 0];
+  const kept =
+    times >= 20 && times >= runs.length * 0.4
+      ? runs.filter(
+          ([from, to]) =>
+            to + gap <= bytes.length && bytes.compare(bytes, from + gap, to + gap, from, to) === 0
+        )
+      : runs;
+  // UTF-16 stays on the text's own even or odd bytes.
+  return bytes.subarray(Math.max(kept[0][0] % 2, kept[0][0] - around), kept.at(-1)[1] + around);
+}
+
+/** The script chimiscript.dll read out of the game into `dir`; undefined when too little. */
+export function grabbedScript(dir) {
+  const sets = new Map();
+  for (const line of readFileSync(join(dir, 'list.txt'), 'latin1').split('\n')) {
+    const [set, number, found, , name] = line.split('\t');
+    if (!name) continue;
+    const each = sets.get(set) ?? { found: 0, files: [] };
+    each.found += Number(found);
+    each.files.push({ number, name });
+    sets.set(set, each);
+  }
+  // A first try can have caught something else (system scripts): the set with the most text.
+  const best = [...sets.values()].sort((a, b) => b.found - a.found)[0];
+  const grabbed = (best?.files ?? []).flatMap(({ number, name }) => {
+    const path = join(dir, `${number}.new`);
+    return existsSync(path) ? [{ name, number, bytes: readFileSync(path) }] : [];
+  });
+  // One game writes one way: files too short to tell go with the others.
+  const votes = new Map();
+  for (const { bytes } of grabbed) {
+    const encoding = readable(bytes, true)?.encoding;
+    if (encoding) votes.set(encoding, (votes.get(encoding) ?? 0) + 1);
+  }
+  const [encoding] = [...votes].sort((a, b) => b[1] - a[1])[0] ?? [];
+  if (!encoding) return undefined;
+  const files = grabbed.flatMap(({ name, number, bytes }) => {
+    // KiriKiri gives the whole file itself, with nothing around it.
+    const old = join(dir, `${number}.old`);
+    const own = existsSync(old) ? caught(bytes, readFileSync(old), encoding) : bytes;
+    const segments = own ? segmentsOf(own, encoding) : [];
+    return segments.length ? [{ name, segments }] : [];
+  });
+  return named(files);
+}
+
+/** A script with its id, undefined when it has too little text. */
+function named(files) {
+  if (files.reduce((sum, each) => sum + count(each.segments, japanese), 0) < minCharacters)
+    return undefined;
+  const id = createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0, 16);
+  return { id, files };
+}
+
+/** `task` (findScript, or grabbedScript) off the main thread; undefined too when it fails. */
+export function scanScript(dir, task = 'findScript') {
   return new Promise((resolve) => {
-    const worker = new Worker(new URL(import.meta.url), { workerData: { scanDir: dir } });
+    const worker = new Worker(new URL(import.meta.url), { workerData: { scanDir: dir, task } });
     worker.once('message', resolve);
     worker.once('error', () => resolve(undefined));
     worker.once('exit', () => resolve(undefined));
   });
 }
 
-if (!isMainThread && workerData?.scanDir) parentPort.postMessage(findScript(workerData.scanDir));
+if (!isMainThread && workerData?.scanDir)
+  parentPort.postMessage({ findScript, grabbedScript }[workerData.task](workerData.scanDir));

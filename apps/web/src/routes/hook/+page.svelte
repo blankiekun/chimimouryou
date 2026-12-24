@@ -218,6 +218,11 @@
   let scriptPlace = $state<ScriptPlace>();
   let follower = $state.raw<ScriptFollower>();
   let placedLines = 0;
+  /**
+   * The linked game's script when its files here don't show it: not asked for, wanted at the next
+   * start, being read by the game, or not to be had that way
+   */
+  let packedScript = $state<'packed' | 'wanted' | 'reading' | 'none'>();
   let findingLength = $state(false);
   let lengthNote = $state('');
 
@@ -238,7 +243,15 @@
 
     const found = await games.script(folder);
 
-    if (!found) return;
+    if (!found) {
+      const options = await games.options(folder);
+
+      // Without the hook there are no lines to place.
+      if (link === current && options && !options.launchOnly)
+        packedScript ??= options.readScript ? 'wanted' : 'packed';
+      return;
+    }
+    if (link === current) packedScript = undefined;
 
     const script = new VnScript(found);
     const { read } = saver.reading;
@@ -279,6 +292,13 @@
       saver.changed();
     }
     showPlace();
+  }
+
+  async function wantScript(readScript: boolean) {
+    const folder = current?.saver && vnInfo(current.saver.book).folder;
+
+    if (!folder || !games) return;
+    packedScript = (await games.options(folder, { readScript }))?.readScript ? 'wanted' : 'packed';
   }
 
   function goToPlace(at: number) {
@@ -338,6 +358,7 @@
     place = undefined;
     scriptPlace = undefined;
     placedLines = 0;
+    packedScript = undefined;
     lengthNote = '';
     if (previous?.done) leaveLink(previous);
     // Native play's title is known at launch; a typed one is looked up once typing stops.
@@ -677,7 +698,14 @@
       // Auto hooks come up at once; a saved hook code that didn't is inserted again.
       clearTimeout(reinsertTimer);
       if (message.ok && !replayed) reinsertTimer = setTimeout(reinsertHook, 5000);
+    } else if (message.type === 'script') {
+      packedScript = message.state === 'done' ? undefined : message.state;
+      if (message.state === 'done' && current?.done && !current.follower)
+        openScript(current).catch((error) =>
+          logger.warn(`Couldn't read the game's script: ${error.message}`)
+        );
     } else if (message.type === 'exit') {
+      if (packedScript === 'reading') packedScript = 'none';
       nativeRunning = false;
       nativeStatus = 'The game has closed.';
       if (launchOnly) disconnect();
@@ -1171,6 +1199,28 @@
             {#if lengthNote}<p class="hook-hint" role="status">{lengthNote}</p>{/if}
             {#if scriptPlace && follower}
               <VnPlace {follower} place={scriptPlace} ongoto={goToPlace} onearlier={markEarlier} />
+            {:else if packedScript}
+              <p class="hook-hint" role="status">
+                {#if packedScript === 'packed'}
+                  This game’s script is packed. The game can read it out once, for its exact length
+                  and your place in it. It may stand still for up to a minute, so save first.
+                {:else if packedScript === 'wanted'}
+                  The script is read the next time the game starts. Go on to its first lines.
+                {:else if packedScript === 'reading'}
+                  Reading the script: the game stands still until it’s done.
+                {:else}
+                  The script couldn’t be read out of this game.
+                {/if}
+              </p>
+              {#if packedScript !== 'reading'}
+                <button
+                  type="button"
+                  class="app-button app-button-quiet"
+                  onclick={() => wantScript(packedScript !== 'wanted')}
+                >
+                  {packedScript === 'wanted' ? 'Don’t read it' : 'Read it at the next start'}
+                </button>
+              {/if}
             {/if}
           {/if}
           {#if !$statisticsEnabled$}
