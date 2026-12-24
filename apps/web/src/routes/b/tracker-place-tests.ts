@@ -12,7 +12,7 @@ import {
   trackerStartOnOpen$,
   writingMode$
 } from '$lib/data/store';
-import { ViewMode } from '$lib/data/view-mode';
+import type { ViewMode } from '$lib/data/view-mode';
 import { isTrackerPaused$ } from '$lib/components/book-reader/book-reading-tracker/book-reading-tracker';
 import { addBook, mountReader, waitOnScreen } from './reader-fixture';
 
@@ -21,19 +21,10 @@ import { addBook, mountReader, waitOnScreen } from './reader-fixture';
  * - a re-render counts from 0 until the place is back: read as moving back (today loses what was
  *   read) and then forward (the whole position is added);
  * - the tracker starting before a slow restore: the jump to the bookmark counts as reading.
+ * Slow (the tracker saves after 10 s), so each view has a test file of its own: CI runs files side by
+ * side. Those hold the mocks, which Vitest only hoists there.
  */
 
-vi.mock('$app/navigation', () => ({
-  goto: vi.fn(),
-  afterNavigate: vi.fn(),
-  beforeNavigate: vi.fn()
-}));
-vi.mock('$lib/data/page-store', async () => {
-  const { writable } = await import('svelte/store');
-  return { page: writable({ url: new URL(location.href), route: { id: '/b' }, state: {} }) };
-});
-
-const views = [ViewMode.Paginated, ViewMode.Continuous];
 const writings = ['horizontal-tb', 'vertical-rl'] as const;
 const other = (writing: (typeof writings)[number]) =>
   writing === 'vertical-rl' ? 'horizontal-tb' : 'vertical-rl';
@@ -68,8 +59,8 @@ async function charactersRead(id: number) {
   );
 }
 
-describe('/b tracker and the place', () => {
-  for (const view of views) {
+export function trackerPlaceTests(view: ViewMode) {
+  describe('/b tracker and the place', () => {
     for (const writing of writings) {
       it(`a direction change while the font loads adds nothing: ${view} ${writing}`, async () => {
         const id = await addBook(2, 25);
@@ -104,15 +95,13 @@ describe('/b tracker and the place', () => {
         expect(await charactersRead(id)).toBe(0);
       }, 40_000);
     }
-  }
-});
+  });
 
-/*
- * The reader pauses the tracker until the next page change (a link's pauseTracker, a jump). Bug: the
- * reader pauses it by hand while that waits, and the page change starts it again.
- */
-describe('/b tracker and a pause by hand', () => {
-  for (const view of views) {
+  /*
+   * The reader pauses the tracker until the next page change (a link's pauseTracker, a jump). Bug: the
+   * reader pauses it by hand while that waits, and the page change starts it again.
+   */
+  describe('/b tracker and a pause by hand', () => {
     it(`a page change doesn't undo it: ${view}`, async () => {
       const id = await addBook(2, 25);
 
@@ -142,5 +131,5 @@ describe('/b tracker and a pause by hand', () => {
 
       expect(isTrackerPaused$.getValue()).toBe(true);
     }, 30_000);
-  }
-});
+  });
+}
