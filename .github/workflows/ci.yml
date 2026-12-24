@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.files.outputs.code }}
+      browser: ${{ steps.files.outputs.browser }}
       images: ${{ steps.files.outputs.images }}
       desktop: ${{ steps.files.outputs.desktop }}
       android: ${{ steps.files.outputs.android }}
@@ -38,6 +39,12 @@ jobs:
           pr() { [ "${{ github.event_name }}" = pull_request ]; }
           if ! pr || grep -qvE '(\.md$|^docs/)' changed.txt; then
             echo code=true >> "$GITHUB_OUTPUT"
+          fi
+          # Skipped only when every file is in a place the web app takes nothing from. The tests do use
+          # server/tests/fixtures.
+          if ! pr || grep -qvE '(\.md$|^(docs|deploy|docker|engine|server)/|^apps/(android|anki-discord|desktop|koreader|mihon-host)/)' changed.txt ||
+            grep -q '^server/tests/fixtures/' changed.txt; then
+            echo browser=true >> "$GITHUB_OUTPUT"
           fi
           if ! pr || grep -qE '^(docker/|docker-compose|\.dockerignore|server/|engine/|package\.json|pnpm-|apps/web/(package\.json|Dockerfile|nginx/)|themes\.md|scripts/(vnbox/|vn-ocr/|fetch-jmdict\.sh)|\.github/workflows/)' changed.txt; then
             echo images=true >> "$GITHUB_OUTPUT"
@@ -132,12 +139,18 @@ jobs:
         run: pnpm test
         working-directory: apps/web
 
-  # Catches layout/position bugs only real Chrome shows (*.browser.test.ts).
-  browser:
-    name: Front end browser tests
+  # Catches layout/position bugs only real Chrome shows (*.browser.test.ts), on three runners: they are
+  # the slowest tests, mostly waiting. Vitest divides by file, so a file far slower than the others
+  # is worth splitting.
+  browser-shard:
+    name: Browser tests (${{ matrix.shard }}/3)
     needs: changes
-    if: needs.changes.outputs.code
+    if: needs.changes.outputs.browser
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - *checkout
       - *pnpm
@@ -148,8 +161,26 @@ jobs:
       # *.browser.test.ts in the runner's preinstalled Google Chrome (vitest.browser.config.js), so
       # nothing is downloaded.
       - name: Browser tests
-        run: pnpm test:browser
+        run: pnpm test:browser --shard=${{ matrix.shard }}/3
         working-directory: apps/web
+
+  # The parts above as the one check the branch ruleset and release.yml look up by name. Always runs:
+  # a skipped check would count as passed when a part, or Changed files, failed.
+  browser:
+    name: Front end browser tests
+    needs: [changes, browser-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part passed, or none was needed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          NEEDED: ${{ needs.changes.outputs.browser }}
+          PARTS: ${{ needs.browser-shard.result }}
+        run: |
+          echo "changes: $CHANGES, needed: ${NEEDED:-no}, parts: $PARTS"
+          [ "$CHANGES" = success ] || exit 1
+          [ "$PARTS" = success ] || { [ -z "$NEEDED" ] && [ "$PARTS" = skipped ]; }
 
   # Catches failing Python tests (engine, server, Anki add-on) and an nginx template that won't render or pass nginx -t.
   python:

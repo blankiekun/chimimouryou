@@ -133,7 +133,9 @@ git merge upstream/main`, open a PR and merge it with **Create a merge
   headless Chromium (Vitest browser mode, Playwright), apart from `pnpm test`. Write one only for
   what jsdom can't do: layout and positions (where the reader lands, what is on screen), vertical
   text, `::highlight` and other rendering. They use the real IndexedDB, no `fake-indexeddb`; see
-  `routes/b/bookmark-restore.browser.test.ts`, which mounts the whole `/b` page.
+  `routes/b/bookmark-restore.browser.test.ts`, which mounts the whole `/b` page. CI divides the files over three
+  runners and skips them on pull requests that can't affect the web app; split a file that takes far
+  longer than the others.
 - A bug fix comes with a test that fails before the fix.
 - Before refactoring code without tests, add tests that pin its current behaviour.
 - Svelte compiles with `immutable: true`: a store or variable only updates when
