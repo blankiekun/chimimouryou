@@ -4,6 +4,31 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.30.0 (2026-12-24)
+
+### Added
+
+- `/hook` has a pomodoro timer under the session: a break pauses the session's count and the next focus
+  resumes it, with a notification and a sound (which can be turned off). The lengths can be set.
+- `/hook`: auto-pause (Settings → Time). Time stops when a line has been on for 60 seconds and goes on with
+  the next line. The seconds can be set, or it can be turned off; it replaces the reader's idle time there.
+- Desktop: for a game whose script was read, `/hook` lets you choose what its length and progress count:
+  the script, Jiten's character count, or a part of the script between a start and an end you set.
+
+### Changed
+
+- `/hook` shows the reading speed from the second line instead of after a minute, and leaves out the line
+  you are still on.
+- Desktop: "Find my place…" in `/hook` only shows while your place in the script isn't known, and "I've
+  read this part up to here" is gone.
+- The one-tap JMdict is the 2026-12-24 release.
+
+### Fixed
+
+- Desktop: a game's length from its script no longer comes out far too low (a few hundred characters) when
+  only some of its lines had been matched. A wrong length corrects itself the next time the game is
+  played. It stays an estimate, and can be somewhat too high.
+
 ## v3.29.0 (2026-12-24)
 
 ### Added
