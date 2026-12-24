@@ -1,0 +1,24 @@
+name: Restore the Gradle downloads
+description: >-
+  Libraries for apps/android and apps/mihon-host, so builds don't fetch them again (Maven Central
+  answers 429 when asked too much). Only gradle-cache.yml saves them, on main, after every build that
+  needs any: a cache is never added to once saved, and one saved on a tag can't be read elsewhere.
+outputs:
+  hit:
+    description: "'true' when the cache is complete for these build files"
+    value: ${{ steps.cache.outputs.cache-hit }}
+  key:
+    description: The key to save under
+    value: ${{ steps.cache.outputs.cache-primary-key }}
+runs:
+  using: composite
+  steps:
+    # apps/android/package.json pins Capacitor, whose own Gradle files are in node_modules.
+    - id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/package.json', 'apps/android/android/*.gradle', 'apps/android/android/app/*.gradle', 'apps/android/android/gradle/**', 'apps/mihon-host/*.kts', 'apps/mihon-host/*/*.kts', 'apps/mihon-host/gradle/**') }}
+        restore-keys: gradle-${{ runner.os }}-

@@ -88,6 +88,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          # Commits only: their files aren't needed.
+          filter: tree:0
           persist-credentials: false
 
       - name: The tag is on main
@@ -318,11 +320,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
+
+      - name: Restore the Gradle downloads
+        uses: ./.github/actions/gradle-cache
 
       - name: Build the Mihon host
         working-directory: apps/mihon-host
-        run: ./gradlew --no-daemon :desktop:installDist
+        run: bash ../../scripts/gradle-retry.sh :desktop:installDist
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -334,10 +338,12 @@ jobs:
             apps/desktop/lunahook
             apps/mihon-host/desktop/build/install/desktop/lib
           if-no-files-found: error
+          # A failed job can be run again for as long as this is kept.
+          retention-days: 7
 
   # Packages the desktop app on each OS it ships for (dmg needs macOS, nsis Windows). The timeout
-  # ends a hung build; a runner that never arrives is cancelled by GitHub, and desktop-release still
-  # attaches the other OSs' packages.
+  # ends a hung build. macOS is a job of its own (desktop-mac), with its own release job: its runners
+  # can take long to arrive, and Windows and Linux don't wait for them.
   desktop:
     needs: desktop-inputs
     name: Desktop ${{ matrix.os }}
@@ -351,13 +357,11 @@ jobs:
             args: --linux AppImage --x64
           - os: windows-latest
             args: --win nsis --x64
-          - os: macos-latest
-            args: --mac dmg --universal
-    defaults:
+    defaults: &desktop-defaults
       run:
         shell: bash
         working-directory: apps/desktop
-    steps:
+    steps: &desktop-steps
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -400,19 +404,37 @@ jobs:
             apps/desktop/dist/*.blockmap
             apps/desktop/dist/latest*.yml
           if-no-files-found: error
+          # Installers are compressed already.
+          compression-level: 0
+          retention-days: 7
 
-  # Attaches the desktop packages that were built to the tag's release, even if an OS failed.
+  desktop-mac:
+    needs: desktop-inputs
+    name: Desktop ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            args: --mac dmg --universal
+    defaults: *desktop-defaults
+    steps: *desktop-steps
+
+  # Attaches the Windows and Linux packages that were built to the tag's release, even if one failed.
   desktop-release:
     needs: [ci, desktop-inputs, desktop]
     if: ${{ !cancelled() && needs.ci.result == 'success' && needs.desktop-inputs.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    steps:
+    env:
+      PACKAGES: desktop-{ubuntu,windows}-latest
+    steps: &desktop-release-steps
       - name: Download the packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: desktop-*-latest
+          pattern: ${{ env.PACKAGES }}
           path: dist
           merge-multiple: true
 
@@ -439,6 +461,16 @@ jobs:
           ls -l "${files[@]}"
           if [ ${#files[@]} = 0 ]; then echo "::warning::No desktop package was built"; exit 0; fi
           gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+
+  # The macOS package, whenever its runner came.
+  desktop-mac-release:
+    needs: [ci, desktop-mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      PACKAGES: desktop-macos-latest
+    steps: *desktop-release-steps
 
   # Catches a release without the KOReader plugin. apps/koreader/chimimouryou.koplugin zipped and
   # attached to the tag's release (made here if no other job has yet), a few seconds of work.
@@ -515,7 +547,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
+
+      - name: Restore the Gradle downloads
+        if: steps.key.outputs.build
+        uses: ./.github/actions/gradle-cache
 
       - name: Install dependencies
         if: steps.key.outputs.build
@@ -567,7 +602,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.0' > /dev/null
           pnpm exec cap sync android
           # The `github` flavor (with Mihon extensions); a `play` build is for later (apps/android/README.md).
-          (cd android && ./gradlew --no-daemon assembleGithubRelease -PversionName="$version" -PversionCode="$code")
+          (cd android && bash ../../../scripts/gradle-retry.sh assembleGithubRelease -PversionName="$version" -PversionCode="$code")
           rm "$ANDROID_KEYSTORE_FILE"
           mv android/app/build/outputs/apk/github/release/app-github-release.apk "chimimouryou-$version.apk"
 

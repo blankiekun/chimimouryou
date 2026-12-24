@@ -1,0 +1,83 @@
+name: Gradle cache
+
+# Keeps the libraries of the Android app and the Mihon host cached for ci.yml and release.yml
+# (.github/actions/gradle-cache). Every few days too: GitHub drops a cache unused for a week.
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/android/package.json
+      - apps/android/android/**/*.gradle
+      - apps/android/android/gradle/**
+      - apps/mihon-host/**/*.kts
+      - apps/mihon-host/gradle/**
+      - .github/actions/gradle-cache/**
+      - .github/workflows/gradle-cache.yml
+  schedule:
+    - cron: '17 4 */3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gradle-cache
+  cancel-in-progress: false
+
+jobs:
+  # Catches nothing: a complete cache is only read (which keeps it), a missing one is built.
+  fill:
+    name: Fill the Gradle cache
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore the Gradle downloads
+        id: gradle
+        uses: ./.github/actions/gradle-cache
+
+      - name: Install pnpm
+        if: steps.gradle.outputs.hit != 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
+      - name: Install Node.js
+        if: steps.gradle.outputs.hit != 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.14.0
+          cache: pnpm
+
+      - name: Install Java
+        if: steps.gradle.outputs.hit != 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Everything ci.yml and release.yml build, with a stub page for the web build. The release APK
+      # needs libraries the debug one doesn't; without a keystore it stays unsigned.
+      - name: Build what needs them
+        if: steps.gradle.outputs.hit != 'true'
+        run: |
+          pnpm install --frozen-lockfile --filter android
+          mkdir -p apps/web/build && echo '<!doctype html>' > apps/web/build/index.html
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.0' > /dev/null
+          (cd apps/android && pnpm exec cap sync android)
+          retry=$PWD/scripts/gradle-retry.sh
+          (cd apps/android/android && bash "$retry" assembleGithubDebug testGithubDebugUnitTest :mihon-core:test assembleGithubRelease)
+          (cd apps/mihon-host && bash "$retry" :desktop:installDist)
+
+      - name: Save
+        if: steps.gradle.outputs.hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle.outputs.key }}
