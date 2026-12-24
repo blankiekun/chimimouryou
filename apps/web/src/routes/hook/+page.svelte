@@ -21,7 +21,7 @@
   import { vnLines } from '$lib/data/stats/day-counters';
   import { logger } from '$lib/data/logger';
   import { readingActivity } from '$lib/data/reader/reader-hooks';
-  import { startDayHoursForTracker$, statisticsEnabled$, trackerIdleTime$ } from '$lib/data/store';
+  import { startDayHoursForTracker$, statisticsEnabled$ } from '$lib/data/store';
   import { bookContent } from '$lib/data/book-content';
   import type { BooksDbBookData } from '$lib/data/database/books-db/versions/books-db';
   import { noteReading } from '$lib/data/social/social';
@@ -35,6 +35,8 @@
     clock,
     editLine,
     hookCleanup$,
+    hookAutoPause$,
+    hookAutoPauseSeconds$,
     hookFlash$,
     hookFontSize$,
     hookNotes$,
@@ -83,11 +85,19 @@
     type NativeMessage,
     type NativeThread
   } from '$lib/data/vn/native-games';
-  import { isVn, vnInfo } from '$lib/data/vn/vn';
+  import { isVn, vnInfo, type LengthFrom } from '$lib/data/vn/vn';
   import { findVnLength, saveVnLength } from '$lib/data/vn/vn-length';
   import { saveVnHook, syncVnHook } from '$lib/data/vn/vn-hook-sync';
+  import PomodoroBox from '$lib/components/vn/pomodoro-box.svelte';
+  import VnLength from '$lib/components/vn/vn-length.svelte';
   import VnPlace from '$lib/components/vn/vn-place.svelte';
-  import { ScriptFollower, VnScript, mergeRanges, type ScriptPlace } from '$lib/data/vn/vn-script';
+  import {
+    ScriptFollower,
+    VnScript,
+    mergeRanges,
+    type ScriptPlace,
+    type ScriptRange
+  } from '$lib/data/vn/vn-script';
   import MessageDialog from '$lib/components/message-dialog.svelte';
   import { goto } from '$app/navigation';
   import { VnSaveSync } from '$lib/data/vn/vn-save-store';
@@ -125,6 +135,9 @@
   let lastCounted = $state<Pick<HookLine, 'text' | 'at'> | undefined>(keptLines.at(-1));
   let sessionCharacters = $state(0);
   let sessionSeconds = $state(0);
+  /** The newest line's characters: its reading time only comes with the next line */
+  let untimedCharacters = $state(0);
+  const speed = $derived(charsPerHour(sessionCharacters - untimedCharacters, sessionSeconds));
   /** Counted lines this session ({linesRead} for a title not in the library) */
   let sessionLines = 0;
   let list = $state<HTMLOListElement>();
@@ -134,6 +147,7 @@
   /** Lines from before this (the page opened, Pause ended) add no time: nobody was reading. */
   let since = $state(Date.now());
   let now = $state(Date.now());
+  let pomodoro = $state<PomodoroBox>();
   let stats = $state<HTMLElement>();
   let strip = $state<HTMLElement>();
   /** Connected, the address form folds to one line; Change opens it again. */
@@ -170,16 +184,16 @@
     socketClean = hookCleaner(next);
   });
 
+  const idleSeconds = $derived($hookAutoPause$ ? $hookAutoPauseSeconds$ : Infinity);
+  /** Seconds on the last line, 0 when its time isn't counted */
+  const onLine = $derived(
+    !paused && lastCounted && lastCounted.at >= since
+      ? Math.max(0, (now - lastCounted.at) / 1000)
+      : 0
+  );
   /** The running gap since the last line, capped like lineCount: shown, logged with the next line */
-  const timer = $derived.by(() => {
-    const idle = $trackerIdleTime$ > 0 ? $trackerIdleTime$ : 120;
-    const gap =
-      !paused && lastCounted && lastCounted.at >= since
-        ? Math.min(idle, (now - lastCounted.at) / 1000)
-        : 0;
-
-    return sessionSeconds + Math.max(0, gap);
-  });
+  const timer = $derived(sessionSeconds + Math.min(idleSeconds, onLine));
+  const autoPaused = $derived(onLine >= idleSeconds);
 
   const gameTitle = () => title.trim() || 'Texthooker';
   /** The library's titles, offered for the WebSocket session's game: one picked, the session counts toward that book. */
@@ -217,6 +231,9 @@
   /** The current title's place in its script; the script itself is too big to be reactive */
   let scriptPlace = $state<ScriptPlace>();
   let follower = $state.raw<ScriptFollower>();
+  let lengthFrom = $state<LengthFrom>();
+  /** The part of the script the length is of, when that is the choice */
+  let scriptPart = $state.raw<ScriptRange>();
   let placedLines = 0;
   /**
    * The linked game's script when its files here don't show it: not asked for, wanted at the next
@@ -229,9 +246,11 @@
   function showPlace() {
     const saver = current?.saver;
 
-    place = saver && { read: saver.reading.read.characters, total: saver.book.characters };
+    place = saver && { read: saver.progress, total: saver.book.characters };
     scriptPlace = current?.follower?.place;
     follower = current?.follower;
+    lengthFrom = saver && vnInfo(saver.book).lengthFrom;
+    scriptPart = current && partOf(current);
   }
 
   /** Reads the game's script from its files, then places what was read so far in it. */
@@ -285,8 +304,16 @@
 
     const { reading } = saver;
 
-    if (reading.read.script?.read !== follower.read || reading.read.script.at !== follower.at) {
-      reading.read.script = { id: follower.script.id, read: follower.read, at: follower.at };
+    const { script } = reading.read;
+
+    if (script?.read !== follower.read || script.at !== follower.at) {
+      const { id } = follower.script;
+      const { read, at } = follower;
+      // Offsets are only good for the script they were made with.
+      const part = script?.id === id ? script.part : undefined;
+
+      reading.read.script = { id, read, at, part };
+      countPart({ saver, follower });
       reading.read.characters = Math.max(reading.read.characters, follower.characters);
       reading.dirty = true;
       saver.changed();
@@ -306,20 +333,95 @@
     showPlace();
   }
 
-  function markEarlier() {
-    if (!current?.follower) return;
-    current.follower.markEarlier();
-    keepPlace(current);
+  /** The part of the script the length is of: all of it until the player says where it is. */
+  function partOf({ saver, follower }: Pick<BookLink, 'saver' | 'follower'>) {
+    if (!saver || !follower || vnInfo(saver.book).lengthFrom !== 'part') return undefined;
+
+    const part = saver.reading.read.script?.part;
+
+    return [part?.from ?? 0, part?.to ?? follower.script.text.length] as ScriptRange;
   }
 
-  /** The script's own length, in place of Jiten's count or none. */
-  async function saveScriptLength({ saver, follower }: BookLink) {
-    const length = follower?.length;
+  /** Progress in the part is the place in it; a place outside it or unknown changes nothing. */
+  function countPart({ saver, follower }: Pick<BookLink, 'saver' | 'follower'>) {
+    const range = partOf({ saver, follower });
+    const script = saver?.reading.read.script;
 
-    if (!saver || !length || length === saver.book.characters) return;
+    if (!saver || !follower || !range || !script) return;
+
+    const [from, to] = range;
+    const read = follower.readOf(range) ?? script.part?.read ?? 0;
+
+    saver.reading.read.script = { ...script, part: { from, to, read } };
+    saver.partRead = read;
+  }
+
+  /** The script's own length (or its part's), unless the player chose Jiten's count. */
+  async function saveScriptLength(link: BookLink) {
+    const { saver, follower } = link;
+
+    if (!saver || !follower || vnInfo(saver.book).lengthFrom === 'jiten') return;
+
+    const length = follower.lengthOf(partOf(link));
+
+    if (!length || length === saver.book.characters) return;
     saver.book = (await saveVnLength(saver.book.title, length)) ?? saver.book;
     showPlace();
   }
+
+  /** The player's choice of what the length counts; `part` also moves its start and end. */
+  async function chooseLength(from: LengthFrom | undefined, part?: ScriptRange) {
+    const link = current;
+    const { saver, follower } = link ?? {};
+
+    if (!link || !saver || !follower || findingLength) return;
+    findingLength = true;
+    lengthNote = '';
+    try {
+      let length = from === 'jiten' ? undefined : follower.lengthOf(part);
+
+      if (from === 'jiten') {
+        const found = await findVnLength(saver.book);
+
+        lengthNote = jitenNote(found);
+        if (!found) return;
+        length = found.characters;
+      } else if (!length) {
+        lengthNote = 'The length follows once about 20 lines were placed in the script.';
+      }
+
+      const { read } = saver.reading;
+
+      if (from === 'part' && read.script) {
+        const [start, end] = part ?? [
+          read.script.part?.from ?? 0,
+          read.script.part?.to ?? follower.script.text.length
+        ];
+
+        length = follower.lengthOf([start, end]);
+        saver.partRead = follower.readOf([start, end]) ?? 0;
+        read.script = { ...read.script, part: { from: start, to: end, read: saver.partRead } };
+      } else saver.partRead = undefined;
+      saver.book =
+        (await saveVnLength(saver.book.title, length || 0, { from, read: saver.progress })) ??
+        saver.book;
+      saver.reading.dirty = true;
+      saver.changed();
+      if (link === current) showPlace();
+    } catch (error: any) {
+      lengthNote =
+        from === 'jiten'
+          ? `Jiten couldn’t be asked: ${error.message}`
+          : `The length couldn’t be saved: ${error.message}`;
+    } finally {
+      findingLength = false;
+    }
+  }
+
+  const jitenNote = (found?: { title: string }) =>
+    found
+      ? `Length from Jiten: ${found.title}. Wrong game? Pick it under Find details on its library page.`
+      : 'Jiten has no single match for this title. Pick the game under Find details on its library page.';
 
   /** Jiten's count for the linked game, on the player's click. */
   async function findLength() {
@@ -333,9 +435,7 @@
       const book = found && (await saveVnLength(saver.book.title, found.characters));
 
       if (book) saver.book = book;
-      lengthNote = found
-        ? `Length from Jiten: ${found.title}. Wrong game? Pick it under Find details on its library page.`
-        : 'Jiten has no single match for this title. Pick the game under Find details on its library page.';
+      lengthNote = jitenNote(found);
       showPlace();
     } catch (error: any) {
       lengthNote = `Jiten couldn’t be asked: ${error.message}`;
@@ -408,7 +508,12 @@
         text,
         skipped,
         false,
-        { statistics: $statisticsEnabled$, startDayHours: $startDayHoursForTracker$ },
+        {
+          statistics: $statisticsEnabled$,
+          startDayHours: $startDayHoursForTracker$,
+          // The hook's gap is already capped by auto-pause, or meant to be whole.
+          maxSeconds: Infinity
+        },
         at
       );
 
@@ -443,7 +548,12 @@
       if (error) logger.warn(`Visual novel sync failed: ${error}`);
     }
 
-    return new VnReadingSaver(book, await loadVnReading(book, true), local, external);
+    const saver = new VnReadingSaver(book, await loadVnReading(book, true), local, external);
+
+    // Until the script is read (seconds), progress stays the part's.
+    if (vnInfo(book).lengthFrom === 'part') saver.partRead = saver.reading.read.script?.part?.read;
+
+    return saver;
   }
 
   /** A link no longer current (title changed, page closed): saved, synced and "left", as on /v. */
@@ -451,13 +561,7 @@
     if (!saver) return;
     saver.save(true).catch((error) => logger.warn(error.message));
     if (isPluginEnabled('social')) {
-      noteReading(
-        saver.book.title,
-        saver.reading.read.characters,
-        saver.book.characters,
-        true,
-        'vn'
-      );
+      noteReading(saver.book.title, saver.progress, saver.book.characters, true, 'vn');
     }
   }
 
@@ -799,12 +903,16 @@
       text = `Anki: ${error.message}`;
     }
     mineNote = text;
-    // The game is in front: say so outside the page too (gamescope may show no notification).
+    notify(text, true);
+  }
+
+  /** The game is in front: says it outside the page too (gamescope may show no notification). */
+  function notify(text: string, silent: boolean) {
     postOverlayNotice(text);
     try {
-      new Notification('chimimouryou', { body: text, silent: true });
+      new Notification('chimimouryou', { body: text, silent });
     } catch {
-      // No notifications here: the note on the page stays
+      // No notifications here: the page shows it
     }
   }
 
@@ -906,9 +1014,10 @@
 
   function addLine(text: string, seq?: number) {
     if (!text) return;
+    pomodoro?.check();
 
     const at = Date.now();
-    const count = lineCount(text, lastCounted, at, $trackerIdleTime$, since);
+    const count = lineCount(text, lastCounted, at, idleSeconds, since);
 
     if (count.repeat) return;
 
@@ -941,6 +1050,7 @@
 
     if (skipped) count.characters = 0;
     sessionCharacters += count.characters;
+    untimedCharacters = count.characters;
     sessionSeconds += count.seconds;
     if (count.characters) sessionLines += 1;
     // Each line at once: a closed tab loses nothing.
@@ -957,7 +1067,7 @@
     readingActivity({
       kind: 'vn',
       title: gameTitle(),
-      position: current?.saver ? current.saver.reading.read.characters : sessionCharacters,
+      position: current?.saver ? current.saver.progress : sessionCharacters,
       characters: current?.saver?.book.characters,
       lines: current?.saver ? current.saver.reading.seen.size : sessionLines,
       playing: nativeRunning || undefined
@@ -1121,7 +1231,7 @@
         </div>
         <div>
           <dt>Speed</dt>
-          <dd>{charsPerHour(sessionCharacters, sessionSeconds).toLocaleString('en-US')}/h</dd>
+          <dd>{speed.toLocaleString('en-US')}/h</dd>
         </div>
       </dl>
       <button
@@ -1137,6 +1247,10 @@
     {#if paused}
       <p class="hook-hint hook-phone-only" role="status">
         Paused: new lines show, but aren’t logged or timed.
+      </p>
+    {:else if autoPaused}
+      <p class="hook-hint hook-phone-only" role="status">
+        Auto-paused: time goes on with the next line.
       </p>
     {/if}
 
@@ -1155,7 +1269,7 @@
               </div>
               <div>
                 <dt>Speed</dt>
-                <dd>{charsPerHour(sessionCharacters, sessionSeconds).toLocaleString('en-US')}/h</dd>
+                <dd>{speed.toLocaleString('en-US')}/h</dd>
               </div>
               <div>
                 <dt>Lines</dt>
@@ -1174,6 +1288,8 @@
           </div>
           {#if paused}
             <p class="hook-hint">Paused: new lines show, but aren’t logged or timed.</p>
+          {:else if autoPaused}
+            <p class="hook-hint" role="status">Auto-paused: time goes on with the next line.</p>
           {/if}
           <p class="hook-session">
             {formatDuration(sessionSeconds) || $t$('hook.underMinute')} ·
@@ -1198,7 +1314,15 @@
             </p>
             {#if lengthNote}<p class="hook-hint" role="status">{lengthNote}</p>{/if}
             {#if scriptPlace && follower}
-              <VnPlace {follower} place={scriptPlace} ongoto={goToPlace} onearlier={markEarlier} />
+              <VnPlace {follower} place={scriptPlace} ongoto={goToPlace} />
+              <VnLength
+                {follower}
+                place={scriptPlace}
+                from={lengthFrom}
+                part={scriptPart}
+                busy={findingLength}
+                onchoose={chooseLength}
+              />
             {:else if packedScript}
               <p class="hook-hint" role="status">
                 {#if packedScript === 'packed'}
@@ -1227,6 +1351,15 @@
             <p class="hook-hint">{$t$('hook.statisticsOff')}</p>
           {/if}
         </PointBox>
+        <PomodoroBox
+          bind:this={pomodoro}
+          {now}
+          {paused}
+          onpause={(pause) => {
+            if (pause !== paused) togglePause();
+          }}
+          onnotice={(text) => notify(text, false)}
+        />
       </div>
 
       {#if nativeId}
@@ -1496,6 +1629,12 @@
       grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
       align-items: start;
     }
+  }
+
+  .hook-session-box {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
   }
 
   .hook-session {

@@ -20,7 +20,7 @@ import {
   type MetadataCandidate
 } from '$lib/data/library/book-metadata';
 import { database } from '$lib/data/store';
-import { vnBookmark, vnInfo } from '$lib/data/vn/vn';
+import { vnBookmark, vnElementHtml, vnInfo, type LengthFrom } from '$lib/data/vn/vn';
 import { ReplicationSaveBehavior } from '$lib/functions/replication/replication-options';
 
 /** What an installed game's title has after the work's own (matchKey form). */
@@ -79,21 +79,35 @@ export async function findVnLength(book: BooksDbBookData) {
 
 /**
  * Saves a game's length on its record (a newer lastBookModified syncs it) and its bookmark's
- * percentage with it; the record as saved.
+ * percentage with it; the record as saved. `choice`: also where the length comes from, and the
+ * characters read as that counts them.
  */
-export async function saveVnLength(title: string, characters: number) {
+export async function saveVnLength(
+  title: string,
+  characters: number,
+  choice?: { from?: LengthFrom; read: number }
+) {
   const stored = await database.getDataByTitle(title);
 
   if (!stored) return undefined;
 
-  const book = { ...stored, characters, lastBookModified: Date.now() };
+  const book = {
+    ...stored,
+    characters,
+    ...(choice && {
+      elementHtml: vnElementHtml({ ...vnInfo(stored), lengthFrom: choice.from })
+    }),
+    lastBookModified: Date.now()
+  };
 
   await database.upsertData(book, ReplicationSaveBehavior.Overwrite, false, false);
 
   const bookmark = await database.getBookmark(stored.id);
 
   if (bookmark)
-    await database.putBookmark(vnBookmark(stored.id, bookmark.exploredCharCount ?? 0, characters));
+    await database.putBookmark(
+      vnBookmark(stored.id, choice?.read ?? bookmark.exploredCharCount ?? 0, characters)
+    );
 
   return book;
 }

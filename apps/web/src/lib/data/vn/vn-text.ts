@@ -113,13 +113,16 @@ export class VnReading {
     text: string,
     skipped: boolean,
     readBefore: boolean,
-    options: { statistics: boolean; startDayHours: number },
+    options: { statistics: boolean; startDayHours: number; maxSeconds?: number },
     now = Date.now()
   ) {
     if (!skipped) {
       const added = newText(this.previousText, text, this.seen, readBefore, this.perLine);
       const characters = countTextCharacters(added);
-      const seconds = Math.min((now - this.lastTextTime) / 1000, maxSecondsPerPage);
+      const seconds = Math.min(
+        (now - this.lastTextTime) / 1000,
+        options.maxSeconds ?? maxSecondsPerPage
+      );
 
       if (characters) {
         vnLines.add(options.startDayHours, now);
@@ -209,6 +212,8 @@ export class VnReadingSaver {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private syncedAt = 0;
   private unsynced = new Set<StorageDataType>();
+  /** Characters read of the part of the script the length is of (`lengthFrom: 'part'`) */
+  partRead: number | undefined;
 
   constructor(
     public book: BooksDbBookData,
@@ -216,6 +221,11 @@ export class VnReadingSaver {
     private local: BaseStorageHandler,
     private external: BaseStorageHandler | undefined
   ) {}
+
+  /** Characters read, of what the book's length counts: the progress shown, saved and shared. */
+  get progress() {
+    return this.partRead ?? this.reading.read.characters;
+  }
 
   /** A text added something to save. */
   changed() {
@@ -270,12 +280,11 @@ export class VnReadingSaver {
     text,
     days
   }: NonNullable<ReturnType<VnReading['takeChanges']>>) {
-    const { book } = this;
+    const { book, progress } = this;
 
     await saveVnRead(read);
-    await database.putBookmark(vnBookmark(book.id, read.characters, book.characters));
-    if (isPluginEnabled('social'))
-      noteReading(book.title, read.characters, book.characters, false, 'vn');
+    await database.putBookmark(vnBookmark(book.id, progress, book.characters));
+    if (isPluginEnabled('social')) noteReading(book.title, progress, book.characters, false, 'vn');
 
     this.unsynced.add(StorageDataType.PROGRESS);
     if (days.length) {

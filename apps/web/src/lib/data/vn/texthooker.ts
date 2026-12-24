@@ -71,6 +71,45 @@ export const hookCleanup$ = writableObjectLocalStorageSubject<HookCleanup>()(
   (value) => (isCleanup(value) ? value : undefined)
 );
 
+/** /hook's pomodoro timer, in minutes; `every`: focuses until a long break */
+export interface PomodoroLengths {
+  focus: number;
+  break: number;
+  long: number;
+  every: number;
+}
+
+export const hookPomodoro$ = writableObjectLocalStorageSubject<PomodoroLengths>()(
+  'hookPomodoro',
+  { focus: 25, break: 5, long: 15, every: 4 },
+  (value) => {
+    const lengths = value as PomodoroLengths | null;
+
+    return [lengths?.focus, lengths?.break, lengths?.long, lengths?.every].every(
+      (each) => Number.isInteger(each) && each! >= 1
+    )
+      ? lengths!
+      : undefined;
+  }
+);
+
+export const minAutoPause = 5;
+export const maxAutoPause = 3600;
+
+/** Time stops this many seconds after a line, until the next one */
+export const hookAutoPause$ = writableBooleanLocalStorageSubject()('hookAutoPause', true);
+export const hookAutoPauseSeconds$ = writableNumberLocalStorageSubject()(
+  'hookAutoPauseSeconds',
+  60,
+  (value) =>
+    typeof value === 'number' && value >= minAutoPause && value <= maxAutoPause
+      ? Math.round(value)
+      : undefined
+);
+
+/** A sound when a focus or break ends by itself */
+export const hookPomodoroSound$ = writableBooleanLocalStorageSubject()('hookPomodoroSound', true);
+
 export const maxNotes = 20_000;
 
 /** The notes beside the lines */
@@ -265,8 +304,8 @@ export function parseHookMessage(data: unknown) {
 
 /**
  * What a new line adds: its characters (none for a repeat of the last line, which tools send
- * when a game redraws) and the time since the last line, at most `idleSeconds` so breaks count
- * like the reading tracker's idle pause. A last line from before `since` (the page was opened,
+ * when a game redraws) and the time since the last line, at most `idleSeconds` (auto-pause;
+ * Infinity when it is off). A last line from before `since` (the page was opened,
  * the lines are kept in localStorage) adds no time: the page was closed in between.
  */
 export function lineCount(
@@ -354,7 +393,7 @@ export function clock(seconds: number) {
   return `${Math.floor(total / 3600)}:${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}`;
 }
 
-/** Characters per hour over the logged time; 0 before a minute has passed (too noisy). */
+/** Characters per hour over the logged time; 0 before any was logged. */
 export function charsPerHour(characters: number, seconds: number) {
-  return seconds >= 60 ? Math.round((characters * 3600) / seconds) : 0;
+  return seconds > 0 ? Math.round((characters * 3600) / seconds) : 0;
 }

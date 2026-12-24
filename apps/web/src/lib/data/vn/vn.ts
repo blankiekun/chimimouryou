@@ -68,7 +68,12 @@ export interface VnInfo {
   hookModified?: number;
   /** Windows games: details picked on the book's page (book-metadata.ts `recordMetadata`) */
   metadata?: BookMetadata;
+  /** Where the length comes from when /hook has the game's script: absent = the whole script */
+  lengthFrom?: LengthFrom;
 }
+
+/** Jiten's count, or the part of the script between two places the player set */
+export type LengthFrom = 'jiten' | 'part';
 
 export interface VnRead {
   title: string;
@@ -77,7 +82,13 @@ export interface VnRead {
   /** Characters counted, the reading position */
   characters: number;
   /** What was read of the game's own script (vn-script.ts), good for the script with this id */
-  script?: { id: string; read: [number, number][]; at?: number };
+  script?: {
+    id: string;
+    read: [number, number][];
+    at?: number;
+    /** `lengthFrom: 'part'`: where it starts and ends, and the shown characters up to the place */
+    part?: { from: number; to: number; read: number };
+  };
 }
 
 export type VnLine = { text: string; ruby?: string }[];

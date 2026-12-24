@@ -48,6 +48,14 @@ const maxMisses = 3;
 const minLearned = 20;
 /** Segments between two read ones that still count as read through, for `length` */
 const readThrough = 60;
+/**
+ * Share of a way of writing's characters that must have been read for it to be shown text. Low:
+ * lines the hook missed or earlier sessions left out look passed over, while comments and the like
+ * are never read at all.
+ */
+const shownShare = 0.05;
+/** Counted characters up to which a text is told by itself: speakers' names between the lines */
+const nameLength = 6;
 /** Counted characters (comments, names) that can lie between read text and the line after it */
 const nextWithin = 300;
 
@@ -71,7 +79,7 @@ const covered = (ranges: ScriptRange[]) => ranges.reduce((sum, [from, to]) => su
 export class VnScript {
   readonly id: string;
   /** Every segment's counted characters, one after another: positions are offsets in it */
-  private text: string;
+  readonly text: string;
   private segments: { file: number; from: number; to: number; marks: string[] }[] = [];
   private files: { name: string; from: number; to: number }[] = [];
   private raw: string[] = [];
@@ -93,13 +101,17 @@ export class VnScript {
       const from = at;
 
       segments.forEach(([text, before, after, head], index) => {
-        const to = at + texts[index].length;
+        const { length } = texts[index];
+        const to = at + length;
+        // Single characters are often code that reads as one: judged apart from the text.
+        const kind = length === 1 ? 'c' : 't';
 
-        // By all of its surroundings, then by less of them (see `length`).
+        // By itself when short, by all of its surroundings, then by less of them (see `length`).
         const marks = [
-          `0${before}|${after}|${head}`,
-          `1${before}|${head}`,
-          `2${before.slice(-1)}|${after}`
+          ...(length <= nameLength ? [`n${text}`] : []),
+          `0${kind}${before}|${after}|${head}`,
+          `1${kind}${before}|${head}`,
+          `2${kind}${before.slice(-1)}|${after}`
         ];
 
         this.segments.push({ file: this.files.length, from: at, to, marks });
@@ -198,11 +210,11 @@ export class VnScript {
   }
 
   /**
-   * Characters of the script the game shows, undefined until enough was read to tell them from
-   * file names, comments and the like: text written the way read text is (`marks`), not the way
-   * text is that was passed over while reading.
+   * Characters of the script (or of `span` of it) the game shows, undefined until enough was read
+   * to tell them from file names, comments and the like: text written the way read text is
+   * (`marks`), not the way text is that was only ever passed over while reading.
    */
-  length(read: ScriptRange[]) {
+  length(read: ScriptRange[], [start, end]: ScriptRange = [0, this.text.length]) {
     const hits = new Set<number>();
 
     for (const [from, to] of read) {
@@ -215,12 +227,15 @@ export class VnScript {
     }
     if (hits.size < minLearned) return undefined;
 
-    const votes = new Map<string, { shown: number; passed: number }>();
+    const votes = new Map<string, { times: number; shown: number; passed: number }>();
     const vote = (index: number, kind: 'shown' | 'passed') => {
-      for (const mark of this.segments[index].marks) {
-        const count = votes.get(mark) ?? { shown: 0, passed: 0 };
+      const { from, to, marks } = this.segments[index];
 
-        count[kind] += 1;
+      for (const mark of marks) {
+        const count = votes.get(mark) ?? { times: 0, shown: 0, passed: 0 };
+
+        count.times += 1;
+        count[kind] += to - from;
         votes.set(mark, count);
       }
     };
@@ -239,11 +254,13 @@ export class VnScript {
     });
 
     return this.segments.reduce((sum, { from, to, marks }) => {
-      const known = marks
-        .map((mark) => votes.get(mark))
-        .find((count) => count && count.shown + count.passed >= 3);
+      if (to <= start || from >= end) return sum;
 
-      return known && known.shown >= known.passed ? sum + to - from : sum;
+      const known = marks.map((mark) => votes.get(mark)).find((count) => count && count.times >= 3);
+
+      return known && known.shown >= (known.shown + known.passed) * shownShare
+        ? sum + Math.min(to, end) - Math.max(from, start)
+        : sum;
     }, 0);
   }
 
@@ -310,7 +327,21 @@ export class ScriptFollower {
 
   /** The script's length; places still in doubt hold the same text, so any of them tells it. */
   get length() {
-    return this.script.length([...this.read, ...(this.candidates[0]?.read ?? [])]);
+    return this.lengthOf();
+  }
+
+  /** The shown characters of a part of the script (all of it without one). */
+  lengthOf(part?: ScriptRange) {
+    return this.script.length([...this.read, ...(this.candidates[0]?.read ?? [])], part);
+  }
+
+  /** Shown characters from a part's start to the place, undefined when that isn't known or in it. */
+  readOf([from, to]: ScriptRange) {
+    const { at } = this;
+
+    if (at === undefined || this.misses || at < from || at > to) return undefined;
+
+    return this.lengthOf([from, at]);
   }
 
   get place(): ScriptPlace {
@@ -408,7 +439,7 @@ export class ScriptFollower {
 
     return this.script
       .whole(key)
-      .map(([[at, to]]) => ({ to, state: this.readAt(at) }))
+      .map(([[from, to]]) => ({ from, to, state: this.readAt(from) }))
       .sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
   }
 
@@ -416,16 +447,6 @@ export class ScriptFollower {
   goTo(at: number) {
     this.candidates = [{ at, read: [] }];
     this.misses = 0;
-  }
-
-  /** The current file up to the current place was read before. */
-  markEarlier() {
-    if (this.candidates.length !== 1) return;
-
-    const { at } = this.candidates[0];
-    const file = this.script.fileAt(Math.max(0, at - 1));
-
-    if (file) this.read = mergeRanges([...this.read, [file.from, at]]);
   }
 
   private settle() {
