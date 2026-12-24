@@ -4,6 +4,33 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.29.0 (2026-12-24)
+
+### Added
+
+- Desktop: `/hook` reads a Windows game's own script from its files to give its length and how much of
+  it you have read, without Jiten. It remembers what was read, so a line that comes up twice counts in
+  the right place, and lines that fly past in skip mode count as read but not towards today. Nothing
+  that could spoil the story is shown, and the script stays on the computer.
+- Desktop: for games that pack or encrypt their script, `/hook` offers "Read it at the next start": the
+  game stands still for up to a minute while its script is read, once, then goes on. Only when you ask.
+  Tried on Linux only so far; it doesn't work with every game, and antivirus may object to it on
+  Windows.
+- Visual novels: "Find length" in `/hook` gets a Windows game's length from Jiten, only when clicked.
+  Without a length no percentage is shown, instead of a lasting 0 %.
+
+### Fixed
+
+- Desktop (Windows): "Restart to update" no longer freezes the app while Defender scans the installer
+  (from the update after this one). A window that crashed or hangs is loaded again instead of staying
+  white.
+- Desktop (Windows): the overlay popup's buttons take mouse clicks again, clicks are no longer lost on
+  returning to a scaled game, and a second pointer no longer shows over the scaled view.
+- Desktop: moving over the overlay's popup keeps its entry; text inside the popup needs the scan key.
+- Desktop (Windows): `inject32.exe`, which Defender had flagged and removed, now loads only the app's own
+  files and says what it is.
+- Visual novels: hooked lines sent in pieces, or redrawn with other spacing, count once.
+
 ## v3.28.0 (2026-12-20)
 
 ### Added
