@@ -16,6 +16,7 @@ import { logger } from '$lib/data/logger';
 // Types only: settings-sections imports this file, and the save code opens IndexedDB on load.
 import type { VnSaves } from './vn';
 import type { VnSaveSync } from './vn-save-store';
+import type { GameScript } from './vn-script';
 import type { HookThread } from './windows-game';
 
 /** The thread a game's text comes from, kept across starts and devices. */
@@ -137,6 +138,8 @@ export interface DesktopGames {
   ): Promise<{ status: 'ok'; exe: string } | { status: 'error'; message: string }>;
   forget(folder: string): Promise<void>;
   list(): Promise<NativeGamesList>;
+  /** The game's script from its files here; undefined when not linked or not readable */
+  script(folder: string): Promise<GameScript | undefined>;
   /** Linux: sets the runner of all games (no folder) or of one (no runner: as the others) */
   runner(folder: string | undefined, runner: NativeRunner | undefined): Promise<void>;
   /** `folder`: this game's /hook takes over its lines; without it, only asks what's running. */
