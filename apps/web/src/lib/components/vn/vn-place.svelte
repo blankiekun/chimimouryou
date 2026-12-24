@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * /hook's place in the game's own script (lib/data/vn/vn-script.ts): whether it is known, a
-   * search to say it by hand, and, once known, marking the file up to there as read before.
+   * /hook's place in the game's own script (lib/data/vn/vn-script.ts): whether it is known and,
+   * while it isn't, a search to say it by hand.
    * No file names, counts of places or script text: they can give away what is to come.
    */
   import type { ScriptFollower, ScriptPlace } from '$lib/data/vn/vn-script';
@@ -10,13 +10,11 @@
     follower: ScriptFollower;
     place: ScriptPlace;
     ongoto: (at: number) => void;
-    onearlier: () => void;
   }
 
-  let { follower, place, ongoto, onearlier }: Props = $props();
+  let { follower, place, ongoto }: Props = $props();
   let open = $state(false);
   let query = $state('');
-  let marked = $state<string>();
   const found = $derived(open ? follower.search(query) : undefined);
   const labels = {
     next: 'Right after what I’ve read',
@@ -32,28 +30,18 @@
       : 'Finding your place in the script: the next lines will tell.'}
   </p>
   <div class="vp-actions">
-    <button
-      type="button"
-      class="app-button app-button-quiet"
-      aria-expanded={open}
-      onclick={() => (open = !open)}
-    >
-      Find my place…
-    </button>
-    {#if place.state === 'exact' && marked !== place.file}
+    {#if place.state !== 'exact'}
       <button
         type="button"
         class="app-button app-button-quiet"
-        onclick={() => {
-          onearlier();
-          marked = place.file;
-        }}
+        aria-expanded={open}
+        onclick={() => (open = !open)}
       >
-        I’ve read this part up to here
+        Find my place…
       </button>
     {/if}
   </div>
-  {#if open}
+  {#if open && place.state !== 'exact'}
     <label>
       Words from the line on screen
       <input class="app-input" lang="ja" bind:value={query} />

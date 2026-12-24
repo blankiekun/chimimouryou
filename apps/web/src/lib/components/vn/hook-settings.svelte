@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * /hook's Settings sheet: the lines' layout, a second tool's address, the text cleanup and
+   * /hook's Settings sheet: the lines' layout, auto-pause, a second tool's address, the text cleanup and
    * setting presets (after texthooker-ui, MIT). Per computer, in localStorage (texthooker.ts),
    * never synced. A natively played game's cleanup is its own, saved and synced by the page
    * (vn-hook-sync.ts).
@@ -16,15 +16,19 @@
     applyPreset,
     currentPreset,
     deletePreset,
+    hookAutoPause$,
+    hookAutoPauseSeconds$,
     hookFlash$,
     hookFontSize$,
     hookPresets,
     hookReverse$,
     hookSettingPresets$,
     hookSocketUrl2$,
+    maxAutoPause,
     maxFontSize,
     maxPresetName,
     maxPresets,
+    minAutoPause,
     minFontSize,
     savePreset,
     type HookStatus
@@ -62,6 +66,14 @@
   function setUrl2() {
     hookSocketUrl2$.next(url2.trim());
     onreconnect();
+  }
+
+  function setAutoPause(input: HTMLInputElement) {
+    const seconds = Math.round(input.valueAsNumber);
+
+    if (seconds > 0)
+      hookAutoPauseSeconds$.next(Math.min(maxAutoPause, Math.max(minAutoPause, seconds)));
+    input.value = `${hookAutoPauseSeconds$.getValue()}`;
   }
 
   function save() {
@@ -112,8 +124,32 @@
     />
   </SettingsItemGroup>
 
+  <SectionHead number={2} title="Time" level="h3" />
+  <SettingsItemGroup
+    title="Auto-pause"
+    tooltip="Time stops when a line has been on this long, and goes on with the next line. Off, all the time between lines counts, breaks too."
+  >
+    <ButtonToggleGroup
+      options={optionsForToggle}
+      bind:selectedOptionId={() => $hookAutoPause$, (on) => hookAutoPause$.next(on)}
+    />
+  </SettingsItemGroup>
+  {#if $hookAutoPause$}
+    <SettingsItemGroup title="Seconds on a line" tooltip="{minAutoPause}–{maxAutoPause} seconds">
+      <input
+        class="app-input hs-number"
+        type="number"
+        aria-label="Seconds on a line before auto-pause"
+        min={minAutoPause}
+        max={maxAutoPause}
+        value={$hookAutoPauseSeconds$}
+        onchange={(event) => setAutoPause(event.currentTarget)}
+      />
+    </SettingsItemGroup>
+  {/if}
+
   {#if !native}
-    <SectionHead number={2} title="Second tool" level="h3" />
+    <SectionHead number={3} title="Second tool" level="h3" />
     <label class="hs-field">
       <span>WebSocket address <span class="hs-muted">(empty for none)</span></span>
       <input
@@ -136,7 +172,7 @@
     {/if}
   {/if}
 
-  <SectionHead number={native ? 2 : 3} title="Text cleanup" level="h3" />
+  <SectionHead number={native ? 3 : 4} title="Text cleanup" level="h3" />
   <p class="hs-muted">
     {perGame
       ? 'Saved with this game, on every device it syncs to.'
@@ -145,7 +181,7 @@
   <HookCleanupEditor {cleanup} last={raw.at(-1)} recent={raw} onchange={oncleanup} />
 
   {#if !native}
-    <SectionHead number={4} title="Presets" level="h3" count={$hookSettingPresets$.length} />
+    <SectionHead number={5} title="Presets" level="h3" count={$hookSettingPresets$.length} />
     <p class="hs-muted">Addresses, layout and cleanup under one name.</p>
     {#if $hookSettingPresets$.length}
       <ul class="hs-presets">
