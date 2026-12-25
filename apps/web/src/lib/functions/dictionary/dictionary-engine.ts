@@ -83,6 +83,12 @@ export async function importDictionary(
   onProgress: (done: number, total: number) => void
 ) {
   const { database, translator } = await ready();
+  // Half-filled by an import that broke off (the app closed, or a version before this kept them):
+  // it would count as installed and block importing it again.
+  for (const left of await database.getDictionaryInfo()) {
+    if (left.importSuccess === false)
+      await database.deleteDictionary(left.title, 1000, () => undefined);
+  }
   const importer = new DictionaryImporter(mediaLoader, ({ index, count }) =>
     onProgress(index, count)
   );
@@ -90,8 +96,10 @@ export async function importDictionary(
     prefixWildcardsSupported: false,
     yomitanVersion
   });
+  const failed = result?.importSuccess === false;
+  if (failed) await database.deleteDictionary(result.title, 1000, () => undefined);
   translator.clearDatabaseCaches();
-  return { result, errors: errors.map((error) => error.message) };
+  return { result: failed ? null : result, errors: errors.map((error) => error.message) };
 }
 
 let collectionCancelled = false;
