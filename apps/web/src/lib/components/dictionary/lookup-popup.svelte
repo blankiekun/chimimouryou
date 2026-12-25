@@ -14,7 +14,9 @@
    * - Popup: near the word on larger screens (Yomitan's placement, app/popup-position.js); a
    *   sheet at the bottom on phones, or at the top when the word is down there. Scaled as
    *   Frontend._updateContentScale does (page zoom, pinch zoom).
-   * - Nested lookups replace the content with Back/Forward, up to the nesting depth.
+   * - Nested lookups open their own popup beside the word, on top (`stack`), up to the nesting
+   *   depth. Another word in a popup, or a click on it, closes those above it. Links in an entry
+   *   change that popup's content, with Back/Forward.
    * Off while `builtInLookups$` is off. Not part of upstream.
    */
   import { faArrowLeft, faArrowRight, faXmark } from '@fortawesome/free-solid-svg-icons';
@@ -54,6 +56,7 @@
   import { getPosition } from '$lib/vendor/yomitan/app/popup-position';
   import { getElementWritingMode } from '$lib/vendor/yomitan/dom/document-util';
   import { addScopeToCssLegacy } from '$lib/vendor/yomitan/core/utilities';
+  import type { AnkiNoteContext } from '$lib/vendor/yomitan/data/anki-note-builder';
   import TermEntry from './term-entry.svelte';
   import KanjiEntry from './kanji-entry.svelte';
   import InstallDictionary from './install-dictionary.svelte';
@@ -74,9 +77,22 @@
   interface View {
     query: string;
     result: LookupResult;
-    /** The text scanned and the sentence around the match, for Add to Anki */
-    fullQuery: string;
-    sentence: { text: string; offset: number };
+    /** The text scanned and the sentence around the match, for Add to Anki. Made once per lookup: a new object would make every entry check Anki again */
+    ankiContext: AnkiNoteContext;
+  }
+
+  /** One popup: the page's word first, then a word looked up in the popup before it */
+  interface Level {
+    views: View[];
+    index: number;
+    selected: number;
+    /** The word it is for: its scan key, range and boxes on screen, for placing the popup */
+    key: string;
+    range: Range;
+    rects: DOMRect[];
+    writingMode: ReturnType<typeof getElementWritingMode>;
+    style: string;
+    sheetTop: boolean;
   }
 
   const highlightName = 'ttu-lookup';
@@ -86,16 +102,8 @@
   // density); the desktop app reads the exact factor (preload.cjs zoomFactor).
   const loadPixelRatio = globalThis.devicePixelRatio || 1;
 
-  let popupEl: HTMLElement | undefined;
-  let bodyEl: HTMLElement | undefined;
-  let views: View[] = [];
-  let index = -1;
-  let selected = 0;
-  /** Where the root match is, for placing the popup */
-  let sourceRects: DOMRect[] = [];
-  let writingMode: ReturnType<typeof getElementWritingMode> = 'horizontal-tb';
-  let style = '';
-  let sheetTop = false;
+  let popupEls: (HTMLElement | null)[] = [];
+  let stack: Level[] = [];
   let copied = '';
   let token = 0;
   let lastPointer: { x: number; y: number; type: string } | undefined;
@@ -119,7 +127,8 @@
   $: entryScreenshot = screenshot ? takeScreenshot : undefined;
   /** autoHideResults (hideDelay) and hidePopupOnCursorExit (its delay) */
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
-  let pointerOverPopup = false;
+  /** The popup the pointer is over, -1 for none */
+  let pointerDepth = -1;
   /** selectText: the match selected, and the selection it replaced (scanSelectedText restores it) */
   let selection: { doc: Document; range: Range; restore: Range[] } | undefined;
   /** The reader selected nothing themselves (TextScanner._userHasNotSelectedAnythingManually) */
@@ -128,22 +137,13 @@
   let selectionTimer: ReturnType<typeof setTimeout> | undefined;
 
   $: profile = $yomitanOptions$ ? profileOptions($yomitanOptions$) : undefined;
-  $: view = views[index] as View | undefined;
-  $: many = (view?.result.dictionaryEntries.length ?? 0) > 1;
   // A shortcut acts once, on the entry selected when it was pressed.
-  $: (selected, view, (ankiCommand = undefined));
-  $: ankiContext = view && {
-    url: location.href,
-    documentTitle: document.title,
-    query: view.query,
-    fullQuery: view.fullQuery,
-    sentence: view.sentence
-  };
+  $: (stack, (ankiCommand = undefined));
   // Nothing to look in: taps pass through (page turns, manga and VN taps) instead of finding nothing.
   $: noDictionary = listed && !!profile && !profile.dictionaries.some(({ enabled }) => enabled);
   /** Bindable: the popup is showing (the reader hides its toast meanwhile) */
   export let open = false;
-  $: open = !!view && !!profile;
+  $: open = stack.length > 0 && !!profile;
   $: builtInPopupOpen$.next(open);
   $: sheet =
     profile?.general.popupDisplayMode === 'full-width' ||
@@ -237,12 +237,12 @@
     if (!input) return false;
     const at = pointAt(x, y);
     if (!inScope(at.doc.elementFromPoint(at.x, at.y))) return false;
-    return scanTap(x, y, input, false);
+    return scanTap(x, y, input, 0);
   }
 
   /** A tap's lookup: true when there is text to look up (the lookup itself runs on). */
-  function scanTap(x: number, y: number, input: ScanInputInfo['input'], nested: boolean) {
-    return !!scanPoint(x, y, nested, { input, pointerType: 'touch', passive: false });
+  function scanTap(x: number, y: number, input: ScanInputInfo['input'], depth: number) {
+    return !!scanPoint(x, y, depth, { input, pointerType: 'touch', passive: false });
   }
 
   /**
@@ -301,43 +301,71 @@
   export function close() {
     token++;
     clearTimeout(hideTimer);
-    views = [];
-    index = -1;
+    stack = [];
     lastScanKey = '';
-    pointerOverPopup = false;
+    pointerDepth = -1;
     deselect();
     setCssHighlight(highlightName, [], highlightView);
     setCssHighlight(nestedHighlightName, []);
     stopTermAudio();
   }
 
+  /** Closes the popups above the first `count`. */
+  function closeTo(count: number) {
+    if (count <= 0) {
+      if (stack.length) close();
+      return;
+    }
+    if (count >= stack.length) return;
+    token++;
+    clearTimeout(hideTimer);
+    stack = stack.slice(0, count);
+    lastScanKey = stack[count - 1].key;
+    // The browser reports no leave for a popup removed under the pointer.
+    if (pointerDepth >= count) pointerDepth = -1;
+    showNested();
+    stopTermAudio();
+  }
+
+  const showNested = () =>
+    setCssHighlight(
+      nestedHighlightName,
+      stack.slice(1).map(({ range }) => range)
+    );
+
+  const viewOf = ({ views, index }: Level) => views[index];
+
+  function update(depth: number, change: Partial<Level>) {
+    stack = stack.map((level, at) => (at === depth ? { ...level, ...change } : level));
+  }
+
   const nodeIds = new WeakMap<Node, number>();
   let nextNodeId = 0;
 
   /** Where a scan starts and its text (TextSource.hasSameStart): the same words elsewhere differ. */
-  function scanKey(nested: boolean, { node, offset, text }: ScannedText) {
+  function scanKey(depth: number, { node, offset, text }: ScannedText) {
     if (!nodeIds.has(node)) nodeIds.set(node, (nextNodeId += 1));
-    return `${nested}:${nodeIds.get(node)}:${offset}:${text}`;
+    return `${depth}:${nodeIds.get(node)}:${offset}:${text}`;
   }
 
-  /** The scanning input's search: the text at the point, root or nested by where it is. */
+  /** The scanning input's search: the text at the point, on the page or in a popup. */
   function searchAt(x: number, y: number, info: ScanInputInfo) {
     if (!profile || !$builtInLookups$) return undefined;
     const at = pointAt(x, y);
     const target = at.doc.elementFromPoint(at.x, at.y);
-    const nested = inPopup(target);
-    if (nested ? !canNest() : !inScope(target)) {
-      if (!nested) emptied();
+    const depth = depthOf(target) + 1;
+    if (depth ? !canNest(depth) : !inScope(target)) {
+      if (!depth) emptied(depth);
       return undefined;
     }
-    return scanPoint(x, y, nested, info);
+    return scanPoint(x, y, depth, info);
   }
 
   /**
    * Scans at the point and looks the text up: undefined when there is no text there (or no
-   * dictionary), else the lookup's promise.
+   * dictionary), else the lookup's promise. `depth` is the popup it opens: 0 for the page's text.
    */
-  function scanPoint(x: number, y: number, nested: boolean, info: ScanInputInfo) {
+  function scanPoint(x: number, y: number, depth: number, info: ScanInputInfo) {
     if (!profile) return undefined;
     const at = pointAt(x, y);
     const scan = scanAt(
@@ -345,32 +373,33 @@
       at.y,
       profile.scanning,
       at.doc,
-      nested ? popupExclude(info.pointerType) : ''
+      depth ? popupExclude(info.pointerType) : ''
     );
     if (!scan) {
-      if (!nested) emptied();
+      emptied(depth);
       return undefined;
     }
-    if (noDictionary && !nested) {
+    if (noDictionary && !depth) {
       if (!$noDictionaryNoteSeen$) {
         emptyNote = true;
         noDictionaryNoteSeen$.next(true);
       }
       return undefined;
     }
-    const key = scanKey(nested, scan);
-    if (key === lastScanKey && open) return Promise.resolve();
+    const key = scanKey(depth, scan);
+    // Back over the word an open popup is for: it stays, with those above it.
+    if (open && (key === lastScanKey || key === stack[depth]?.key)) return Promise.resolve();
     lastScanKey = key;
-    return run(scan, nested, at, info.input.options);
+    return run(scan, depth, at, info.input.options);
   }
 
   /**
    * What isn't scanned in the popup (Frontend's exclude selectors for popup pages): the
-   * headwords unless enableOnPopupExpressions, controls, and links and tags for touch.
+   * title bar, headwords unless enableOnPopupExpressions, controls, and links and tags for touch.
    */
   function popupExclude(type: PointerKind) {
     return [
-      '.scan-disable, .scan-disable *, a, a *, button, button *, summary, summary *',
+      '.dict-bar, .dict-bar *, .scan-disable, .scan-disable *, a, a *, button, button *, summary, summary *',
       profile?.scanning.enableOnPopupExpressions
         ? ''
         : '.source-text, .source-text *, .headword-term, .headword-term *',
@@ -381,22 +410,25 @@
   }
 
   /** Nothing found at the scan (Frontend._onSearchEmpty): autoHideResults after hideDelay. */
-  function emptied() {
+  function emptied(depth: number) {
     if (!profile?.scanning.autoHideResults || !open) return;
-    hideAfter(profile.scanning.hideDelay);
+    hideAfter(profile.scanning.hideDelay, depth);
   }
 
-  /** Popup.hideDelayed: closes after the delay unless the pointer is over the popup by then. */
-  function hideAfter(delay: number) {
+  /**
+   * Popup.hideDelayed: after the delay, closes the popups above the one the pointer is over by
+   * then, but none of the first `keep`.
+   */
+  function hideAfter(delay: number, keep = 0) {
     clearTimeout(hideTimer);
-    if (pointerOverPopup) return;
-    if (delay <= 0) return close();
-    hideTimer = setTimeout(() => !pointerOverPopup && close(), delay);
+    const hide = () => closeTo(Math.max(keep, pointerDepth + 1));
+    if (delay <= 0) return hide();
+    hideTimer = setTimeout(hide, delay);
   }
 
   async function run(
     scan: ScannedText,
-    nested: boolean,
+    depth: number,
     at: { left: number; top: number },
     input: { searchTerms: boolean; searchKanji: boolean }
   ) {
@@ -406,8 +438,8 @@
     try {
       result = await lookup(scan.text, {
         // Scans in the popup look for both, as Yomitan's popup does.
-        searchTerms: nested || input.searchTerms,
-        searchKanji: nested || input.searchKanji,
+        searchTerms: !!depth || input.searchTerms,
+        searchKanji: !!depth || input.searchKanji,
         matchType: profile.scanning.matchTypePrefix ? 'prefix' : 'exact'
       });
     } catch {
@@ -415,7 +447,7 @@
     }
     if (current !== token) return;
     if (!result.dictionaryEntries.length) {
-      if (!nested) emptied();
+      emptied(depth);
       return;
     }
     clearTimeout(hideTimer);
@@ -427,31 +459,52 @@
       profile.scanning.layoutAwareScan,
       profile.sentenceParsing
     );
-    const nextView = { query, result, fullQuery: scan.text, sentence };
-    if (nested) {
-      setCssHighlight(nestedHighlightName, [range]);
-      views = [...views.slice(0, index + 1), nextView];
-    } else {
+    const element = range.startContainer.parentElement;
+    const level: Level = {
+      views: [makeView(query, result, scan.text, sentence)],
+      index: 0,
+      selected: 0,
+      key: scanKey(depth, scan),
+      range,
+      rects: [...range.getClientRects()].map(
+        ({ x, y, width, height }) => new DOMRect(x + at.left, y + at.top, width, height)
+      ),
+      writingMode: getElementWritingMode(element),
+      style: '',
+      sheetTop: false
+    };
+    if (!depth) {
       setCssHighlight(highlightName, [], highlightView);
       highlightView = range.startContainer.ownerDocument?.defaultView ?? globalThis;
       setCssHighlight(highlightName, [range], highlightView);
-      setCssHighlight(nestedHighlightName, []);
-      sourceRects = [...range.getClientRects()].map(
-        ({ x, y, width, height }) => new DOMRect(x + at.left, y + at.top, width, height)
-      );
-      const element = range.startContainer.parentElement;
       matchElement = element;
-      writingMode = getElementWritingMode(element);
-      views = [nextView];
       select(range, !!scan.fixed);
     }
-    index = views.length - 1;
-    selected = 0;
-    await tick();
-    bodyEl?.scrollTo({ top: 0 });
+    stack = [...stack.slice(0, depth), level];
+    if (pointerDepth > depth) pointerDepth = -1;
+    showNested();
     place();
+    await tick();
+    bodyOf(depth)?.scrollTo({ top: 0 });
     if (profile.audio.enabled && profile.audio.autoPlay) playFirst();
   }
+
+  const makeView = (
+    query: string,
+    result: LookupResult,
+    fullQuery: string,
+    sentence: AnkiNoteContext['sentence']
+  ): View => ({
+    query,
+    result,
+    ankiContext: {
+      url: location.href,
+      documentTitle: document.title,
+      query,
+      fullQuery,
+      sentence
+    }
+  });
 
   /** selectText (TextScanner.setCurrentTextSource): the match becomes the selection. */
   function select(range: Range, restoreSelection: boolean) {
@@ -495,25 +548,30 @@
     userSelectionEmpty = doc.getSelection()?.isCollapsed ?? true;
   }
 
-  /** A `?query=` link (terms, as Yomitan's search) or a headword's kanji link (kanji). */
-  async function lookupQuery(query: string, kanji = false) {
-    if (!profile || !canNest()) return;
+  /**
+   * A `?query=` link (terms, as Yomitan's search) or a headword's kanji link (kanji): shown in the
+   * same popup, with the way back.
+   */
+  async function lookupQuery(depth: number, query: string, kanji = false) {
+    if (!profile || !canNest(1)) return;
     const current = ++token;
     const result = await lookup(query, { searchTerms: !kanji, searchKanji: kanji }).catch(
       () => undefined
     );
-    if (current !== token || !result?.dictionaryEntries.length) return;
-    views = [
-      ...views.slice(0, index + 1),
-      { query, result, fullQuery: query, sentence: { text: query, offset: 0 } }
+    const level = stack[depth];
+    if (current !== token || !level || !result?.dictionaryEntries.length) return;
+    closeTo(depth + 1);
+    const views = [
+      ...level.views.slice(0, level.index + 1),
+      makeView(query, result, query, { text: query, offset: 0 })
     ];
-    index = views.length - 1;
-    selected = 0;
+    update(depth, { views, index: views.length - 1, selected: 0 });
     await tick();
-    bodyEl?.scrollTo({ top: 0 });
+    bodyOf(depth)?.scrollTo({ top: 0 });
   }
 
-  const canNest = () => !!profile && index < profile.scanning.popupNestingMaxDepth;
+  /** Popup number `depth` may open (the page's own is 0). */
+  const canNest = (depth: number) => !!profile && depth <= profile.scanning.popupNestingMaxDepth;
 
   /** The page's zoom (desktop app: exact; browser: estimated, see loadPixelRatio). */
   function pageZoom() {
@@ -525,7 +583,7 @@
   }
 
   function place() {
-    if (!profile || !open) return;
+    if (!profile || !stack.length) return;
     const { general } = profile;
     const viewport = window.visualViewport;
     // Frontend._updateContentScale
@@ -540,39 +598,60 @@
     if (sheet) {
       // Full-width (Yomitan's popupDisplayMode), at its side unless the word is there.
       const sheetHeight = Math.round(height * 0.45);
-      const word = sourceRects[0];
+      const word = stack[0].rects[0];
       const wordTop = word ? word.top - top : 0;
       const wordBottom = word ? word.bottom - top : 0;
       const preferTop = general.popupFullWidthPosition === 'top';
       const coversTop = wordTop < sheetHeight;
       const coversBottom = wordBottom > height - sheetHeight;
-      sheetTop = preferTop ? !coversTop || coversBottom : coversBottom && !coversTop;
-      style = `left:${left}px;width:${width}px;height:${sheetHeight}px;${
-        sheetTop ? `top:${top}px` : `top:${top + height - sheetHeight}px`
-      }`;
+      const sheetTop = preferTop ? !coversTop || coversBottom : coversBottom && !coversTop;
+      const sheetY = sheetTop ? top : top + height - sheetHeight;
+      stack = stack.map((level, depth) => {
+        // Each starts lower, so the bars of those under it stay in sight.
+        const step = Math.min(depth, 3) * 44;
+        return {
+          ...level,
+          sheetTop,
+          style: `left:${left}px;width:${width}px;height:${sheetHeight - step}px;top:${sheetY + step}px`
+        };
+      });
       return;
     }
     const scale = contentScale;
-    const rect = getPosition(
-      sourceRects.map(({ left: l, top: t, right, bottom }) => ({ left: l, top: t, right, bottom })),
-      writingMode,
-      { left, top, right: left + width, bottom: top + height },
-      {
-        width: general.popupWidth * scale,
-        height: general.popupHeight * scale,
-        horizontalOffset: general.popupHorizontalOffset * scale,
-        verticalOffset: general.popupVerticalOffset * scale,
-        horizontalOffset2: general.popupHorizontalOffset2 * scale,
-        verticalOffset2: general.popupVerticalOffset2 * scale,
-        horizontalTextPositionBelow: general.popupHorizontalTextPosition === 'below',
-        verticalTextPosition: general.popupVerticalTextPosition
-      }
-    );
-    style = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`;
+    stack = stack.map((level) => {
+      const rect = getPosition(
+        level.rects.map(({ left: l, top: t, right, bottom }) => ({
+          left: l,
+          top: t,
+          right,
+          bottom
+        })),
+        level.writingMode,
+        { left, top, right: left + width, bottom: top + height },
+        {
+          width: general.popupWidth * scale,
+          height: general.popupHeight * scale,
+          horizontalOffset: general.popupHorizontalOffset * scale,
+          verticalOffset: general.popupVerticalOffset * scale,
+          horizontalOffset2: general.popupHorizontalOffset2 * scale,
+          verticalOffset2: general.popupVerticalOffset2 * scale,
+          horizontalTextPositionBelow: general.popupHorizontalTextPosition === 'below',
+          verticalTextPosition: general.popupVerticalTextPosition
+        }
+      );
+      return {
+        ...level,
+        sheetTop: false,
+        style: `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`
+      };
+    });
   }
 
+  // The shortcuts act on the popup on top.
+
   function playFirst() {
-    const entry = view?.result.dictionaryEntries[selected];
+    const level = stack.at(-1);
+    const entry = level && viewOf(level).result.dictionaryEntries[level.selected];
     const headword = entry?.type === 'term' ? entry.headwords[0] : undefined;
     if (profile && headword) playTermAudio(headword.term, headword.reading, profile.audio);
   }
@@ -588,31 +667,40 @@
   }
 
   function selectEntry(next: number) {
-    const count = view?.result.dictionaryEntries.length ?? 0;
+    const depth = stack.length - 1;
+    const count = stack[depth] ? viewOf(stack[depth]).result.dictionaryEntries.length : 0;
     if (!count) return;
-    selected = Math.max(0, Math.min(count - 1, next));
-    bodyEl
+    const selected = Math.max(0, Math.min(count - 1, next));
+    update(depth, { selected });
+    bodyOf(depth)
       ?.querySelectorAll('.entry')
       [selected]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
-  function go(by: -1 | 1) {
-    const next = index + by;
-    if (next < 0 || next >= views.length) return;
-    index = next;
-    selected = 0;
-    if (index === 0) setCssHighlight(nestedHighlightName, []);
+  /** Back and Forward in a popup; back from a nested one's first entry closes it. False: no way. */
+  function go(depth: number, by: -1 | 1) {
+    const level = stack[depth];
+    if (!level) return false;
+    const index = level.index + by;
+    if (index >= level.views.length || (index < 0 && !depth)) return false;
+    closeTo(index < 0 ? depth : depth + 1);
+    if (index >= 0) update(depth, { index, selected: 0 });
+    return true;
   }
 
   // Input
 
-  function inPopup(target: EventTarget | null) {
-    return target instanceof Node && !!popupEl?.contains(target);
+  /** The popup an element is in, -1 for none */
+  function depthOf(target: EventTarget | null) {
+    return target instanceof Node ? popupEls.findIndex((el) => el?.contains(target)) : -1;
   }
+
+  const inPopup = (target: EventTarget | null) => depthOf(target) >= 0;
+  const bodyOf = (depth: number) => popupEls[depth]?.querySelector('.dict-body');
 
   function pointerDown(event: PointerEvent, x = event.clientX, y = event.clientY) {
     lastPointer = { x, y, type: event.pointerType };
-    if (open && !inPopup(event.target)) close();
+    closeTo(depthOf(event.target) + 1);
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -629,9 +717,10 @@
 
   function runAction(action: string, argument: string, event: KeyboardEvent) {
     const count = Number.parseInt(argument, 10) || 1;
+    const selected = stack.at(-1)?.selected ?? 0;
     switch (action) {
       case 'close':
-        return close();
+        return closeTo(stack.length - 1);
       case 'previousEntry':
         return selectEntry(selected - count);
       case 'nextEntry':
@@ -641,9 +730,11 @@
       case 'lastEntry':
         return selectEntry(Number.MAX_SAFE_INTEGER);
       case 'historyBackward':
-        return go(-1);
+        go(stack.length - 1, -1);
+        return;
       case 'historyForward':
-        return go(1);
+        go(stack.length - 1, 1);
+        return;
       case 'playAudio':
         return playFirst();
       case 'addNote':
@@ -655,17 +746,17 @@
     }
   }
 
-  /** Frontend._scanSelectedText: the selection looked up as it is, in the reader or the popup. */
+  /** Frontend._scanSelectedText: the selection looked up as it is, in the reader or a popup. */
   function scanSelectedText(doc: Document) {
     if (!profile) return;
     const scan = scanSelection(doc.getSelection());
     if (!scan) return;
-    const nested = inPopup(scan.node.parentElement);
-    if (nested ? !canNest() : !inScope(scan.node.parentElement)) return;
+    const depth = depthOf(scan.node.parentElement) + 1;
+    if (depth ? !canNest(depth) : !inScope(scan.node.parentElement)) return;
     const left = doc === frame?.contentDocument ? frame.getBoundingClientRect().left : 0;
     const top = doc === frame?.contentDocument ? frame.getBoundingClientRect().top : 0;
-    lastScanKey = scanKey(nested, scan);
-    void run(scan, nested, { left, top }, { searchTerms: true, searchKanji: true });
+    lastScanKey = scanKey(depth, scan);
+    void run(scan, depth, { left, top }, { searchTerms: true, searchKanji: true });
   }
 
   /** The dictionaries' own styles and the custom popup CSS, as text in a style element (no markup). */
@@ -730,31 +821,29 @@
     };
   }
 
-  /** Taps inside the popup look the word under them up (nested), as on the page. */
-  function onPopupClick(event: MouseEvent) {
-    if (lastPointer?.type !== 'touch' || !canNest() || scanner.claimed) return;
+  /** Taps inside a popup look the word under them up (nested), as on the page. */
+  function onPopupClick(event: MouseEvent, depth: number) {
+    if (lastPointer?.type !== 'touch' || !canNest(depth + 1) || scanner.claimed) return;
     const input = scanner.tapInput(event.clientX, event.clientY);
-    if (input) scanTap(event.clientX, event.clientY, input, true);
+    if (input) scanTap(event.clientX, event.clientY, input, depth + 1);
   }
 
   /** The mouse's back and forward buttons go through the popup's history (Display), unless prevented. */
-  function onPopupMouseUp(event: MouseEvent) {
+  function onPopupMouseUp(event: MouseEvent, depth: number) {
     if (event.button !== 3 && event.button !== 4) return;
     if (profile?.scanning.preventBackForward.onPopupPages) return;
-    const by = event.button === 3 ? -1 : 1;
-    if (index + by < 0 || index + by >= views.length) return;
-    event.preventDefault();
-    go(by);
+    if (go(depth, event.button === 3 ? -1 : 1)) event.preventDefault();
   }
 
-  function onPopupPointerEnter() {
-    pointerOverPopup = true;
-    clearTimeout(hideTimer);
+  function onPopupPointerEnter(depth: number) {
+    pointerDepth = depth;
+    // Leaving a nested popup for one under it still closes the nested one.
+    if (depth === stack.length - 1) clearTimeout(hideTimer);
   }
 
   /** hidePopupOnCursorExit (Frontend._onPopupFramePointerOut) */
   function onPopupPointerLeave(event: PointerEvent) {
-    pointerOverPopup = false;
+    pointerDepth = -1;
     if (event.pointerType !== 'mouse' || !profile?.scanning.hidePopupOnCursorExit) return;
     hideAfter(profile.scanning.hidePopupOnCursorExitDelay);
   }
@@ -767,96 +856,103 @@
   bind:innerHeight={viewportHeight}
 />
 
-{#if open && view && profile}
-  <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-noninteractive-element-interactions -->
-  <section
-    bind:this={popupEl}
-    class="ttu-dict writing-horizontal-tb"
-    class:sheet
-    class:sheet-top={sheet && sheetTop}
-    {style}
-    style:--dict-font-size="{profile.general.fontSize * contentScale}px"
-    style:--dict-line-height={profile.general.lineHeight}
-    style:--dict-font-family={profile.general.fontFamily || null}
-    data-indicator={profile.general.popupCurrentIndicatorMode}
-    data-action-bar={profile.general.popupActionBarLocation}
-    role="dialog"
-    aria-label={$t$('lookup.title', { query: view.query })}
-    on:click={onPopupClick}
-    on:mouseup={onPopupMouseUp}
-    on:pointerenter={onPopupPointerEnter}
-    on:pointerleave={onPopupPointerLeave}
-    use:styleSheet={dictionaryCss}
-  >
-    <div class="dict-bar">
-      {#if views.length > 1 || actionBarAlways}
-        <button
-          type="button"
-          class="dict-icon"
-          aria-label={$t$('lookup.back')}
-          title={$t$('lookup.back')}
-          disabled={index === 0}
-          on:click={() => go(-1)}
-        >
-          <Fa icon={faArrowLeft} />
-        </button>
-        <button
-          type="button"
-          class="dict-icon"
-          aria-label={$t$('lookup.forward')}
-          title={$t$('lookup.forward')}
-          disabled={index === views.length - 1}
-          on:click={() => go(1)}
-        >
-          <Fa icon={faArrowRight} />
-        </button>
-      {/if}
-      <span class="dict-query" lang="ja">{view.query}</span>
-      {#if copied}<span class="dict-copied" role="status">{$t$('lookup.copied')}</span>{/if}
-      <button
-        type="button"
-        class="dict-icon"
-        aria-label={$t$('lookup.close')}
-        title={$t$('lookup.close')}
-        on:click={close}
-      >
-        <Fa icon={faXmark} />
-      </button>
-    </div>
-    <div class="dict-body" bind:this={bodyEl} use:reducedMotion>
-      {#each view.result.dictionaryEntries as entry, entryIndex}
-        {#if entry.type === 'kanji'}
-          <KanjiEntry
-            {entry}
-            options={profile}
-            summaries={$dictionaries$}
-            current={entryIndex === selected && many}
-            {ankiContext}
-            screenshot={entryScreenshot}
-            ankiCommand={entryIndex === selected ? ankiCommand : undefined}
-            oncopy={copy}
-          />
-        {:else}
-          <TermEntry
-            {entry}
-            options={profile}
-            summaries={$dictionaries$}
-            current={entryIndex === selected && many}
-            audio={profile.audio.enabled}
-            {ankiContext}
-            screenshot={entryScreenshot}
-            ankiCommand={entryIndex === selected ? ankiCommand : undefined}
-            on:lookup={({ detail }) => lookupQuery(detail)}
-            on:lookupKanji={({ detail }) => lookupQuery(detail, true)}
-            on:audio={({ detail }) =>
-              profile && playTermAudio(detail.term, detail.reading, profile.audio)}
-            on:copy={({ detail }) => copy(detail)}
-            on:markKnown={({ detail }) => setWordMarks([[detail, null]], 'known')}
-          />
+{#if profile}
+  {#each stack as level, depth}
+    {@const view = level.views[level.index]}
+    {@const top = depth === stack.length - 1}
+    {@const many = view.result.dictionaryEntries.length > 1}
+    <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-noninteractive-element-interactions -->
+    <section
+      bind:this={popupEls[depth]}
+      class="ttu-dict writing-horizontal-tb"
+      class:sheet
+      class:sheet-top={sheet && level.sheetTop}
+      style={level.style}
+      style:--dict-font-size="{profile.general.fontSize * contentScale}px"
+      style:--dict-line-height={profile.general.lineHeight}
+      style:--dict-font-family={profile.general.fontFamily || null}
+      data-indicator={profile.general.popupCurrentIndicatorMode}
+      data-action-bar={profile.general.popupActionBarLocation}
+      role="dialog"
+      aria-label={$t$('lookup.title', { query: view.query })}
+      on:click={(event) => onPopupClick(event, depth)}
+      on:mouseup={(event) => onPopupMouseUp(event, depth)}
+      on:pointerenter={() => onPopupPointerEnter(depth)}
+      on:pointerleave={onPopupPointerLeave}
+      use:styleSheet={depth ? '' : dictionaryCss}
+    >
+      <div class="dict-bar">
+        {#if level.views.length > 1 || actionBarAlways}
+          <button
+            type="button"
+            class="dict-icon"
+            aria-label={$t$('lookup.back')}
+            title={$t$('lookup.back')}
+            disabled={level.index === 0}
+            on:click={() => go(depth, -1)}
+          >
+            <Fa icon={faArrowLeft} />
+          </button>
+          <button
+            type="button"
+            class="dict-icon"
+            aria-label={$t$('lookup.forward')}
+            title={$t$('lookup.forward')}
+            disabled={level.index === level.views.length - 1}
+            on:click={() => go(depth, 1)}
+          >
+            <Fa icon={faArrowRight} />
+          </button>
         {/if}
-      {/each}
-    </div>
-  </section>
+        <span class="dict-query" lang="ja">{view.query}</span>
+        {#if copied && top}
+          <span class="dict-copied" role="status">{$t$('lookup.copied')}</span>
+        {/if}
+        <button
+          type="button"
+          class="dict-icon"
+          aria-label={$t$('lookup.close')}
+          title={$t$('lookup.close')}
+          on:click={() => closeTo(depth)}
+        >
+          <Fa icon={faXmark} />
+        </button>
+      </div>
+      <div class="dict-body" use:reducedMotion>
+        {#each view.result.dictionaryEntries as entry, entryIndex}
+          {#if entry.type === 'kanji'}
+            <KanjiEntry
+              {entry}
+              options={profile}
+              summaries={$dictionaries$}
+              current={entryIndex === level.selected && many}
+              ankiContext={view.ankiContext}
+              screenshot={entryScreenshot}
+              ankiCommand={top && entryIndex === level.selected ? ankiCommand : undefined}
+              oncopy={copy}
+            />
+          {:else}
+            <TermEntry
+              {entry}
+              options={profile}
+              summaries={$dictionaries$}
+              current={entryIndex === level.selected && many}
+              audio={profile.audio.enabled}
+              ankiContext={view.ankiContext}
+              screenshot={entryScreenshot}
+              ankiCommand={top && entryIndex === level.selected ? ankiCommand : undefined}
+              on:lookup={({ detail }) => lookupQuery(depth, detail)}
+              on:lookupKanji={({ detail }) => lookupQuery(depth, detail, true)}
+              on:audio={({ detail }) =>
+                profile && playTermAudio(detail.term, detail.reading, profile.audio)}
+              on:copy={({ detail }) => copy(detail)}
+              on:markKnown={({ detail }) => setWordMarks([[detail, null]], 'known')}
+            />
+          {/if}
+        {/each}
+      </div>
+    </section>
+  {/each}
 {/if}
 
 {#if emptyNote}
