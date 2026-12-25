@@ -159,11 +159,12 @@
   function report() {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
-      const boxes = [...(root?.querySelectorAll('.hook-text span') ?? [])].flatMap((span) => [
-        ...span.getClientRects()
-      ]);
-      const popup = document.querySelector('.ttu-dict')?.getBoundingClientRect();
-      if (popup && popup.width > 0 && popup.height > 0) boxes.push(popup);
+      // The popups first: main takes 16 boxes, and a nested one left out would let clicks through.
+      const boxes = [...document.querySelectorAll('.ttu-dict')]
+        .map((popup) => popup.getBoundingClientRect())
+        .filter(({ width, height }) => width > 0 && height > 0);
+      for (const span of root?.querySelectorAll('.hook-text span') ?? [])
+        boxes.push(...span.getClientRects());
       // On X11 the window's shape clips drawing too: the notice needs its own box.
       const shown = root?.querySelector('.ov-notice')?.getBoundingClientRect();
       if (shown) boxes.push(shown);
