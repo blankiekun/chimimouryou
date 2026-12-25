@@ -12,6 +12,7 @@
 
 import { importCollection } from './collection-import';
 import { DictionaryStore } from './collection-store';
+import { svgSize } from './svg-size';
 import {
   DictionaryImporter,
   type DictionarySummary,
@@ -50,6 +51,9 @@ export interface LookupSearch {
 /** Image sizes for structured-content images, as Yomitan's media loader reads them. */
 const mediaLoader: MediaLoader = {
   async getImageDetails(content, mediaType) {
+    if (mediaType === 'image/svg+xml') {
+      return { content, ...svgSize(new TextDecoder().decode(content)) };
+    }
     const bitmap = await createImageBitmap(new Blob([content], { type: mediaType }));
     const { width, height } = bitmap;
     bitmap.close();
