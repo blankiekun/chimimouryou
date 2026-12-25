@@ -17,6 +17,7 @@
 // the session or the pomodoro is lost by opening Settings or reloading, or counts the time away;
 // New session doesn't start from 0;
 // Select → Delete, Edit or Copy acts on the wrong lines, or Undo doesn't put them back in order;
+// Clear lines can't be undone;
 // a replace rule doesn't clean a tool's line; the second address isn't listened to; Newest first
 // doesn't put the newest on top; a preset doesn't bring its settings back; notes don't survive
 // a reload; Connect shows while connected; /v's Hooks sheet doesn't show the cleanup or doesn't save a filter on the game.
@@ -229,6 +230,24 @@ async function run(name, options) {
       `${name}: Undo didn't put the deleted lines back in order`
     );
     expect((await loggedCharacters(page)) === 28, `${name}: an edit or delete changed the log`);
+
+    step(`${name}: Undo brings back cleared lines, before a line that came in since`);
+    const before = await lineTexts(page);
+
+    await more('Clear lines');
+    expect(!(await lineTexts(page)).length, `${name}: Clear left lines`);
+    await send(tool1, '獰悪な種族であったそうだ。');
+    await waitFor(async () => (await lineTexts(page)).length === 1, `${name}: line after Clear`);
+    await page.getByRole('button', { name: 'Undo' }).click({ timeout: 3000 });
+    expect(
+      (await lineTexts(page)).join('|') === [...before, '獰悪な種族であったそうだ。'].join('|'),
+      `${name}: Undo didn't bring the cleared lines back in order`
+    );
+    // Back to the four lines the steps below count from.
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await page.locator('.hook-text li', { hasText: '獰悪' }).click();
+    await page.getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Done' }).click();
 
     step(`${name}: Settings: replace rule, second tool, Newest first, preset`);
     await more('Settings');

@@ -1184,9 +1184,7 @@
 
   function clearLines() {
     sheet = undefined;
-    lines = [];
-    undo = [];
-    saveLines([]);
+    removeSelected(new Set(lines.map((line) => line.id)));
   }
 
   function saveTitle() {
