@@ -37,6 +37,7 @@ import {
   unique,
   until
 } from './script-lib.mjs';
+import { openGame, openSession } from './hook-page.mjs';
 
 const root = process.env.E2E_DIR ?? mkdtempSync(join(tmpdir(), 'chimi-packed-'));
 const gameDir = join(root, 'games', 'Packed VN');
@@ -101,7 +102,7 @@ try {
   await addGame(app, page, gameDir, 'packedvn', title);
   const { id } = await state(page, title);
   const open = () => page.goto(`http://127.0.0.1:41917/hook?native=${id}`);
-  const titleThread = () => page.locator('button', { hasText: 'TextOutW' }).first();
+  const titleThread = () => page.locator('.nt-row', { hasText: 'TextOutW' }).first();
   const closeGame = async () => {
     await page.goto('http://127.0.0.1:41917/manage');
     await app.evaluate(
@@ -127,8 +128,9 @@ try {
   // First start: nobody asked, so the game isn't read; the button is offered.
   await open();
   const wanted = page.getByRole('button', { name: 'Read it at the next start' });
+  await openSession(page);
   await wanted.waitFor({ timeout: 120_000 });
-  await titleThread().waitFor({ timeout: 120_000 });
+  await titleThread().waitFor({ state: 'attached', timeout: 120_000 });
   if ((await state(page, title)).length) fail('a length though nobody asked for the script');
   await wanted.click();
   await page.getByRole('button', { name: 'Don’t read it' }).waitFor();
@@ -137,6 +139,7 @@ try {
 
   // Second start: read, while the game shows its lines.
   await open();
+  await openGame(page);
   await titleThread().click({ timeout: 120_000 });
   const known = () =>
     until(
@@ -157,6 +160,7 @@ try {
   if (await wanted.count()) fail('still offered though the script is there');
   if ((await options()).readScript) fail('asked for again at the next start');
   step(`length ${measured.length}, place known`);
+  await openSession(page);
   await page.screenshot({ path: join(root, 'packed.png'), fullPage: true });
   // Ten scenes on, the game shows just what it would have.
   const played = await until(
@@ -191,6 +195,7 @@ try {
 
   // Third start: the kept script at once, no reading.
   await open();
+  await openSession(page);
   await page.locator('.vp').waitFor({ timeout: 60_000 });
   if ((await hint(page)).some((text) => text.includes('Reading'))) fail('read a second time');
   step('kept for the next start, a new save beside it');
@@ -199,6 +204,7 @@ try {
   // Patched: offered again.
   writeFileSync(join(gameDir, 'patch.pak'), Buffer.alloc(2 << 20, 1));
   await open();
+  await openSession(page);
   await wanted.waitFor({ timeout: 60_000 });
   step('offered again after a patch');
   await closeGame();

@@ -31,6 +31,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openGame } from './hook-page.mjs';
 
 const desktop = join(import.meta.dirname, '..');
 const { _electron, chromium } = createRequire(join(desktop, '../web/package.json'))('playwright');
@@ -258,6 +259,7 @@ try {
   };
   await until('the hook address', () => existsSync(join(gameDir, 'hookaddr.txt')));
   const code = `HQ4@${readFileSync(join(gameDir, 'hookaddr.txt'), 'utf8')}:testvn.exe`;
+  await openGame(page);
   await page.getByRole('button', { name: 'Add hook code…' }).click();
   await page.locator('.nt-code input').fill(code);
   await page.getByRole('button', { name: 'Add', exact: true }).click();

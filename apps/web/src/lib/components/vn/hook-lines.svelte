@@ -15,9 +15,12 @@
     /** The line to light up: one that just came in */
     flashId: string | undefined;
     canUndo: boolean;
-    /** Paste and Clear: shown outside Select mode */
-    tools: Snippet;
-    empty: string;
+    /** The page's bar around Select and Undo; Select mode takes its place */
+    start: Snippet;
+    end: Snippet;
+    /** Between the bar and the lines: what needs the reader */
+    notices: Snippet;
+    empty: Snippet;
     ontap: (event: MouseEvent) => void;
     onremove: (ids: Set<string>) => void;
     onedit: (id: string, text: string) => void;
@@ -31,7 +34,9 @@
     reverse,
     flashId,
     canUndo,
-    tools,
+    start,
+    end,
+    notices,
     empty,
     ontap,
     onremove,
@@ -153,21 +158,28 @@
     </button>
     <button type="button" class="app-button app-button-quiet" onclick={stop}>Done</button>
   {:else}
-    <span class="hl-count">{lines.length === 1 ? '1 line' : `${lines.length} lines`}</span>
+    {@render start()}
     <button
       type="button"
-      class="app-button app-button-quiet"
+      class="app-button app-button-quiet hl-second"
       onclick={() => (selecting = true)}
       disabled={!lines.length}
     >
       Select
     </button>
-    <button type="button" class="app-button app-button-quiet" onclick={onundo} disabled={!canUndo}>
+    <button
+      type="button"
+      class="app-button app-button-quiet hl-second"
+      onclick={onundo}
+      disabled={!canUndo}
+    >
       Undo
     </button>
-    {@render tools()}
+    {@render end()}
   {/if}
 </div>
+
+{@render notices()}
 
 {#if lines.length}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -213,7 +225,7 @@
     {/each}{'\n'}
   </ol>
 {:else}
-  <p class="hl-empty">{empty}</p>
+  <div class="hl-empty">{@render empty()}</div>
 {/if}
 
 <style>
@@ -221,9 +233,13 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.25rem 0.5rem;
-    padding-bottom: 0.5rem;
-    border-bottom: 2px solid var(--font-color);
+    gap: 0.25rem 1rem;
+    padding: 0.375rem var(--hook-gutter);
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .hl-bar > :global(.app-button) {
+    min-height: var(--app-control-height);
   }
 
   .hl-count {
@@ -238,28 +254,39 @@
     font-weight: 700;
   }
 
-  /* Phones: the selection count gets its own row, the four actions one row under it. */
+  /*
+   * Phones: two rows. The game, Pause and More, then the figures (the page's, order 1), Select and
+   * Undo; in Select mode the count, then the four actions.
+   */
   @media (max-width: 639px) {
+    .hl-bar {
+      padding-block: 0.25rem;
+      row-gap: 0;
+    }
+
+    .hl-second {
+      order: 2;
+    }
+
     .hl-bar-selecting .hl-count {
       flex-basis: 100%;
     }
   }
 
   .hl-empty {
-    color: var(--app-muted-fg);
-    font-size: var(--type-small);
+    padding: 1.5rem var(--hook-gutter);
   }
 
   .hook-text {
-    max-height: 70vh;
-    max-height: 70dvh;
+    min-height: 0;
+    flex: 1;
     overflow-y: auto;
+    overscroll-behavior: contain;
     line-height: 2;
   }
 
   .hook-text li {
-    padding: 0.5rem 0.5rem;
-    border-bottom: 1px solid var(--border-color);
+    padding: 0.5rem var(--hook-gutter);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }

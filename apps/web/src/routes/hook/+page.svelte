@@ -117,7 +117,8 @@
    * immersion log; the lines stay in this browser.
    * `?native=<book id>` (desktop app): the library's Windows game played natively, its lines from
    * the app's built-in hook (native-games.ts) on the thread picked here instead of a WebSocket.
-   * Select mode, undo, notes, presets, Pause and the stats strip follow texthooker-ui (MIT).
+   * Select mode, undo, notes, presets, Pause and the bar's figures follow texthooker-ui (MIT).
+   * One bar over the lines, which fill the screen; everything else is in sheets.
    */
 
   const statusLabels: Record<HookStatus, MessageKey> = {
@@ -155,27 +156,21 @@
   /** Whose session this is, once the kept one is back: the game played natively, or the WebSocket's */
   let sessionOf: string | undefined;
   let stats = $state<HTMLElement>();
-  let strip = $state<HTMLElement>();
-  /** Connected, the address form folds to one line; Change opens it again. */
-  let changing = $state(false);
+  /** The sheet open over the lines; Game and Session stay mounted, so they go on working closed */
+  let sheet = $state<'game' | 'session' | 'more' | 'settings' | 'notes'>();
   let connectedUrl = $state('');
   const toolName = $derived(
     hookPresets.find((preset) => preset.url === connectedUrl)?.label ?? connectedUrl
   );
   let undo = $state<HookUndo[]>([]);
   let flashId = $state<string>();
-  let showSettings = $state(false);
-  let showNotes = $state(false);
   /** The last lines as sent, before cleanup: the cleanup's preview and suggestion */
   let raw = $state<string[]>([]);
   let lineSeq = 0;
 
   const socket = new HookSocket(
     (data) => fromSocket(data, 'ws1'),
-    (next) => {
-      status = next;
-      if (next === 'connected') changing = false;
-    },
+    (next) => (status = next),
     localNetworkDenied
   );
   const socket2 = new HookSocket(
@@ -200,6 +195,18 @@
   /** The running gap since the last line, capped like lineCount: shown, logged with the next line */
   const timer = $derived(sessionSeconds + Math.min(idleSeconds, onLine));
   const autoPaused = $derived(onLine >= idleSeconds);
+  /** The pomodoro in the bar, while it runs */
+  const pomodoroLeft = $derived(
+    pomodoroTimer.phase === 'off'
+      ? undefined
+      : clock(
+          Math.ceil(
+            (pomodoroTimer.endsAt === undefined
+              ? pomodoroTimer.left
+              : Math.max(0, pomodoroTimer.endsAt - now)) / 1000
+          )
+        )
+  );
 
   const gameTitle = () => title.trim() || 'Texthooker';
   /** The library's titles, offered for the WebSocket session's game: one picked, the session counts toward that book. */
@@ -997,19 +1004,13 @@
     addLine((nativeId ? clean : socketClean)(text, thread).trim(), seq);
   }
 
-  /** The stats strip lights up: a line came in while paused and wasn't counted. */
+  /** The bar's figures light up: a line came in while paused and wasn't counted. */
   function flashPaused() {
     const tint = stats && getComputedStyle(stats).getPropertyValue('--app-spot-tint').trim();
 
-    // The phone strip or the session box: whichever is shown.
-    [stats, strip].forEach((element) =>
-      element?.animate(
-        [{ backgroundColor: tint || 'transparent' }, { backgroundColor: 'transparent' }],
-        {
-          duration: 700,
-          easing: 'cubic-bezier(0.16, 1, 0.3, 1)'
-        }
-      )
+    stats?.animate(
+      [{ backgroundColor: tint || 'transparent' }, { backgroundColor: 'transparent' }],
+      { duration: 700, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
     );
   }
 
@@ -1087,7 +1088,6 @@
     saveLines(lines);
     flashId = $hookFlash$ ? line.id : undefined;
     if (atEdge) {
-      // The line itself, not just the list's end: the list's bottom can sit below the page's fold.
       tick().then(() =>
         list?.querySelector(`[data-id="${line.id}"]`)?.scrollIntoView({ block: 'nearest' })
       );
@@ -1183,6 +1183,7 @@
   }
 
   function clearLines() {
+    sheet = undefined;
     lines = [];
     undo = [];
     saveLines([]);
@@ -1260,37 +1261,64 @@
 
 <AppHeader active="profile" />
 
-<div class="app-page-shell">
-  <main class="hook">
-    <header class="hook-head">
-      <div>
-        <h1 class="hook-title">{$t$('hook.title')}</h1>
-        <p class="hook-subtitle">{$t$('hook.subtitle')}</p>
-      </div>
-      <div class="hook-head-actions">
-        <button type="button" class="app-button" onclick={() => (showNotes = true)}>Notes</button>
-        <button type="button" class="app-button" onclick={() => (showSettings = true)}>
-          Settings
+<main class="hook">
+  <h1 class="sr-only">{$t$('hook.title')}</h1>
+  <HookLines
+    {lines}
+    fontSize={$hookFontSize$}
+    reverse={$hookReverse$}
+    {flashId}
+    canUndo={undo.length > 0}
+    bind:list
+    ontap={(event) => lookupPopup?.tapAt(event.clientX, event.clientY)}
+    onremove={removeSelected}
+    onedit={editSelected}
+    onundo={undoLast}
+  >
+    {#snippet start()}
+      <div class="hook-source">
+        <button
+          type="button"
+          class="hook-game"
+          title={nativeId ? 'Game and text hook' : 'Game and connection'}
+          aria-haspopup="dialog"
+          onclick={() => (sheet = 'game')}
+        >
+          <span lang="ja">{title.trim() || $t$('hook.title')}</span>
         </button>
+        <span
+          class="hook-status"
+          class:hook-status-on={nativeId ? nativeRunning : status === 'connected'}
+          role="status"
+        >
+          {nativeId ? nativeStatus : $t$(statusLabels[status])}
+        </span>
       </div>
-    </header>
-
-    <!-- Phones: the session in one row, so the lines start in the first screen. -->
-    <div class="hook-strip" bind:this={strip}>
-      <dl class="hook-figures">
-        <div>
-          <dt>Chars</dt>
-          <dd>{sessionCharacters.toLocaleString('en-US')}</dd>
-        </div>
-        <div>
-          <dt>Time</dt>
-          <dd>{clock(timer)}</dd>
-        </div>
-        <div>
-          <dt>Speed</dt>
-          <dd>{speed.toLocaleString('en-US')}/h</dd>
-        </div>
-      </dl>
+      <button
+        type="button"
+        class="hook-figures"
+        title="This session"
+        aria-haspopup="dialog"
+        bind:this={stats}
+        onclick={() => (sheet = 'session')}
+      >
+        <span>{sessionCharacters.toLocaleString('en-US')} chars</span>
+        <span class:hook-stopped={paused || autoPaused}>{clock(timer)}</span>
+        <span>{speed.toLocaleString('en-US')}/h</span>
+        {#if place?.total}
+          <span>{Math.min(100, (place.read / place.total) * 100).toFixed(1)}%</span>
+        {/if}
+        {#if pomodoroLeft}
+          <span>{pomodoroTimer.phase === 'focus' ? 'Focus' : 'Break'} {pomodoroLeft}</span>
+        {/if}
+      </button>
+    {/snippet}
+    {#snippet end()}
+      {#if nativeId && !nativeRunning}
+        <button type="button" class="app-button" onclick={() => startNative()}>
+          Start the game
+        </button>
+      {/if}
       <button
         type="button"
         class="app-button"
@@ -1300,325 +1328,315 @@
       >
         {paused ? 'Resume' : 'Pause'}
       </button>
-    </div>
-    {#if paused}
-      <p class="hook-hint hook-phone-only" role="status">
-        Paused: new lines show, but aren’t logged or timed.
-      </p>
-    {:else if autoPaused}
-      <p class="hook-hint hook-phone-only" role="status">
-        Auto-paused: time goes on with the next line.
-      </p>
-    {/if}
-
-    <div class="hook-top">
-      <div class="hook-session-box">
-        <PointBox
-          label={$t$('hook.session')}
-          figure={sessionCharacters}
-          unit={$t$('dashboard.unit')}
-        >
-          <div class="hook-stats" bind:this={stats}>
-            <dl class="hook-figures">
-              <div>
-                <dt>Time</dt>
-                <dd>{clock(timer)}</dd>
-              </div>
-              <div>
-                <dt>Speed</dt>
-                <dd>{speed.toLocaleString('en-US')}/h</dd>
-              </div>
-              <div>
-                <dt>Lines</dt>
-                <dd>{lines.length.toLocaleString('en-US')}</dd>
-              </div>
-            </dl>
-            <button
-              type="button"
-              class="app-button"
-              class:app-button-primary={paused}
-              aria-pressed={paused}
-              onclick={togglePause}
-            >
-              {paused ? 'Resume' : 'Pause'}
-            </button>
-          </div>
-          {#if paused}
-            <p class="hook-hint">Paused: new lines show, but aren’t logged or timed.</p>
-          {:else if autoPaused}
-            <p class="hook-hint" role="status">Auto-paused: time goes on with the next line.</p>
-          {/if}
-          <p class="hook-session">
-            {formatDuration(sessionSeconds) || $t$('hook.underMinute')} ·
-            <a href="{pagePath}/statistics">{$t$('hook.toLog')}</a>
-          </p>
-          {#if sessionCharacters}
-            <button type="button" class="app-button app-button-quiet" onclick={newSession}>
-              New session
-            </button>
-          {/if}
-          {#if place}
-            <p class="hook-session" role="status">
-              {#if place.total}
-                {place.read.toLocaleString('en-US')} / {place.total.toLocaleString('en-US')} chars ·
-                {Math.min(100, (place.read / place.total) * 100).toFixed(1)}%
-              {:else}
-                {place.read.toLocaleString('en-US')} chars read, length unknown
-                <button
-                  type="button"
-                  class="app-button app-button-quiet"
-                  disabled={findingLength}
-                  onclick={findLength}
-                >
-                  {findingLength ? 'Asking Jiten…' : 'Find length'}
-                </button>
-              {/if}
-            </p>
-            {#if lengthNote}<p class="hook-hint" role="status">{lengthNote}</p>{/if}
-            {#if scriptPlace && follower}
-              <VnPlace {follower} place={scriptPlace} ongoto={goToPlace} />
-              <VnLength
-                {follower}
-                place={scriptPlace}
-                from={lengthFrom}
-                part={scriptPart}
-                busy={findingLength}
-                onchoose={chooseLength}
-              />
-            {:else if packedScript}
-              <p class="hook-hint" role="status">
-                {#if packedScript === 'packed'}
-                  This game’s script is packed. The game can read it out once, for its exact length
-                  and your place in it. It may stand still for up to a minute, so save first.
-                {:else if packedScript === 'wanted'}
-                  The script is read the next time the game starts. Go on to its first lines.
-                {:else if packedScript === 'reading'}
-                  Reading the script: the game stands still until it’s done.
-                {:else}
-                  The script couldn’t be read out of this game.
-                {/if}
-              </p>
-              {#if packedScript !== 'reading'}
-                <button
-                  type="button"
-                  class="app-button app-button-quiet"
-                  onclick={() => wantScript(packedScript !== 'wanted')}
-                >
-                  {packedScript === 'wanted' ? 'Don’t read it' : 'Read it at the next start'}
-                </button>
-              {/if}
-            {/if}
-          {/if}
-          {#if !$statisticsEnabled$}
-            <p class="hook-hint">{$t$('hook.statisticsOff')}</p>
-          {/if}
-        </PointBox>
-        <PomodoroBox
-          bind:this={pomodoro}
-          {now}
-          {paused}
-          bind:timer={pomodoroTimer}
-          onpause={(pause) => {
-            if (pause !== paused) togglePause();
-          }}
-          onnotice={(text) => notify(text, false)}
-        />
-      </div>
-
-      {#if nativeId}
-        <div class="hook-settings">
-          <p class="hook-game" lang="ja">{title}</p>
-          <div class="hook-actions">
-            <span class="hook-status" class:hook-status-on={nativeRunning} role="status">
-              {nativeStatus}
-            </span>
-            {#if !nativeRunning}
-              <button type="button" class="app-button" onclick={() => startNative()}>
-                Start the game
-              </button>
-            {/if}
-          </div>
-          {#if !nativeRunning && nativeFolder}
-            <NativeStartOptions folder={nativeFolder} bind:launchOnly onattach={attachNative} />
-          {:else if nativeRunning && launchOnly}
-            <p class="hook-hint" role="status">
-              Your text hook: {$t$(statusLabels[status])} ({url}).
-            </p>
-          {/if}
-          {#if audioNote}
-            <p class="hook-hint">{audioNote}</p>
-          {/if}
-          {#if ankiNote}
-            <p class="hook-hint" role="status">{ankiNote}</p>
-          {/if}
-          {#if mineNote}
-            <p class="hook-hint" role="status">{mineNote}</p>
-          {/if}
-          {#if saveNote}
-            <p class="hook-hint" role="status">{saveNote}</p>
-          {/if}
-          {#if pendingFolders?.length}
-            <div class="hook-hint" role="group" aria-label="Save folders">
-              <p>The game wrote into these folders. Which hold its saves?</p>
-              <ul>
-                {#each pendingFolders as folder (folder)}
-                  <li>
-                    <label>
-                      <input type="checkbox" value={folder} bind:group={keptFolders} />
-                      {folder.replace(/^wine\/drive_c\/(users\/username\/)?/, '')}
-                    </label>
-                  </li>
-                {/each}
-              </ul>
-              <button
-                type="button"
-                class="app-button"
-                onclick={() => confirmFolders($state.snapshot(keptFolders))}
-              >
-                Sync the checked ones
-              </button>
-              <button type="button" class="app-button" onclick={() => confirmFolders([])}>
-                None are saves
-              </button>
-            </div>
-          {/if}
-          <!-- Asks for the running game's settings on mount, so again once a game is running. -->
-          {#key nativeRunning}
-            <NativeOverlayControls />
-            <NativeScaleControls />
-          {/key}
-          {#if !launchOnly}
-            <NativeThreads
-              {ranked}
-              hook={nativeHook}
-              auto={autoPicked}
-              onpick={pickThread}
-              onundo={undoAutoPick}
-              oninsert={nativeRunning ? insertCode : undefined}
-            />
-          {/if}
-        </div>
-        <AnkiWatcher media={ankiMedia} />
-      {:else if status === 'connected' && !changing}
-        <div class="hook-actions hook-connected">
-          <span class="hook-status-line">
-            <span class="hook-status hook-status-on" role="status">
-              {$t$(statusLabels[status])}
-            </span>
-            <span class="hook-tool">{toolName}</span>
-          </span>
+      <button
+        type="button"
+        class="app-button app-button-quiet"
+        aria-haspopup="dialog"
+        onclick={() => (sheet = 'more')}
+      >
+        More
+      </button>
+    {/snippet}
+    {#snippet notices()}
+      {#if nativeRunning && !launchOnly && !nativeHook && ranked.length}
+        <p class="hook-notice" role="status">
+          <span>Pick the thread that shows the game’s text.</span>
           <button
             type="button"
             class="app-button app-button-quiet"
-            onclick={() => (changing = true)}
+            onclick={() => (sheet = 'game')}
           >
-            Change
+            Pick thread
           </button>
-          <button type="button" class="app-button app-button-quiet" onclick={disconnect}>
-            {$t$('hook.disconnect')}
+        </p>
+      {/if}
+      {#if nativeRunning && launchOnly && status !== 'connected'}
+        <p class="hook-notice" role="status">
+          Your text hook: {$t$(statusLabels[status])} ({url}).
+        </p>
+      {/if}
+      {#if packedScript === 'reading'}
+        <p class="hook-notice" role="status">
+          Reading the game’s script: it stands still until that’s done.
+        </p>
+      {/if}
+      {#if pendingFolders?.length}
+        <p class="hook-notice" role="status">
+          <span>The game wrote into new folders: are they its saves?</span>
+          <button
+            type="button"
+            class="app-button app-button-quiet"
+            onclick={() => (sheet = 'game')}
+          >
+            Choose saves
+          </button>
+        </p>
+      {/if}
+      {#if ankiNote}
+        {@render dismissable(ankiNote, () => (ankiNote = undefined))}
+      {/if}
+      {#if mineNote}
+        {@render dismissable(mineNote, () => (mineNote = undefined))}
+      {/if}
+      {#if saveNote}
+        {@render dismissable(saveNote, () => (saveNote = undefined))}
+      {/if}
+    {/snippet}
+    {#snippet empty()}
+      <p class="hook-hint">
+        {nativeId ? 'The game’s lines show here.' : $t$('hook.empty')}
+      </p>
+      {#if !nativeId}
+        <div class="hook-actions">
+          {#if status !== 'connected'}
+            <button type="button" class="app-button" onclick={() => (sheet = 'game')}>
+              Set up the connection
+            </button>
+          {/if}
+          <button type="button" class="app-button" onclick={pasteButton}>
+            {$t$('hook.paste')}
           </button>
         </div>
-      {:else}
-        <form
-          class="hook-settings"
-          onsubmit={(event) => {
-            event.preventDefault();
-            connect();
-          }}
-        >
-          <label class="hook-field">
-            <span>{$t$('hook.game')}</span>
-            <input
-              class="app-input"
-              bind:value={title}
-              placeholder="Texthooker"
-              onchange={saveTitle}
-              lang="ja"
-              list="hook-books"
-            />
-            <datalist id="hook-books">
-              {#each libraryTitles as book (book)}
-                <option value={book}></option>
-              {/each}
-            </datalist>
-            <span class="hook-hint">
-              {linked
-                ? 'In your library: time and characters count toward this book.'
-                : 'Pick a book from your library, or type any name.'}
-            </span>
-          </label>
-          <label class="hook-field">
-            <span>{$t$('hook.address')}</span>
-            <input class="app-input" bind:value={url} spellcheck="false" list="hook-presets" />
-            <datalist id="hook-presets">
-              {#each hookPresets as preset (preset.url)}
-                <option value={preset.url}>{preset.label}</option>
-              {/each}
-            </datalist>
-          </label>
-          <div class="hook-actions">
-            <span class="hook-status" class:hook-status-on={status === 'connected'} role="status">
-              {$t$(statusLabels[status])}
-            </span>
-            {#if changing}
-              <button
-                type="button"
-                class="app-button app-button-quiet"
-                onclick={() => {
-                  changing = false;
-                  url = connectedUrl;
-                }}
-              >
-                Cancel
-              </button>
-            {:else if status !== 'off' && status !== 'invalid'}
-              <!-- Retrying: stops it -->
-              <button type="button" class="app-button app-button-quiet" onclick={disconnect}>
-                {$t$('hook.disconnect')}
-              </button>
-            {/if}
-            {#if changing || status === 'off' || status === 'invalid' || url !== connectedUrl}
-              <button type="submit" class="app-button">{$t$('hook.connect')}</button>
-            {/if}
-          </div>
-        </form>
       {/if}
-    </div>
+    {/snippet}
+  </HookLines>
+</main>
 
-    <HookLines
-      {lines}
-      fontSize={$hookFontSize$}
-      reverse={$hookReverse$}
-      {flashId}
-      canUndo={undo.length > 0}
-      empty={$t$('hook.empty')}
-      bind:list
-      ontap={(event) => lookupPopup?.tapAt(event.clientX, event.clientY)}
-      onremove={removeSelected}
-      onedit={editSelected}
-      onundo={undoLast}
-    >
-      {#snippet tools()}
-        <button type="button" class="app-button app-button-quiet" onclick={pasteButton}>
-          {$t$('hook.paste')}
-        </button>
-        <button
-          type="button"
-          class="app-button app-button-quiet"
-          onclick={clearLines}
-          disabled={!lines.length}
-        >
-          {$t$('hook.clear')}
-        </button>
-      {/snippet}
-    </HookLines>
-  </main>
-</div>
+{#snippet dismissable(text: string, dismiss: () => void)}
+  <p class="hook-notice" role="status">
+    <span>{text}</span>
+    <button type="button" class="app-button app-button-quiet" onclick={dismiss}>Dismiss</button>
+  </p>
+{/snippet}
+
+{#if nativeId}
+  <AnkiWatcher media={ankiMedia} />
+{/if}
 
 <LookupPopup bind:this={lookupPopup} scope=".hook-text" />
 
-{#if showSettings}
-  <ReaderSheet title="Settings" on:close={() => (showSettings = false)}>
+<ReaderSheet title="Game" open={sheet === 'game'} on:close={() => (sheet = undefined)}>
+  {#if nativeId}
+    <div class="hook-sheet">
+      {#if pendingFolders?.length}
+        <div class="hook-hint" role="group" aria-label="Save folders">
+          <p>The game wrote into these folders. Which hold its saves?</p>
+          <ul>
+            {#each pendingFolders as folder (folder)}
+              <li>
+                <label>
+                  <input type="checkbox" value={folder} bind:group={keptFolders} />
+                  {folder.replace(/^wine\/drive_c\/(users\/username\/)?/, '')}
+                </label>
+              </li>
+            {/each}
+          </ul>
+          <button
+            type="button"
+            class="app-button"
+            onclick={() => confirmFolders($state.snapshot(keptFolders))}
+          >
+            Sync the checked ones
+          </button>
+          <button type="button" class="app-button" onclick={() => confirmFolders([])}>
+            None are saves
+          </button>
+        </div>
+      {/if}
+      {#if !nativeRunning && nativeFolder}
+        <NativeStartOptions folder={nativeFolder} bind:launchOnly onattach={attachNative} />
+      {/if}
+      {#if !launchOnly}
+        <NativeThreads
+          {ranked}
+          hook={nativeHook}
+          auto={autoPicked}
+          onpick={pickThread}
+          onundo={undoAutoPick}
+          oninsert={nativeRunning ? insertCode : undefined}
+        />
+      {/if}
+      <!-- Asks for the running game's settings on mount, so again once a game is running. -->
+      {#key nativeRunning}
+        <NativeOverlayControls />
+        <NativeScaleControls />
+      {/key}
+      {#if audioNote}
+        <p class="hook-hint">{audioNote}</p>
+      {/if}
+    </div>
+  {:else}
+    <form
+      class="hook-sheet"
+      onsubmit={(event) => {
+        event.preventDefault();
+        connect();
+      }}
+    >
+      <label class="hook-field">
+        <span>{$t$('hook.game')}</span>
+        <input
+          class="app-input"
+          bind:value={title}
+          placeholder="Texthooker"
+          onchange={saveTitle}
+          lang="ja"
+          list="hook-books"
+        />
+        <datalist id="hook-books">
+          {#each libraryTitles as book (book)}
+            <option value={book}></option>
+          {/each}
+        </datalist>
+        <span class="hook-hint">
+          {linked
+            ? 'In your library: time and characters count toward this book.'
+            : 'Pick a book from your library, or type any name.'}
+        </span>
+      </label>
+      <label class="hook-field">
+        <span>{$t$('hook.address')}</span>
+        <input class="app-input" bind:value={url} spellcheck="false" list="hook-presets" />
+        <datalist id="hook-presets">
+          {#each hookPresets as preset (preset.url)}
+            <option value={preset.url}>{preset.label}</option>
+          {/each}
+        </datalist>
+      </label>
+      {#if status === 'connected'}
+        <p class="hook-hint">Connected to {toolName}.</p>
+      {/if}
+      <div class="hook-actions">
+        {#if status === 'off' || status === 'invalid' || url !== connectedUrl}
+          <button type="submit" class="app-button app-button-primary">
+            {$t$('hook.connect')}
+          </button>
+        {/if}
+        {#if status !== 'off' && status !== 'invalid'}
+          <!-- Also while retrying: stops it -->
+          <button type="button" class="app-button" onclick={disconnect}>
+            {$t$('hook.disconnect')}
+          </button>
+        {/if}
+      </div>
+    </form>
+  {/if}
+</ReaderSheet>
+
+<ReaderSheet title="Session" open={sheet === 'session'} on:close={() => (sheet = undefined)}>
+  <div class="hook-sheet">
+    <PointBox label={$t$('hook.session')} figure={sessionCharacters} unit={$t$('dashboard.unit')}>
+      {#if paused}
+        <p class="hook-hint">Paused: new lines show, but aren’t logged or timed.</p>
+      {:else if autoPaused}
+        <p class="hook-hint">Auto-paused: time goes on with the next line.</p>
+      {/if}
+      <p class="hook-session">
+        {formatDuration(sessionSeconds) || $t$('hook.underMinute')} ·
+        <a href="{pagePath}/statistics">{$t$('hook.toLog')}</a>
+      </p>
+      {#if sessionCharacters}
+        <button type="button" class="app-button app-button-quiet" onclick={newSession}>
+          New session
+        </button>
+      {/if}
+      {#if place}
+        <p class="hook-session" role="status">
+          {#if place.total}
+            {place.read.toLocaleString('en-US')} / {place.total.toLocaleString('en-US')} chars ·
+            {Math.min(100, (place.read / place.total) * 100).toFixed(1)}%
+          {:else}
+            {place.read.toLocaleString('en-US')} chars read, length unknown
+            <button
+              type="button"
+              class="app-button app-button-quiet"
+              disabled={findingLength}
+              onclick={findLength}
+            >
+              {findingLength ? 'Asking Jiten…' : 'Find length'}
+            </button>
+          {/if}
+        </p>
+        {#if lengthNote}<p class="hook-hint" role="status">{lengthNote}</p>{/if}
+        {#if scriptPlace && follower}
+          <VnPlace {follower} place={scriptPlace} ongoto={goToPlace} />
+          <VnLength
+            {follower}
+            place={scriptPlace}
+            from={lengthFrom}
+            part={scriptPart}
+            busy={findingLength}
+            onchoose={chooseLength}
+          />
+        {:else if packedScript}
+          <p class="hook-hint" role="status">
+            {#if packedScript === 'packed'}
+              This game’s script is packed. The game can read it out once, for its exact length and
+              your place in it. It may stand still for up to a minute, so save first.
+            {:else if packedScript === 'wanted'}
+              The script is read the next time the game starts. Go on to its first lines.
+            {:else if packedScript === 'reading'}
+              Reading the script: the game stands still until it’s done.
+            {:else}
+              The script couldn’t be read out of this game.
+            {/if}
+          </p>
+          {#if packedScript !== 'reading'}
+            <button
+              type="button"
+              class="app-button app-button-quiet"
+              onclick={() => wantScript(packedScript !== 'wanted')}
+            >
+              {packedScript === 'wanted' ? 'Don’t read it' : 'Read it at the next start'}
+            </button>
+          {/if}
+        {/if}
+      {/if}
+      {#if !$statisticsEnabled$}
+        <p class="hook-hint">{$t$('hook.statisticsOff')}</p>
+      {/if}
+    </PointBox>
+    <PomodoroBox
+      bind:this={pomodoro}
+      {now}
+      {paused}
+      bind:timer={pomodoroTimer}
+      onpause={(pause) => {
+        if (pause !== paused) togglePause();
+      }}
+      onnotice={(text) => notify(text, false)}
+    />
+  </div>
+</ReaderSheet>
+
+{#if sheet === 'more'}
+  <ReaderSheet title="More" on:close={() => (sheet = undefined)}>
+    <ul class="hook-more">
+      <li>
+        <button
+          type="button"
+          onclick={() => {
+            sheet = undefined;
+            pasteButton();
+          }}
+        >
+          {$t$('hook.paste')}
+        </button>
+      </li>
+      <li>
+        <button type="button" onclick={clearLines} disabled={!lines.length}>
+          {$t$('hook.clear')}
+        </button>
+      </li>
+      <li><button type="button" onclick={() => (sheet = 'notes')}>Notes</button></li>
+      <li><button type="button" onclick={() => (sheet = 'settings')}>Settings</button></li>
+    </ul>
+    <p class="hook-hint">{$t$('hook.subtitle')}</p>
+  </ReaderSheet>
+{/if}
+
+{#if sheet === 'settings'}
+  <ReaderSheet title="Settings" on:close={() => (sheet = undefined)}>
     <HookSettings
       native={!!nativeId && !launchOnly}
       perGame={!!nativeId}
@@ -1634,8 +1652,8 @@
   </ReaderSheet>
 {/if}
 
-{#if showNotes}
-  <ReaderSheet title="Notes" on:close={() => (showNotes = false)}>
+{#if sheet === 'notes'}
+  <ReaderSheet title="Notes" on:close={() => (sheet = undefined)}>
     <textarea
       class="app-input hook-notes"
       aria-label="Notes"
@@ -1647,57 +1665,115 @@
 {/if}
 
 <style>
+  /* The bar and the lines fill the screen under the fixed header: only the lines scroll. */
   .hook {
+    --hook-gutter: max(1rem, (100% - 60rem) / 2);
+
     display: flex;
-    max-width: 60rem;
+    height: 100vh;
+    height: 100dvh;
     flex-direction: column;
-    gap: 1.5rem;
-    margin: 0 auto;
-    padding: 1.5rem 1rem 4rem;
+    padding-top: 4rem;
   }
 
-  .hook-head {
+  @media (min-width: 1280px) {
+    .hook {
+      padding-top: 3.25rem;
+    }
+  }
+
+  /* The bottom tab bar too (app.scss) */
+  @media (max-width: 639px) {
+    .hook {
+      height: calc(100vh - 3.5rem - env(safe-area-inset-bottom));
+      height: calc(100dvh - 3.5rem - env(safe-area-inset-bottom));
+    }
+  }
+
+  .hook-source {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 12rem;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.75rem;
+  }
+
+  .hook-game {
+    max-width: 100%;
+    overflow: hidden;
+    font-weight: 700;
+    text-decoration: underline;
+    text-decoration-color: var(--border-color);
+    text-overflow: ellipsis;
+    text-underline-offset: 0.3em;
+    white-space: nowrap;
+  }
+
+  .hook-game:hover,
+  .hook-figures:hover {
+    text-decoration: underline;
+    text-decoration-color: currentcolor;
+    text-underline-offset: 0.3em;
+  }
+
+  .hook-status {
+    color: var(--app-muted-fg);
+    font-size: var(--type-small);
+  }
+
+  .hook-status-on {
+    color: var(--accent-color);
+  }
+
+  .hook-figures {
+    display: flex;
+    min-height: var(--app-control-height);
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 1rem;
+    font-size: var(--type-small);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .hook-stopped {
+    color: var(--app-muted-fg);
+  }
+
+  @media (max-width: 639px) {
+    .hook-source {
+      flex-basis: calc(100% - 11rem);
+    }
+
+    .hook-figures {
+      flex: 1;
+      gap: 0 0.75rem;
+      order: 1;
+    }
+  }
+
+  .hook-notice {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 0.75rem 1.5rem;
+    align-items: center;
+    gap: 0.25rem 1rem;
+    padding: 0.5rem var(--hook-gutter);
+    border-bottom: 1px solid var(--border-color);
+    background: var(--surface-color);
+    font-size: var(--type-small);
   }
 
-  .hook-head-actions {
-    display: flex;
-    gap: 0.5rem;
-  }
-
-  .hook-title {
-    font-size: var(--type-display);
-    font-weight: 400;
-    line-height: 1.2;
-  }
-
-  .hook-subtitle,
   .hook-hint {
     color: var(--app-muted-fg);
     font-size: var(--type-small);
   }
 
-  .hook-top {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1.5rem;
-  }
-
-  @media (min-width: 800px) {
-    .hook-top {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-      align-items: start;
-    }
-  }
-
-  .hook-session-box {
+  .hook-sheet {
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
+    gap: 1.25rem;
+    padding-top: 1rem;
   }
 
   .hook-session {
@@ -1708,18 +1784,6 @@
   .hook-session a {
     color: var(--accent-color);
     text-decoration: underline;
-  }
-
-  .hook-settings {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-  }
-
-  .hook-game {
-    font-size: var(--type-h2);
-    font-weight: 700;
-    overflow-wrap: anywhere;
   }
 
   .hook-field {
@@ -1734,113 +1798,29 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
+    margin-top: 0.75rem;
   }
 
-  .hook-status {
-    margin-right: auto;
-    color: var(--app-muted-fg);
-    font-size: var(--type-small);
+  .hook-more {
+    margin-bottom: 1rem;
   }
 
-  .hook-status-on {
-    color: var(--accent-color);
-    font-weight: 700;
-  }
-
-  .hook-strip {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    margin: 0 -0.5rem;
-    padding: 0.5rem;
-    border-top: 2px solid var(--accent-color);
+  .hook-more li {
     border-bottom: 1px solid var(--border-color);
   }
 
-  .hook-strip .hook-figures {
-    gap: 1rem;
+  .hook-more button {
+    width: 100%;
+    min-height: 2.75rem;
+    text-align: left;
   }
 
-  .hook-strip dd {
-    font-size: var(--type-body);
-    font-weight: 700;
+  .hook-more button:hover:not(:disabled) {
+    color: var(--accent-strong-color);
   }
 
-  .hook-status-line {
-    display: flex;
-    min-width: 0;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 0.5rem;
-    margin-right: auto;
-  }
-
-  .hook-status-line .hook-status {
-    margin-right: 0;
-  }
-
-  .hook-tool {
-    min-width: 0;
-    overflow-wrap: anywhere;
-    color: var(--app-muted-fg);
-    font-size: var(--type-small);
-  }
-
-  @media (min-width: 640px) {
-    .hook-strip,
-    .hook-phone-only {
-      display: none;
-    }
-  }
-
-  @media (max-width: 639px) {
-    .hook-session-box,
-    .hook-subtitle {
-      display: none;
-    }
-
-    .hook {
-      gap: 1rem;
-      padding-top: 1rem;
-    }
-
-    .hook-title {
-      font-size: var(--type-h1);
-    }
-
-    .hook-top {
-      gap: 1rem;
-    }
-  }
-
-  .hook-stats {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem 1rem;
-    margin: 0.75rem -0.5rem 0;
-    padding: 0.5rem;
-    border-top: 1px solid var(--border-color);
-  }
-
-  .hook-figures {
-    display: flex;
-    flex: 1;
-    gap: 1.25rem;
-    margin: 0;
-  }
-
-  .hook-figures dt {
-    color: var(--app-muted-fg);
-    font-size: var(--type-label);
-    font-weight: 700;
-  }
-
-  .hook-figures dd {
-    margin: 0;
-    font-size: var(--type-h2);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+  .hook-more button:disabled {
+    opacity: 0.5;
   }
 
   .hook-notes {

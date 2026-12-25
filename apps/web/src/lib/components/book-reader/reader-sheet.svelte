@@ -10,20 +10,24 @@
    * bar on larger screens. Not part of upstream.
    */
   export let title: string;
+  /** False: closed but still mounted, for contents that go on working (/hook's pomodoro) */
+  export let open = true;
 
   const dispatch = createEventDispatcher<{ close: void }>();
 </script>
 
-<svelte:window on:keydown={(event) => event.key === 'Escape' && dispatch('close')} />
+<svelte:window on:keydown={(event) => open && event.key === 'Escape' && dispatch('close')} />
 
-<div class="sheet-scrim" aria-hidden="true" on:click={() => dispatch('close')} />
+<div class="sheet-scrim" hidden={!open} aria-hidden="true" on:click={() => dispatch('close')} />
 <div
   class="sheet writing-horizontal-tb"
   role="dialog"
+  hidden={!open}
   aria-label={title}
   use:sheetDrag={{
     handles: '.sheet-grabber, .sheet-head',
     fullClass: 'sheet-full',
+    open,
     close: () => dispatch('close')
   }}
 >

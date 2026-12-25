@@ -38,6 +38,7 @@ import {
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openGame } from './hook-page.mjs';
 
 const desktop = join(import.meta.dirname, '..');
 const { _electron } = createRequire(join(desktop, '../web/package.json'))('playwright');
@@ -203,6 +204,7 @@ try {
     },
     60_000
   );
+  await openGame(page);
   await caption.first().click();
   const lineCount = () => page.locator('.hook-text li').count();
   /** A click at (x, y) gives /hook a new line: the game got it. */

@@ -78,6 +78,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
+import { clearLines, closeSheet, openGame, startGame } from './hook-page.mjs';
 
 const desktop = join(import.meta.dirname, '..');
 // Playwright is the web app's (browser tests); no copy of it here.
@@ -493,6 +494,7 @@ try {
   await page.getByRole('button', { name: 'Choose folder…' }).click();
   await page.getByRole('button', { name: 'Link and play' }).click();
   const drawText = page.locator('.nt-row', { hasText: 'DrawTextW' });
+  await openGame(page);
   await drawText.waitFor();
   // Wine runs the game: pgrep exits non-zero (throws) without a testvn.exe process.
   execFileSync('pgrep', ['-f', 'testvn.exe']);
@@ -509,8 +511,8 @@ try {
     fail(`hook not saved: ${saved.nativeHook}`);
   // The library's open rewrites the record (prepareBookForReading): its sync folder from here on.
   await useSyncFolder(page);
-  await page.getByRole('button', { name: 'Start the game' }).click();
-  await page.locator('.nt-row').first().waitFor();
+  await startGame(page);
+  await page.locator('.nt-row').first().waitFor({ state: 'attached' });
   await page.getByText('The game has closed.').waitFor();
 
   step('Closed: its saves are in vnsaves.json under VNBox’s names');
@@ -558,14 +560,14 @@ try {
   renameSync(gameDir, moved);
   await pickFolder(moved);
   // The same line again would count as a repeat of the last one.
-  await page.getByRole('button', { name: 'Clear lines' }).click();
-  await page.getByRole('button', { name: 'Start the game' }).click();
+  await clearLines(page);
+  await startGame(page);
   await page.getByText(/isn’t at .*Test VN any more/).waitFor();
   await page.getByRole('button', { name: 'Choose folder…' }).click();
   if (!(await page.locator('.ng-program input').first().isChecked()))
     fail('the record’s program isn’t pre-selected');
   await page.getByRole('button', { name: 'Link and play' }).click();
-  await page.locator('.nt-row').first().waitFor();
+  await page.locator('.nt-row').first().waitFor({ state: 'attached' });
   // Read before the game's own save (its 5th line).
   for (const [file, text] of [
     [join(user, 'AppData/Roaming/TestVN/save1.dat'), 'from VNBox\n'],
@@ -576,6 +578,7 @@ try {
   }
   for (const file of [join(user, startup), join(moved, 'd3d9.dll')])
     if (existsSync(file)) fail(`a blocked name was written: ${file}`);
+  await openGame(page);
   await page.locator('.nt-row.nt-current', { hasText: 'DrawTextW' }).waitFor();
   await page
     .locator('.hook-text li', { hasText: '何でも薄暗いじめじめした所で泣いていた。' })
@@ -588,14 +591,15 @@ try {
 
   step('/hook left while the game runs: its saves still go up when it closes');
   const pushedAt = JSON.parse(await vnsaves(page))[appData].modified;
-  await page.getByRole('button', { name: 'Start the game' }).click();
+  await startGame(page);
   await page.getByText('Playing.').waitFor();
   // The app's own link: page.goto would load in full, which a real click in the app doesn't.
+  await closeSheet(page);
   await page.locator('a[href$="/manage"]').first().click();
   await page.waitForURL(/\/manage/);
   await syncedSave(page, appData, pushedAt);
   await page.goBack();
-  await page.locator('.nt-row').first().waitFor();
+  await page.locator('.nt-row').first().waitFor({ state: 'attached' });
   await page.getByText('The game has closed.').waitFor();
 
   step('Closed on /v, after a full page load: its saves go up with no next start');
@@ -638,7 +642,7 @@ try {
       return real.apply(this, args);
     };
   });
-  await page.getByRole('button', { name: 'Start the game' }).click();
+  await startGame(page);
   await page.getByText('Playing.').waitFor();
   await page.getByText('The game has closed.').waitFor();
   await new Promise((resolve) => setTimeout(resolve, 3000));
@@ -656,7 +660,7 @@ try {
     proto.createWritable = () => Promise.reject(new Error('E2E: no writing'));
     globalThis.restoreWrites = () => (proto.createWritable = real);
   });
-  await page.getByRole('button', { name: 'Start the game' }).click();
+  await startGame(page);
   await page.getByText('Playing.').waitFor();
   await page.getByText('The game has closed.').waitFor();
   for (let tries = 0; !warnings.some((text) => text.includes('save sync failed')); tries += 1) {
@@ -667,7 +671,7 @@ try {
   if (JSON.parse(await vnsaves(page))[appData].modified > failedAt)
     fail('the push that should fail went through: this step tests nothing');
   await page.evaluate(() => globalThis.restoreWrites());
-  await page.getByRole('button', { name: 'Start the game' }).click();
+  await startGame(page);
   await syncedSave(page, appData, failedAt);
   await page.getByText('The game has closed.').waitFor();
   await removeBook(page, otherVn);
@@ -675,8 +679,8 @@ try {
   step('Saves over the 20 MB cap: nothing pushed, the page says so');
   writeFileSync(join(user, 'AppData/Roaming/TestVN/big.dat'), Buffer.alloc(21 * 1024 * 1024));
   const before = await vnsaves(page);
-  await page.getByRole('button', { name: 'Start the game' }).click();
-  await page.locator('.nt-row').first().waitFor();
+  await startGame(page);
+  await page.locator('.nt-row').first().waitFor({ state: 'attached' });
   await page.getByText('The game has closed.').waitFor();
   await page.getByText(/over the .* that sync\. They stay on this computer\./).waitFor();
   if ((await vnsaves(page)) !== before) fail('saves over the cap were pushed');
@@ -692,7 +696,8 @@ try {
     ['--raw', '--format=s16le', '--rate=24000', '--channels=1', join(pulseDir, 'other.raw')],
     { env: pulseEnv, stdio: 'ignore' }
   );
-  await page.getByRole('button', { name: 'Start the game' }).click();
+  await startGame(page);
+  await openGame(page);
   await page.locator('.nt-row', { hasText: 'DrawTextExW' }).click();
   manageGameWindows();
   // testvn.c: step 8's caption, background and pilot tone.
@@ -714,6 +719,7 @@ try {
   const stepHz = (step) => 4000 + 150 * step;
   await page.locator('.hook-text li', { hasText: mined }).waitFor();
   await page.getByText('The game has closed.').waitFor();
+  await openGame(page);
   await page.getByText('Anki clips record this game’s sound.').waitFor();
   anki.notes.push({
     noteId: Date.now(),
@@ -780,10 +786,11 @@ try {
   );
   writeFileSync(join(moved, 'hidden.txt'), '');
   rmSync(join(moved, 'hookaddr.txt'), { force: true });
-  await page.getByRole('button', { name: 'Clear lines' }).click();
-  await page.getByRole('button', { name: 'Start the game' }).click();
+  await clearLines(page);
+  await startGame(page);
   await page.getByText('Playing.').waitFor();
   const code = `HQ4@${readFileSync(join(moved, 'hookaddr.txt'), 'utf8')}:testvn.exe`;
+  await openGame(page);
   await page.getByRole('button', { name: 'Add hook code…' }).click();
   // Main refuses a second command on the same line.
   await page.locator('.nt-code input').fill(`${code}\u2028insert HS0@0:x.dll`);
@@ -798,8 +805,9 @@ try {
   const withCode = JSON.parse((await record(page)).elementHtml.replace('<!--ttu-vn-->', ''));
   if (!/^HQ4@/.test(withCode.nativeHook?.hookcode ?? ''))
     fail(`hook code not saved: ${JSON.stringify(withCode.nativeHook)}`);
-  await page.getByRole('button', { name: 'Clear lines' }).click();
-  await page.getByRole('button', { name: 'Start the game' }).click();
+  await clearLines(page);
+  await startGame(page);
+  await openGame(page);
   await page.locator('.nt-row.nt-current', { hasText: /場面の台詞です/ }).waitFor();
   await gameLine.first().waitFor();
   await page.getByText('The game has closed.').waitFor();
@@ -810,11 +818,12 @@ try {
   const viaLauncher = join(games, 'Test VN launcher');
   renameSync(moved, viaLauncher);
   await pickFolder(viaLauncher);
-  await page.getByRole('button', { name: 'Clear lines' }).click();
-  await page.getByRole('button', { name: 'Start the game' }).click();
+  await clearLines(page);
+  await startGame(page);
   await page.getByRole('button', { name: 'Choose folder…' }).click();
   await page.locator('.ng-program', { hasText: 'launcher.exe' }).click();
   await page.getByRole('button', { name: 'Link and play' }).click();
+  await openGame(page);
   await page.locator('.nt-row', { hasText: 'DrawTextExW' }).click();
   await gameLine.first().waitFor();
   await page.getByText('The game has closed.').waitFor();
@@ -826,8 +835,9 @@ try {
     for (const socket of sockets)
       socket.write(Buffer.concat([Buffer.from([0x81, body.length]), body]));
   };
+  await openGame(page);
   await page.getByLabel('Launch only (I hook with my own tool)').check();
-  await page.getByRole('button', { name: 'Start the game' }).click();
+  await startGame(page);
   await page.getByText('Playing: lines come from your own text hook.').waitFor();
   for (let tries = 0; !sockets.length; tries += 1) {
     if (tries > 40) fail('/hook didn’t connect to the WebSocket');
@@ -851,6 +861,7 @@ try {
     () => JSON.parse(localStorage.getItem('hookLines') ?? '[]').at(-1)?.seq
   );
   if (!Number.isInteger(socketSeq)) fail(`the WebSocket line has no Anki number: ${socketSeq}`);
+  await openGame(page);
   await page.getByLabel('Launch only (I hook with my own tool)').uncheck();
 
   step('Attach: a game started outside the app, picked from the list, is hooked');
@@ -867,9 +878,11 @@ try {
     stdio: 'ignore'
   });
   await new Promise((resolve) => setTimeout(resolve, 3000));
-  await page.getByRole('button', { name: 'Clear lines' }).click();
+  await clearLines(page);
+  await openGame(page);
   await page.getByRole('button', { name: 'Attach to running game…' }).click();
   await page.locator('.so-row', { hasText: 'testvn.exe' }).click();
+  await openGame(page);
   await page.locator('.nt-row', { hasText: 'DrawTextExW' }).click();
   await gameLine.first().waitFor();
   await page.getByText('The game has closed.').waitFor();
@@ -905,8 +918,8 @@ try {
     mkdirSync(join(wineUser, saves), { recursive: true });
     writeFileSync(join(wineUser, saves, 'kept.dat'), 'newer, in Wine\n');
     await page.evaluate((folder) => window.chimiDesktop.games.runner(folder, 'wine'), saved.folder);
-    await page.getByRole('button', { name: 'Clear lines' }).click();
-    await page.getByRole('button', { name: 'Start the game' }).click();
+    await clearLines(page);
+    await startGame(page);
     // The last run's rows are still listed for a moment: this start's own status, then its game.
     await page.getByText('Playing.').waitFor();
     const read = (name) => readFileSync(join(wineUser, saves, name), 'utf8');
