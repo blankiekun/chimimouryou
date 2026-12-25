@@ -37,7 +37,9 @@ site's CSP holds) at the commit Yomitan pins (`12aff5e3550954d7d3a98a5917ff7d579
   canvas rendering) and no parent-worker messaging; the app's worker does the schema upgrades.
 - `dictionary/dictionary-importer.js`: `@zip.js/zip.js` from npm without its own workers; the
   compiled ajv schemas (a build-time bundle) are replaced by shape checks (index is an object,
-  every bank an array of rows); `compareRevisions` copied in from `dictionary-data-util.js`.
+  every bank an array of rows); `compareRevisions` copied in from `dictionary-data-util.js`; an image,
+  entry or definition that can't be read is left out and reported, where Yomitan drops the whole
+  dictionary, and an empty `styles.css` is accepted.
 - `data/options-util.js`: the schema is bundled instead of fetched; `load`/`save`
   (`chrome.storage`) removed, as the app stores the options itself; the Anki field template
   patches and the welcome page in the upgrades are skipped (custom field templates from older

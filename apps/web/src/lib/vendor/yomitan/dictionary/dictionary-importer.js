@@ -75,6 +75,35 @@ export class DictionaryImporter {
         this._onProgress = typeof onProgress === 'function' ? onProgress : () => {};
         /** @type {import('dictionary-importer').ProgressData} */
         this._progressData = this._createProgressData();
+        // chimimouryou: what this import left out, instead of failing on it.
+        /** @type {Set<string>} */
+        this._badImages = new Set();
+        /** @type {Map<string, number>} */
+        this._badEntries = new Map();
+    }
+
+    /**
+     * chimimouryou: one line for the images and one per file of entries left out.
+     * @returns {Error[]}
+     */
+    _getLeftOutErrors() {
+        const errors = [];
+        const images = [...this._badImages];
+        if (images.length > 0) {
+            const named = images.slice(0, 5).join(', ') + (images.length > 5 ? ', …' : '');
+            errors.push(new Error(`Imported without ${images.length} ${images.length === 1 ? 'image' : 'images'} that couldn't be loaded: ${named}`));
+        }
+        for (const [file, count] of this._badEntries) {
+            errors.push(new Error(`Imported without ${count} ${count === 1 ? 'entry or definition' : 'entries or definitions'} that couldn't be read in '${file}'`));
+        }
+        return errors;
+    }
+
+    /**
+     * @param {string} file
+     */
+    _addBadEntry(file) {
+        this._badEntries.set(file, (this._badEntries.get(file) ?? 0) + 1);
     }
 
     /**
@@ -123,6 +152,8 @@ export class DictionaryImporter {
         };
 
         this._progressReset();
+        this._badImages.clear();
+        this._badEntries.clear();
 
         // chimimouryou: this already runs in a worker, so zip.js inflates in place.
         configure({useWebWorkers: false});
@@ -217,12 +248,16 @@ export class DictionaryImporter {
                 // Extended data support
                 for (let i = 0, ii = termList.length; i < ii; ++i) {
                     const entry = termList[i];
-                    const glossaryList = entry.glossary;
-                    for (let j = 0, jj = glossaryList.length; j < jj; ++j) {
-                        const glossary = glossaryList[j];
-                        if (typeof glossary !== 'object' || glossary === null || Array.isArray(glossary)) { continue; }
-                        glossaryList[j] = this._formatDictionaryTermGlossaryObject(glossary, entry, requirements);
-                    }
+                    // chimimouryou: a definition of an unknown kind is left out, not the dictionary.
+                    entry.glossary = entry.glossary.flatMap((glossary) => {
+                        if (typeof glossary !== 'object' || glossary === null || Array.isArray(glossary)) { return [glossary]; }
+                        try {
+                            return [this._formatDictionaryTermGlossaryObject(glossary, entry, requirements)];
+                        } catch (e) {
+                            this._addBadEntry(termFile.filename);
+                            return [];
+                        }
+                    });
                 }
 
                 const alreadyAddedRequirements = requirements.filter((x) => { return uniqueMediaPaths.has(x.source.path); });
@@ -319,13 +354,7 @@ export class DictionaryImporter {
         let styles = '';
         if (typeof stylesFile !== 'undefined') {
             styles = await this._getData(stylesFile, new TextWriter());
-            const cssErrors = this._validateCss(styles);
-            if (cssErrors.length > 0) {
-                return {
-                    errors: cssErrors,
-                    result: null,
-                };
-            }
+            // chimimouryou: an empty stylesheet is no reason to give up the words, all stored by now.
         }
 
         summaryDetails = {prefixWildcardsSupported, counts, styles, yomitanVersion, importSuccess};
@@ -335,7 +364,7 @@ export class DictionaryImporter {
 
         this._progress();
 
-        return {result: summary, errors};
+        return {result: summary, errors: [...errors, ...this._getLeftOutErrors()]};
     }
 
     /**
@@ -533,14 +562,6 @@ export class DictionaryImporter {
     }
 
     /**
-     * @param {string} css
-     * @returns {Error[]}
-     */
-    _validateCss(css) {
-        return css ? [] : [new Error('No styles found')];
-    }
-
-    /**
      * @param {import('dictionary-data').TermGlossaryText|import('dictionary-data').TermGlossaryImage|import('dictionary-data').TermGlossaryStructuredContent} data
      * @param {import('dictionary-database').DatabaseTermEntry} entry
      * @param {import('dictionary-importer').ImportRequirement[]} requirements
@@ -688,7 +709,23 @@ export class DictionaryImporter {
      * @param {import('dictionary-database').DatabaseTermEntry} entry
      */
     async _resolveDictionaryTermGlossaryImage(context, target, source, entry) {
-        await this._createImageData(context, target, source, entry);
+        try {
+            await this._createImageData(context, target, source, entry);
+        } catch (e) {
+            // chimimouryou: the words go on without the image, as in _resolveStructuredContentImage.
+            this._badImages.add(source.path);
+            for (const key of Object.keys(target)) { delete target[key]; }
+            Object.assign(target, {type: 'structured-content', content: this._getMissingImageText(source)});
+        }
+    }
+
+    /**
+     * chimimouryou: 〓 is what Japanese print sets for a character it doesn't have.
+     * @param {import('structured-content').ImageElementBase} source
+     * @returns {string}
+     */
+    _getMissingImageText({alt, title, description}) {
+        return alt || title || description || '〓';
     }
 
     /**
@@ -704,7 +741,14 @@ export class DictionaryImporter {
             borderRadius,
             sizeUnits,
         } = source;
-        await this._createImageData(context, target, source, entry);
+        try {
+            await this._createImageData(context, target, source, entry);
+        } catch (e) {
+            this._badImages.add(source.path);
+            for (const key of Object.keys(target)) { delete target[key]; }
+            Object.assign(target, {tag: 'span', content: this._getMissingImageText(source)});
+            return;
+        }
         if (typeof verticalAlign === 'string') { target.verticalAlign = verticalAlign; }
         if (typeof border === 'string') { target.border = border; }
         if (typeof borderRadius === 'string') { target.borderRadius = borderRadius; }
@@ -953,7 +997,12 @@ export class DictionaryImporter {
 
             if (Array.isArray(entries)) {
                 for (const entry of /** @type {TEntry[]} */ (entries)) {
-                    results.push(convertEntry(entry, dictionaryTitle));
+                    // chimimouryou: a malformed row is left out, not the dictionary.
+                    try {
+                        results.push(convertEntry(entry, dictionaryTitle));
+                    } catch (e) {
+                        this._addBadEntry(file.filename);
+                    }
                 }
             }
         }
