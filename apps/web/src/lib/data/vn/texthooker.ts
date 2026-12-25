@@ -93,6 +93,14 @@ export const hookPomodoro$ = writableObjectLocalStorageSubject<PomodoroLengths>(
   }
 );
 
+export interface PomodoroTimer {
+  phase: 'off' | 'focus' | 'break' | 'long';
+  /** When the phase ends; undefined while a focus is paused, with `left` ms to go */
+  endsAt?: number;
+  left: number;
+  focusesDone: number;
+}
+
 export const minAutoPause = 5;
 export const maxAutoPause = 3600;
 
@@ -341,6 +349,47 @@ export function saveLines(lines: HookLine[]) {
     window.localStorage.setItem(linesKey, JSON.stringify(lines.slice(-maxLines)));
   } catch {
     // Storage full or blocked: the lines stay on the page
+  }
+}
+
+/** /hook's session, kept while another page is open (Settings, the library) or it reloads */
+export interface HookSession {
+  characters: number;
+  seconds: number;
+  /** The newest line's characters, not timed yet */
+  untimed: number;
+  lines: number;
+  paused: boolean;
+  /** The last line counted, and the seconds spent on it when the page was left */
+  last?: Pick<HookLine, 'text' | 'at'>;
+  onLine: number;
+  undo: HookUndo[];
+  pomodoro: PomodoroTimer;
+}
+
+const sessionKey = (game: string) => `hookSession:${game}`;
+/** Away longer than this, the next visit is a new session. */
+const maxAway = 3 * 60 * 60_000;
+
+/** sessionStorage: gone with the tab or the app's window. */
+export function keepSession(game: string, session: HookSession) {
+  try {
+    window.sessionStorage.setItem(
+      sessionKey(game),
+      JSON.stringify({ ...session, leftAt: Date.now() })
+    );
+  } catch {
+    // Storage full or blocked: the next visit starts a new session
+  }
+}
+
+export function keptSession(game: string): HookSession | undefined {
+  try {
+    const kept = JSON.parse(window.sessionStorage.getItem(sessionKey(game)) ?? 'null');
+
+    return kept && Date.now() - kept.leftAt < maxAway ? kept : undefined;
+  } catch {
+    return undefined;
   }
 }
 

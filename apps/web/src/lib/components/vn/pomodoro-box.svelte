@@ -9,7 +9,8 @@
     clock,
     hookPomodoro$,
     hookPomodoroSound$,
-    type PomodoroLengths
+    type PomodoroLengths,
+    type PomodoroTimer
   } from '$lib/data/vn/texthooker';
   import { onDestroy, untrack } from 'svelte';
 
@@ -17,16 +18,13 @@
     /** The page's clock, a tick a second */
     now: number;
     paused: boolean;
+    /** The page's, which keeps it while another page is open: its clock runs on meanwhile */
+    timer: PomodoroTimer;
     onpause: (paused: boolean) => void;
     onnotice: (text: string) => void;
   }
 
-  let { now, paused, onpause, onnotice }: Props = $props();
-  let phase = $state<'off' | 'focus' | 'break' | 'long'>('off');
-  /** When the phase ends; undefined while a focus is paused, with `left` ms to go */
-  let endsAt = $state<number>();
-  let left = $state(0);
-  let focusesDone = $state(0);
+  let { now, paused, timer = $bindable(), onpause, onnotice }: Props = $props();
   let editing = $state(false);
   let audio: AudioContext | undefined;
 
@@ -39,14 +37,16 @@
     { key: 'every', label: 'Focuses until a long break', max: 20 }
   ];
   const remaining = $derived(
-    phase === 'off'
+    timer.phase === 'off'
       ? lengths.focus * 60
-      : Math.ceil((endsAt === undefined ? left : Math.max(0, endsAt - now)) / 1000)
+      : Math.ceil(
+          (timer.endsAt === undefined ? timer.left : Math.max(0, timer.endsAt - now)) / 1000
+        )
   );
 
   function begin(next: 'focus' | 'break' | 'long') {
-    phase = next;
-    endsAt = Date.now() + lengths[next] * 60_000;
+    timer.phase = next;
+    timer.endsAt = Date.now() + lengths[next] * 60_000;
     onpause(next !== 'focus');
   }
 
@@ -81,29 +81,36 @@
     chime(true);
   }
 
+  // A timer kept from before the page was left needs its sound again.
+  const running = $derived(timer.phase !== 'off');
+
+  $effect(() => {
+    if (running) untrack(readySound);
+  });
+
   onDestroy(() => audio?.close());
 
   function start() {
     readySound();
-    focusesDone = 0;
+    timer.focusesDone = 0;
     begin('focus');
   }
 
   function stop() {
-    const onBreak = phase === 'break' || phase === 'long';
+    const onBreak = timer.phase === 'break' || timer.phase === 'long';
 
-    phase = 'off';
-    endsAt = undefined;
+    timer.phase = 'off';
+    timer.endsAt = undefined;
     if (onBreak) onpause(false);
   }
 
   function advance() {
-    if (phase !== 'focus') {
+    if (timer.phase !== 'focus') {
       begin('focus');
       return;
     }
-    focusesDone += 1;
-    begin(focusesDone % lengths.every ? 'break' : 'long');
+    timer.focusesDone += 1;
+    begin(timer.focusesDone % lengths.every ? 'break' : 'long');
   }
 
   /**
@@ -111,13 +118,13 @@
    * clock down to once a minute behind a game.
    */
   export function check() {
-    if (phase === 'off' || endsAt === undefined || Date.now() < endsAt) return;
+    if (timer.phase === 'off' || timer.endsAt === undefined || Date.now() < timer.endsAt) return;
     advance();
-    chime(phase === 'focus');
+    chime(timer.phase === 'focus');
     onnotice(
-      phase === 'focus'
+      timer.phase === 'focus'
         ? 'Break over: the session goes on.'
-        : `Time for a ${phase === 'long' ? 'long break' : 'break'} (${lengths[phase as 'break' | 'long']} min): the session is paused.`
+        : `Time for a ${timer.phase === 'long' ? 'long break' : 'break'} (${lengths[timer.phase as 'break' | 'long']} min): the session is paused.`
     );
   }
 
@@ -131,12 +138,12 @@
     const isPaused = paused;
 
     untrack(() => {
-      if (phase === 'focus') {
-        if (isPaused && endsAt !== undefined) {
-          left = Math.max(0, endsAt - Date.now());
-          endsAt = undefined;
-        } else if (!isPaused && endsAt === undefined) endsAt = Date.now() + left;
-      } else if (phase !== 'off' && !isPaused) begin('focus');
+      if (timer.phase === 'focus') {
+        if (isPaused && timer.endsAt !== undefined) {
+          timer.left = Math.max(0, timer.endsAt - Date.now());
+          timer.endsAt = undefined;
+        } else if (!isPaused && timer.endsAt === undefined) timer.endsAt = Date.now() + timer.left;
+      } else if (timer.phase !== 'off' && !isPaused) begin('focus');
     });
   });
 
@@ -150,16 +157,16 @@
 
 <PointBox label="Pomodoro" figure={clock(remaining)}>
   <p class="pomodoro-note" role="status">
-    {labels[phase]}{phase === 'focus' && paused ? ', paused' : ''}{phase === 'off'
+    {labels[timer.phase]}{timer.phase === 'focus' && paused ? ', paused' : ''}{timer.phase === 'off'
       ? ''
-      : ` · ${focusesDone} done`}
+      : ` · ${timer.focusesDone} done`}
   </p>
   <div class="pomodoro-row">
-    {#if phase === 'off'}
+    {#if timer.phase === 'off'}
       <button type="button" class="app-button app-button-primary" onclick={start}>Start</button>
     {:else}
       <button type="button" class="app-button" onclick={advance}>
-        {phase === 'focus' ? 'Take the break now' : 'End the break'}
+        {timer.phase === 'focus' ? 'Take the break now' : 'End the break'}
       </button>
       <button type="button" class="app-button app-button-quiet" onclick={stop}>Stop</button>
     {/if}
@@ -196,7 +203,7 @@
       />
       Play a sound when a focus or break ends
     </label>
-    {#if phase !== 'off'}
+    {#if timer.phase !== 'off'}
       <p class="pomodoro-note">A change counts from the next focus or break.</p>
     {/if}
   {/if}

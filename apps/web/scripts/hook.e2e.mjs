@@ -13,12 +13,14 @@
 //
 // It fails when: tool lines don't reach the list or the immersion log; a repeat is counted;
 // Pause lets a line into the log or the session, or doesn't show it; Resume doesn't count again;
+// the session or the pomodoro is lost by opening Settings or reloading, or counts the time away;
+// New session doesn't start from 0;
 // Select → Delete, Edit or Copy acts on the wrong lines, or Undo doesn't put them back in order;
 // a replace rule doesn't clean a tool's line; the second address isn't listened to; Newest first
 // doesn't put the newest on top; a preset doesn't bring its settings back; notes don't survive
 // a reload; Connect shows while connected; /v's Hooks sheet doesn't show the cleanup or doesn't save a filter on the game.
 
-/* global console, indexedDB, navigator, process, setTimeout -- Node, and the page inside page.evaluate */
+/* global console, document, indexedDB, navigator, process, setTimeout -- Node, and the page inside page.evaluate */
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -114,7 +116,7 @@ async function run(name, options) {
     await page.waitForTimeout(500);
     expect((await loggedCharacters(page)) === 14, `${name}: a paused line was logged`);
     expect(
-      (await page.locator('.point-box-figure').innerText()).startsWith('14'),
+      (await page.locator('.point-box-figure').first().innerText()).startsWith('14'),
       `${name}: a paused line counted in the session`
     );
     await shot('paused');
@@ -122,13 +124,75 @@ async function run(name, options) {
     await send(tool1, '何でも薄暗いじめじめした所で');
     await waitFor(async () => (await loggedCharacters(page)) === 28, `${name}: Resume counts`);
 
+    step(`${name}: the session and the pomodoro outlast Settings and a reload`);
+    // Phones have the strip only: no pomodoro, no New session.
+    const box = await page.locator('.hook-session-box').isVisible();
+
+    if (box) {
+      await page.getByRole('button', { name: 'Start', exact: true }).click();
+      await page.getByRole('status').filter({ hasText: 'Focus · 0 done' }).waitFor();
+    }
+    // Characters, then seconds of reading and of the pomodoro left.
+    const session = () =>
+      page.evaluate(() => {
+        const [characters, left] = [...document.querySelectorAll('.point-box-figure')].map(
+          (figure) => figure.textContent.trim()
+        );
+        const seconds = (text) => text.split(':').reduce((sum, part) => sum * 60 + +part, 0);
+
+        return {
+          characters: parseInt(characters, 10),
+          time: seconds(document.querySelector('.hook-stats dd').textContent),
+          left: seconds(left)
+        };
+      });
+    const connected = page.getByRole('status').filter({ hasText: /^Connected$/ });
+    const away = 6;
+
+    await page.waitForTimeout(2000);
+    for (const [what, leave] of [
+      [
+        'Settings',
+        async () => {
+          await page.locator('a[href$="/settings"]:visible').first().click();
+          await page.waitForURL(/\/settings/);
+          await page.waitForTimeout(away * 1000);
+          await page.goBack();
+        }
+      ],
+      ['a reload', () => page.reload()]
+    ]) {
+      const before = await session();
+
+      await leave();
+      await connected.waitFor();
+      await waitFor(async () => (await session()).characters === 28, `${name}: ${what} lost it`);
+      await page.waitForTimeout(1100);
+
+      const after = await session();
+
+      expect(
+        after.time >= before.time && (what !== 'Settings' || after.time < before.time + away),
+        `${name}: time ${before.time} s, ${after.time} s after ${what}`
+      );
+      expect(
+        !box || (after.left < before.left && after.left > before.left - 60),
+        `${name}: pomodoro ${before.left} s left, ${after.left} s after ${what}`
+      );
+    }
+    await shot('kept');
+    if (box) {
+      await page.getByRole('button', { name: 'New session' }).click();
+      expect((await session()).characters === 0, `${name}: New session kept the count`);
+    }
+
     step(`${name}: Select, Copy, Edit, Delete and Undo`);
     await page.getByRole('button', { name: 'Select', exact: true }).click();
     await page.locator('.hook-text li', { hasText: '名前は' }).click();
     await page.locator('.hook-text li', { hasText: 'どこで' }).click();
     await page.getByRole('button', { name: 'Copy' }).click();
     expect(
-      (await page.evaluate(() => navigator.clipboard.readText())) ===
+      (await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n') ===
         '名前はまだ無い。\nどこで生れたかとんと見当がつかぬ。',
       `${name}: Copy copied the wrong text`
     );
@@ -154,7 +218,7 @@ async function run(name, options) {
     expect((await loggedCharacters(page)) === 28, `${name}: an edit or delete changed the log`);
 
     step(`${name}: Settings: replace rule, second tool, Newest first, preset`);
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Settings' }).first().click();
     const sheet = page.getByRole('dialog', { name: 'Settings' });
     // Brought into view first: Playwright's own scrolling stalls inside the fixed sheet on phones.
     const reveal = async (locator) => {
@@ -190,7 +254,7 @@ async function run(name, options) {
     await shot('lines');
 
     step(`${name}: a preset brings its settings back; notes survive a reload`);
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Settings' }).first().click();
     await (await switchFor('Newest line first')).click();
     await (await reveal(sheet.getByRole('button', { name: 'Load' }))).click();
     expect(
