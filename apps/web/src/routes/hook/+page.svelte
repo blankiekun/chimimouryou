@@ -46,6 +46,8 @@
     hookSocketUrl$,
     hookSocketUrl2$,
     hookTitle$,
+    keepSession,
+    keptSession,
     lineCount,
     loadLines,
     maxLines,
@@ -57,7 +59,8 @@
     undoLines,
     type HookLine,
     type HookStatus,
-    type HookUndo
+    type HookUndo,
+    type PomodoroTimer
   } from '$lib/data/vn/texthooker';
   import ReaderSheet from '$lib/components/book-reader/reader-sheet.svelte';
   import HookLines from '$lib/components/vn/hook-lines.svelte';
@@ -148,6 +151,9 @@
   let since = $state(Date.now());
   let now = $state(Date.now());
   let pomodoro = $state<PomodoroBox>();
+  let pomodoroTimer = $state<PomodoroTimer>({ phase: 'off', left: 0, focusesDone: 0 });
+  /** Whose session this is, once the kept one is back: the game played natively, or the WebSocket's */
+  let sessionOf: string | undefined;
   let stats = $state<HTMLElement>();
   let strip = $state<HTMLElement>();
   /** Connected, the address form folds to one line; Change opens it again. */
@@ -186,11 +192,11 @@
 
   const idleSeconds = $derived($hookAutoPause$ ? $hookAutoPauseSeconds$ : Infinity);
   /** Seconds on the last line, 0 when its time isn't counted */
-  const onLine = $derived(
+  const secondsOnLine = (at: number) =>
     !paused && lastCounted && lastCounted.at >= since
-      ? Math.max(0, (now - lastCounted.at) / 1000)
-      : 0
-  );
+      ? Math.max(0, (at - lastCounted.at) / 1000)
+      : 0;
+  const onLine = $derived(secondsOnLine(now));
   /** The running gap since the last line, capped like lineCount: shown, logged with the next line */
   const timer = $derived(sessionSeconds + Math.min(idleSeconds, onLine));
   const autoPaused = $derived(onLine >= idleSeconds);
@@ -1012,6 +1018,54 @@
     if (!paused) since = Date.now();
   }
 
+  /** The page is left or reloaded: the session waits for the next visit. */
+  function leaveSession() {
+    if (!sessionOf) return;
+    keepSession(sessionOf, {
+      characters: sessionCharacters,
+      seconds: sessionSeconds,
+      untimed: untimedCharacters,
+      lines: sessionLines,
+      paused,
+      last: lastCounted && { text: lastCounted.text, at: lastCounted.at },
+      onLine: secondsOnLine(Date.now()),
+      undo,
+      pomodoro: pomodoroTimer
+    });
+  }
+
+  function resumeSession(game: string) {
+    const kept = keptSession(game);
+
+    sessionOf = game;
+    if (!kept) return;
+    sessionCharacters = kept.characters;
+    sessionSeconds = kept.seconds;
+    untimedCharacters = kept.untimed;
+    sessionLines = kept.lines;
+    paused = kept.paused;
+    undo = kept.undo;
+    pomodoroTimer = kept.pomodoro;
+    now = Date.now();
+    if (!kept.last) return;
+    lastCounted = kept.last;
+    // The line's time goes on from where it was: the time away isn't reading.
+    if (kept.onLine) {
+      since = now - kept.onLine * 1000;
+      lastCounted = { ...kept.last, at: since };
+    }
+  }
+
+  /** The session's figures from 0; what was logged and the pomodoro stay. */
+  function newSession() {
+    sessionCharacters = 0;
+    sessionSeconds = 0;
+    untimedCharacters = 0;
+    sessionLines = 0;
+    since = Date.now();
+    reportActivity();
+  }
+
   function addLine(text: string, seq?: number) {
     if (!text) return;
     pomodoro?.check();
@@ -1150,6 +1204,7 @@
       ? games?.onHotkey((action) => action === 'mine' && mineNewest())
       : undefined;
 
+    resumeSession(nativeId ? `native-${nativeId}` : 'socket');
     if (nativeId) startNative().catch((error) => (nativeStatus = error.message));
     else {
       connect();
@@ -1170,6 +1225,7 @@
 
   onDestroy(() => {
     destroyed = true;
+    leaveSession();
     stopListening?.();
     cleanupSubscription.unsubscribe();
     disconnect();
@@ -1196,6 +1252,7 @@
 />
 
 <svelte:window
+  onpagehide={leaveSession}
   onpaste={onPaste}
   onpointerdowncapture={(event) => event.button === 1 && (middleAt = event.timeStamp)}
   onpointerupcapture={(event) => event.button === 1 && (middleAt = event.timeStamp)}
@@ -1295,6 +1352,11 @@
             {formatDuration(sessionSeconds) || $t$('hook.underMinute')} ·
             <a href="{pagePath}/statistics">{$t$('hook.toLog')}</a>
           </p>
+          {#if sessionCharacters}
+            <button type="button" class="app-button app-button-quiet" onclick={newSession}>
+              New session
+            </button>
+          {/if}
           {#if place}
             <p class="hook-session" role="status">
               {#if place.total}
@@ -1355,6 +1417,7 @@
           bind:this={pomodoro}
           {now}
           {paused}
+          bind:timer={pomodoroTimer}
           onpause={(pause) => {
             if (pause !== paused) togglePause();
           }}
