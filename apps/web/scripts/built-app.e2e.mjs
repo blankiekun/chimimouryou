@@ -114,7 +114,7 @@ try {
   await settings.goto(`${base}/settings?section=dictionary`);
   await settings.evaluate(() => localStorage.setItem('builtInLookups', '1'));
   await settings
-    .locator('input[type=file][accept=".zip,application/zip"]')
+    .getByLabel('Import dictionaries', { exact: true })
     .setInputFiles({ name: 'e2e.zip', mimeType: 'application/zip', buffer: await dictionary() });
   await settings.getByText('gaiji/none.svg').waitFor();
   step('a dictionary imports, and says which image it left out');
