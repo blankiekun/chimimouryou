@@ -56,8 +56,8 @@ jobs:
             echo android=true >> "$GITHUB_OUTPUT"
           fi
 
-  # Catches lint errors, failing social-hub and desktop-shell tests, broken server/standalone builds and
-  # server code leaking into the standalone build.
+  # Catches lint errors, failing social-hub and desktop-shell tests, broken server/standalone builds,
+  # server code leaking into the standalone build and pages that only break once built.
   test:
     name: Front end
     needs: changes
@@ -120,6 +120,12 @@ jobs:
 
       - name: Standalone build holds no server files
         run: python3 scripts/check-standalone-artifact.py apps/web/build
+
+      # Every other front-end test runs the development version. Catches what only the finished build
+      # breaks: a page that throws, a lookup that opens no popup (in the runner's Google Chrome).
+      - name: Use the standalone build
+        run: node scripts/built-app.e2e.mjs
+        working-directory: apps/web
 
   # The front end's tests run beside it in their own jobs, so the slowest decides the wait.
   # Catches failing Vitest unit tests (jsdom).

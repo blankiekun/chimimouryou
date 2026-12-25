@@ -136,6 +136,9 @@ git merge upstream/main`, open a PR and merge it with **Create a merge
   `routes/b/bookmark-restore.browser.test.ts`, which mounts the whole `/b` page. CI divides the files over three
   runners and skips them on pull requests that can't affect the web app; split a file that takes far
   longer than the others.
+- `apps/web/scripts/built-app.e2e.mjs` uses the finished standalone build (CI runs it after building):
+  every other front-end test runs the development version, and building rewrites the code. Run it
+  before installing or publishing a build by hand.
 - A bug fix comes with a test that fails before the fix.
 - Before refactoring code without tests, add tests that pin its current behaviour.
 - Svelte compiles with `immutable: true`: a store or variable only updates when

@@ -102,7 +102,6 @@
   // density); the desktop app reads the exact factor (preload.cjs zoomFactor).
   const loadPixelRatio = globalThis.devicePixelRatio || 1;
 
-  let popupEls: (HTMLElement | null)[] = [];
   let stack: Level[] = [];
   let copied = '';
   let token = 0;
@@ -692,11 +691,13 @@
 
   /** The popup an element is in, -1 for none */
   function depthOf(target: EventTarget | null) {
-    return target instanceof Node ? popupEls.findIndex((el) => el?.contains(target)) : -1;
+    const popup = target instanceof Element ? target.closest<HTMLElement>('.ttu-dict') : null;
+    return Number(popup?.dataset.depth ?? -1);
   }
 
   const inPopup = (target: EventTarget | null) => depthOf(target) >= 0;
-  const bodyOf = (depth: number) => popupEls[depth]?.querySelector('.dict-body');
+  const bodyOf = (depth: number) =>
+    document.querySelector(`.ttu-dict[data-depth="${depth}"] .dict-body`);
 
   function pointerDown(event: PointerEvent, x = event.clientX, y = event.clientY) {
     lastPointer = { x, y, type: event.pointerType };
@@ -863,7 +864,7 @@
     {@const many = view.result.dictionaryEntries.length > 1}
     <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-noninteractive-element-interactions -->
     <section
-      bind:this={popupEls[depth]}
+      data-depth={depth}
       class="ttu-dict writing-horizontal-tb"
       class:sheet
       class:sheet-top={sheet && level.sheetTop}
