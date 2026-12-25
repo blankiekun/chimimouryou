@@ -47,6 +47,7 @@ import {
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openGame } from './hook-page.mjs';
 
 const desktop = join(import.meta.dirname, '..');
 const { _electron } = createRequire(join(desktop, '../web/package.json'))('playwright');
@@ -243,6 +244,7 @@ try {
     },
     60_000
   );
+  await openGame(page);
   await caption.first().click();
   const lineCount = () => page.locator('.hook-text li').count();
 
@@ -505,7 +507,7 @@ try {
   if ((await look())?.color !== 'rgba(0, 0, 0, 0)') fail('the screen-read row is visible');
   await lookup('invisible-screen.png');
   await page
-    .locator('.hook-settings', { has: page.locator('.ov-controls') })
+    .locator('.hook-sheet', { has: page.locator('.ov-controls') })
     .screenshot({ path: join(root, 'controls-hook.png') });
   await advance();
   await onCaption('the next line on its drawn caption');

@@ -39,6 +39,7 @@ import {
   until,
   wait
 } from './script-lib.mjs';
+import { openGame } from './hook-page.mjs';
 
 const root = process.env.E2E_DIR ?? mkdtempSync(join(tmpdir(), 'chimi-script-'));
 const gameDir = join(root, 'games', 'Test VN');
@@ -98,7 +99,8 @@ try {
 
   await page.goto(`http://127.0.0.1:41917/hook?native=${(await state(page, title)).id}`);
   // The title line is on for 12 s: time to pick its thread before the script starts.
-  await page.locator('button', { hasText: titleLine }).first().click({ timeout: 180_000 });
+  await openGame(page);
+  await page.locator('.nt-row', { hasText: titleLine }).first().click({ timeout: 180_000 });
   step('the text thread is picked');
   // Both files hold the opening, so its length is known before the place is.
   const early = await until('the length', async () => (await state(page, title)).length, 180_000);

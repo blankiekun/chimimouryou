@@ -39,6 +39,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openGame } from './hook-page.mjs';
 
 const desktop = join(import.meta.dirname, '..');
 const { _electron } = createRequire(join(desktop, '../web/package.json'))('playwright');
@@ -318,6 +319,7 @@ try {
   }
 
   step('The game’s TextOutW thread picked, then the scenes played');
+  await openGame(page);
   await page.locator('.nt-row').first().waitFor();
   await wait(1500);
   console.log(`  threads: ${(await page.locator('.nt-row').allTextContents()).join(' | ')}`);

@@ -11,7 +11,8 @@
 //   cd apps/web && VITE_EDITION=standalone pnpm exec vite dev --port 5181 &
 //   BASE_URL=http://localhost:5181 node scripts/hook.e2e.mjs        (OUT=<dir> for the shots)
 //
-// It fails when: tool lines don't reach the list or the immersion log; a repeat is counted;
+// It fails when: the lines don't start near the top of the screen or don't reach its bottom; the page
+// itself scrolls, up or sideways; the newest of many lines is out of view; tool lines don't reach the list or the immersion log; a repeat is counted;
 // Pause lets a line into the log or the session, or doesn't show it; Resume doesn't count again;
 // the session or the pomodoro is lost by opening Settings or reloading, or counts the time away;
 // New session doesn't start from 0;
@@ -20,7 +21,7 @@
 // doesn't put the newest on top; a preset doesn't bring its settings back; notes don't survive
 // a reload; Connect shows while connected; /v's Hooks sheet doesn't show the cleanup or doesn't save a filter on the game.
 
-/* global console, document, indexedDB, navigator, process, setTimeout -- Node, and the page inside page.evaluate */
+/* global console, document, indexedDB, innerHeight, innerWidth, navigator, process, setTimeout -- Node, and the page inside page.evaluate */
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -46,7 +47,14 @@ const loggedCharacters = (page) =>
       new Promise((resolve, reject) => {
         const open = indexedDB.open('ttu-annotations');
 
-        open.onerror = () => reject(open.error);
+        // Not made by the app yet: making it here would leave the app one without its stores.
+        let missing = false;
+
+        open.onupgradeneeded = () => {
+          missing = true;
+          open.transaction.abort();
+        };
+        open.onerror = () => (missing ? resolve(0) : reject(open.error));
         open.onsuccess = () => {
           const get = open.result.transaction('known').objectStore('known').get('immersion');
 
@@ -88,6 +96,11 @@ async function run(name, options) {
     await waitFor(() => sockets[url].length > 0, `${name}: nothing connected to ${url}`);
     sockets[url].at(-1).send(text);
   };
+  const more = async (what) => {
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('dialog', { name: 'More' }).getByRole('button', { name: what }).click();
+  };
+  const openSession = () => page.locator('.hook-figures').click();
   const shot = (what) => page.screenshot({ path: join(out, `${name}-${what}.png`) });
 
   page.on('pageerror', (error) => errors.push(error.message));
@@ -116,7 +129,7 @@ async function run(name, options) {
     await page.waitForTimeout(500);
     expect((await loggedCharacters(page)) === 14, `${name}: a paused line was logged`);
     expect(
-      (await page.locator('.point-box-figure').first().innerText()).startsWith('14'),
+      (await page.locator('.hook-figures').innerText()).startsWith('14 '),
       `${name}: a paused line counted in the session`
     );
     await shot('paused');
@@ -125,13 +138,13 @@ async function run(name, options) {
     await waitFor(async () => (await loggedCharacters(page)) === 28, `${name}: Resume counts`);
 
     step(`${name}: the session and the pomodoro outlast Settings and a reload`);
-    // Phones have the strip only: no pomodoro, no New session.
-    const box = await page.locator('.hook-session-box').isVisible();
-
-    if (box) {
-      await page.getByRole('button', { name: 'Start', exact: true }).click();
-      await page.getByRole('status').filter({ hasText: 'Focus · 0 done' }).waitFor();
-    }
+    await openSession();
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'Focus · 0 done' }).waitFor();
+    await shot('session');
+    await page.keyboard.press('Escape');
+    // Its clock runs on with the sheet closed.
+    await page.locator('.hook-figures', { hasText: /Focus 0:24:5\d/ }).waitFor();
     // Characters, then seconds of reading and of the pomodoro left.
     const session = () =>
       page.evaluate(() => {
@@ -142,7 +155,7 @@ async function run(name, options) {
 
         return {
           characters: parseInt(characters, 10),
-          time: seconds(document.querySelector('.hook-stats dd').textContent),
+          time: seconds(document.querySelector('.hook-figures span:nth-child(2)').textContent),
           left: seconds(left)
         };
       });
@@ -176,15 +189,15 @@ async function run(name, options) {
         `${name}: time ${before.time} s, ${after.time} s after ${what}`
       );
       expect(
-        !box || (after.left < before.left && after.left > before.left - 60),
+        after.left < before.left && after.left > before.left - 60,
         `${name}: pomodoro ${before.left} s left, ${after.left} s after ${what}`
       );
     }
     await shot('kept');
-    if (box) {
-      await page.getByRole('button', { name: 'New session' }).click();
-      expect((await session()).characters === 0, `${name}: New session kept the count`);
-    }
+    await openSession();
+    await page.getByRole('button', { name: 'New session' }).click();
+    expect((await session()).characters === 0, `${name}: New session kept the count`);
+    await page.keyboard.press('Escape');
 
     step(`${name}: Select, Copy, Edit, Delete and Undo`);
     await page.getByRole('button', { name: 'Select', exact: true }).click();
@@ -218,7 +231,7 @@ async function run(name, options) {
     expect((await loggedCharacters(page)) === 28, `${name}: an edit or delete changed the log`);
 
     step(`${name}: Settings: replace rule, second tool, Newest first, preset`);
-    await page.getByRole('button', { name: 'Settings' }).first().click();
+    await more('Settings');
     const sheet = page.getByRole('dialog', { name: 'Settings' });
     // Brought into view first: Playwright's own scrolling stalls inside the fixed sheet on phones.
     const reveal = async (locator) => {
@@ -253,23 +266,56 @@ async function run(name, options) {
     expect((await lineTexts(page))[1] === '「にゃあ」', `${name}: the rule didn't clean the line`);
     await shot('lines');
 
-    step(`${name}: a preset brings its settings back; notes survive a reload`);
-    await page.getByRole('button', { name: 'Settings' }).first().click();
+    step(`${name}: the lines fill the screen, the newest in view`);
+    await more('Settings');
     await (await switchFor('Newest line first')).click();
+    await page.keyboard.press('Escape');
+    for (let index = 1; index <= 40; index += 1) await send(tool1, `${index}行目の台詞です。`);
+    await waitFor(
+      async () => (await lineTexts(page)).at(-1) === '40行目の台詞です。',
+      `${name}: 40 lines didn't come`
+    );
+    await page.waitForTimeout(300);
+    const layout = await page.evaluate(() => {
+      const box = document.querySelector('.hook-text').getBoundingClientRect();
+      const last = document.querySelector('.hook-text li:last-of-type').getBoundingClientRect();
+      const nav = document.querySelector('.app-bottom-nav').getBoundingClientRect();
+      const { scrollHeight, scrollWidth } = document.documentElement;
+
+      return {
+        top: box.top / innerHeight,
+        gap: (nav.height ? nav.top : innerHeight) - box.bottom,
+        lastInView: last.bottom <= box.bottom + 1 && last.top >= box.top,
+        overflow: [scrollWidth - innerWidth, scrollHeight - innerHeight]
+      };
+    });
+
+    console.log(`  ${JSON.stringify(layout)}`);
+    expect(layout.top < 0.2, `${name}: the lines start at ${layout.top} of the screen`);
+    expect(Math.abs(layout.gap) <= 1, `${name}: ${layout.gap} px between the lines and the bottom`);
+    expect(
+      layout.overflow.every((px) => px <= 0),
+      `${name}: the page scrolls: ${layout.overflow}`
+    );
+    expect(layout.lastInView, `${name}: the newest line is out of view`);
+    await shot('full');
+
+    step(`${name}: a preset brings its settings back; notes survive a reload`);
+    await more('Settings');
     await (await reveal(sheet.getByRole('button', { name: 'Load' }))).click();
     expect(
       (await (await switchFor('Newest line first')).getAttribute('aria-checked')) === 'true',
       `${name}: the preset didn't bring Newest first back`
     );
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Notes' }).click();
+    await more('Notes');
     await page.getByRole('textbox', { name: 'Notes' }).fill('猫の名前を考える');
     await page.reload();
     await page
       .getByRole('status')
       .filter({ hasText: /^Connected$/ })
       .waitFor();
-    await page.getByRole('button', { name: 'Notes' }).click();
+    await more('Notes');
     expect(
       (await page.getByRole('textbox', { name: 'Notes' }).inputValue()) === '猫の名前を考える',
       `${name}: notes lost on reload`
@@ -335,11 +381,14 @@ async function run(name, options) {
   }
 }
 
-await run('phone', {
-  viewport: { width: 390, height: 844 },
-  deviceScaleFactor: 2,
-  isMobile: true,
-  hasTouch: true
-});
-await run('desktop', { viewport: { width: 1280, height: 860 } });
+// Side by side: each has its own browser.
+await Promise.all([
+  run('phone', {
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true
+  }),
+  run('desktop', { viewport: { width: 1280, height: 860 } })
+]);
 console.log(`Shots in ${out}`);
