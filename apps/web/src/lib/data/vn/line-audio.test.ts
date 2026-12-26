@@ -135,3 +135,104 @@ describe('lineAudio window', () => {
     expect(await clipLength(line, [[0.5, 2.5]], 'あ'.repeat(40))).toBeGreaterThan(2);
   });
 });
+
+// A card made while its line is still being spoken. Ways it goes wrong: the clip stops where the
+// card was made (mid-voice, or in a pause before the rest); the voice after a pause is taken for the
+// next line's; the wait never ends (a song, a paused game); it runs into the next line's voice.
+describe('lineAudio of the line being spoken', () => {
+  const rate = 16000;
+  /** The line's voice, in seconds after it came. */
+  let voice: [number, number][];
+  /** When the next line came. */
+  let nextLine: number;
+  let began: number;
+
+  const now = () => (Date.now() - began) / 1000;
+  const recorded = () => {
+    const end = Math.min(now(), nextLine);
+
+    return { samples: new Int16Array(Math.round(end * rate)), rate, start: 0, end };
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    began = Date.now();
+    nextLine = Infinity;
+    vi.stubGlobal(
+      'Worker',
+      class {
+        onmessage?: (event: { data: unknown }) => void;
+        // A detector that hears `voice` in what was recorded so far.
+        postMessage({ id, samples }: { id: number; samples: Int16Array }) {
+          const heard = samples.length / rate;
+          const segments = voice
+            .filter(([from]) => from < heard)
+            .map(([from, to]) => [from, Math.min(to, heard)]);
+
+          setTimeout(() => this.onmessage!({ data: { id, segments } }), 50);
+        }
+        terminate() {}
+      }
+    );
+    vi.resetModules();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** The clip's length for a card made `at` seconds after the line came, and when it was ready. */
+  async function mine(at: number) {
+    const { lineAudio } = await import('./line-audio');
+
+    await vi.advanceTimersByTimeAsync(at * 1000);
+    let ready = 0;
+    const clip = lineAudio(recorded(), 'あ', async () => recorded()).then((blob) => {
+      ready = now();
+      return blob && (blob.size - 44) / 2 / rate;
+    });
+
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(ready).toBeGreaterThan(0);
+    return { length: await clip, ready };
+  }
+
+  it('mined mid-voice, in a pause or just after one, the clip holds the whole voice', async () => {
+    voice = [
+      [0.5, 3],
+      [5.5, 8]
+    ];
+    for (const at of [2, 4, 5.7]) {
+      began = Date.now();
+      expect((await mine(at)).length).toBeCloseTo(8.5, 1);
+    }
+  });
+
+  it('mined long after the voice, the card doesn’t wait', async () => {
+    voice = [[0.5, 3]];
+    const { length, ready } = await mine(10);
+
+    expect(length).toBeCloseTo(3.5, 1);
+    expect(ready).toBeLessThan(10.5);
+  });
+
+  it('the next line ends the wait and the clip', async () => {
+    voice = [
+      [0.5, 3],
+      [4.8, 9]
+    ];
+    nextLine = 5;
+    const { length } = await mine(2);
+
+    expect(length).toBeCloseTo(3.5, 1);
+  });
+
+  it('a voice that never stops (a song) still gives a card its sound', async () => {
+    voice = [[0.5, 1000]];
+    const { length, ready } = await mine(2);
+
+    expect(length).toBeGreaterThan(20);
+    expect(ready).toBeLessThan(45);
+  });
+});

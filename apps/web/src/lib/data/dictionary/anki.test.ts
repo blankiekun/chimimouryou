@@ -141,8 +141,11 @@ describe('AnkiConnect', () => {
     expect(errors).toHaveLength(2);
   });
 
-  it('fills only empty fields of the note', async () => {
-    const fetchMock = stubAnki(() => null);
+  // The media can take seconds to make: the note as Anki has it then decides, or the mine shortcut and
+  // the watcher both add the sound.
+  it('fills only the fields still empty in Anki', async () => {
+    let fields: AnkiNote['fields'];
+    const fetchMock = stubAnki((action) => (action === 'notesInfo' ? [{ ...note, fields }] : null));
     // jsdom's Blob has no arrayBuffer().
     const blob = (text: string, type: string) =>
       ({
@@ -159,14 +162,12 @@ describe('AnkiConnect', () => {
       }
     };
 
-    const filled = await addMediaToNote(note, {
-      audio: blob('a', 'audio/mpeg'),
-      picture: blob('p', 'image/webp')
-    });
+    const media = { audio: blob('a', 'audio/mpeg'), picture: blob('p', 'image/webp') };
 
-    expect(filled).toEqual(['SentenceAudio']);
+    fields = note.fields;
+    expect(await addMediaToNote(note, media)).toEqual(['SentenceAudio']);
 
-    const { params } = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    const { params } = JSON.parse(fetchMock.mock.lastCall![1].body as string);
 
     expect(params.note.audio[0]).toEqual({
       data: btoa('a'),
@@ -174,6 +175,9 @@ describe('AnkiConnect', () => {
       fields: ['SentenceAudio']
     });
     expect(params.note.picture).toBeUndefined();
+
+    fields = { ...fields, SentenceAudio: { value: '[sound:a.mp3]', order: 0 } };
+    expect(await addMediaToNote(note, media)).toEqual([]);
   });
 
   it('puts a line on the newest note added today', async () => {

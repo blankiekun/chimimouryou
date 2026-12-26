@@ -16,10 +16,12 @@
 // - a dictionary doesn't import (its worker), or one missing image costs it its words;
 // - a word on the texthooker page or the desktop game overlay opens no popup, a word in the popup
 //   doesn't open its own on top, or Escape doesn't close them one by one;
-// - the overlay doesn't tell the desktop app where the popups are (clicks would reach the game).
+// - the overlay doesn't tell the desktop app where the popups are (clicks would reach the game);
+// - a card made while a game's line is still spoken loses the voice after a pause (the voice finder,
+//   its worker and model, on real speech; the game, its recorder and Anki are stand-ins).
 
-/* global BroadcastChannel, Buffer, console, document, localStorage, navigator, NodeFilter, process, window -- Node, and the page inside page.evaluate */
-import { mkdirSync, readdirSync } from 'node:fs';
+/* global atob, BroadcastChannel, Buffer, console, document, indexedDB, localStorage, performance, navigator, NodeFilter, process, window -- Node, and the page inside page.evaluate */
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TextReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
@@ -47,6 +49,30 @@ async function dictionary() {
   await writer.add('index.json', new TextReader(JSON.stringify(index)));
   await writer.add('term_bank_1.json', new TextReader(JSON.stringify(rows)));
   return Buffer.from(await writer.close());
+}
+
+/** Two recorded sentences with a pause between, as the desktop app hands them over: mono s16, 24 kHz */
+function spokenLine(pause) {
+  const rate = 24000;
+  const [first, second] = ['voice1', 'voice3'].map((name) => {
+    const file = readFileSync(join(import.meta.dirname, `../../desktop/e2e/voices/${name}.wav`));
+    const at = file.indexOf('data') + 8;
+    const from = file.readUInt32LE(24);
+    const samples = new Int16Array(
+      file.buffer.slice(
+        file.byteOffset + at,
+        file.byteOffset + file.length - ((file.length - at) % 2)
+      )
+    );
+    return Int16Array.from(
+      { length: Math.floor((samples.length * rate) / from) },
+      (_, i) => samples[Math.floor((i * from) / rate)]
+    );
+  });
+  const samples = new Int16Array(first.length + pause * rate + second.length);
+  samples.set(first);
+  samples.set(second, first.length + pause * rate);
+  return { rate, samples, seconds: samples.length / rate };
 }
 
 const server = await serve(root, 0);
@@ -177,6 +203,113 @@ try {
   );
   if (untold) fail(`${untold} popups on the overlay weren't reported to the desktop app`);
   step('the same on the game overlay, which reports both popups');
+
+  const spoken = spokenLine(2);
+  const game = await context.newPage();
+  let clip;
+  await game.route('http://127.0.0.1:8765/**', async (route) => {
+    const { action, params } = route.request().postDataJSON() ?? {};
+    const empty = { value: '', order: 0 };
+    const note = { noteId: 1, modelName: 'E2E', fields: { SentenceAudio: empty, Picture: empty } };
+    if (params?.note?.audio) clip = Buffer.from(params.note.audio[0].data, 'base64');
+    const result = { findNotes: [1], notesInfo: [note] }[action] ?? null;
+    await route.fulfill({
+      json: { result, error: null },
+      headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }
+    });
+  });
+  await game.addInitScript(
+    ({ pcm, rate }) => {
+      const sound = Uint8Array.from(atob(pcm), (c) => c.charCodeAt(0));
+      let began;
+      const thread = { pid: 1, addr: 1, ctx: 0, ctx2: 0, hookcode: 'E2E', name: 'E2E' };
+      const listeners = [];
+      window.say = (sentence) => {
+        began = performance.now();
+        listeners.forEach((tell) =>
+          tell({ type: 'text', thread, sentence, seq: 1, at: Date.now() })
+        );
+      };
+      const answers = {
+        session: async () => ({ folder: 'e2e', running: true, messages: [] }),
+        onHook: (callback) => {
+          listeners.push(callback);
+          return () => {};
+        },
+        onHotkey: (callback) => {
+          window.mine = () => callback('mine');
+          return () => {};
+        },
+        media: async () => {
+          // The recorder's window: what has played by now, silence after it.
+          const end = (performance.now() - began) / 1000;
+          const heard = new Uint8Array(Math.round(end * rate) * 2);
+          heard.set(sound.subarray(0, heard.length));
+          return { mode: 'process', audio: { pcm: heard, rate, start: 0, end } };
+        }
+      };
+      window.chimiDesktop = {
+        zoomFactor: () => 1,
+        games: new Proxy(answers, {
+          get: (own, name) => own[name] ?? (async () => (name === 'scale' ? {} : undefined))
+        })
+      };
+    },
+    { pcm: Buffer.from(spoken.samples.buffer).toString('base64'), rate: spoken.rate }
+  );
+  await game.goto(`${base}/manage`);
+  const id = await game.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open('books');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const add = open.result
+            .transaction('data', 'readwrite')
+            .objectStore('data')
+            .add({
+              title: 'E2E game',
+              styleSheet: '',
+              elementHtml:
+                '<!--ttu-vn-->' +
+                JSON.stringify({
+                  files: [],
+                  encoding: 'sjis',
+                  engine: 'vnbox',
+                  folder: 'e2e',
+                  exe: 'e2e.exe',
+                  nativeHook: { hookcode: 'E2E', name: 'E2E' }
+                }),
+              blobs: {},
+              coverImage: '',
+              hasThumb: false,
+              characters: 0,
+              sections: [],
+              lastBookModified: 1,
+              lastBookOpen: 0
+            });
+          add.onsuccess = () => resolve(add.result);
+          add.onerror = () => reject(add.error);
+        };
+      })
+  );
+  await game.goto(`${base}/hook?native=${id}`);
+  await game.getByText('Playing.').waitFor();
+  await game.evaluate(() => window.say('動物もいる。'));
+  await game.getByText('動物もいる').waitFor();
+  await game.waitForTimeout(1000);
+  await game.evaluate(() => window.mine());
+  for (let i = 0; i < 300 && !clip; i += 1) await game.waitForTimeout(100);
+  await game.screenshot({ path: join(out, 'game.png') });
+  if (!clip) fail('A card made while its line was spoken got no sound');
+  const length = (clip.length - 44) / 2 / spoken.rate;
+  if (length < spoken.seconds - 0.3 || length > spoken.seconds + 1)
+    fail(
+      `A card made in the first sentence has ${length.toFixed(1)} s of a ${spoken.seconds.toFixed(1)} s line`
+    );
+  step(
+    `a card made while its line is spoken holds all of it, pause included (${length.toFixed(1)} s)`
+  );
 
   const pages = readdirSync(root)
     .filter((name) => name.endsWith('.html') && !/^(404|source-)/.test(name))

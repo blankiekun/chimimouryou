@@ -15,7 +15,7 @@
     useForLastNote
   } from '$lib/data/dictionary/anki';
   import { backlogLines, type BacklogLine, type KeptLine } from '$lib/data/vn/vn-backlog';
-  import { lineAudio } from '$lib/data/vn/line-audio';
+  import { lineAudio, newestLineAudio } from '$lib/data/vn/line-audio';
 
   interface Props {
     /** The player frame, whose overlay.js keeps the lines */
@@ -148,7 +148,10 @@
           audio: $ankiVnAudio$
         });
 
-        return { picture: media.picture, audio: await lineAudio(media.audio, line.text) };
+        return {
+          picture: media.picture,
+          audio: await lineAudio(media.audio, line.text, newestLineAudio(player(), line.index))
+        };
       });
 
       if (!filled.length) {

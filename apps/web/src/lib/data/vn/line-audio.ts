@@ -29,6 +29,10 @@ export const preRollMs = 400;
 
 /** GameSentenceMiner's audio.end_offset. */
 const padAfter = 0.5;
+/** A line still being spoken when its card is made: its voice is over after this long without speech. */
+const pauseSeconds = 3;
+/** The longest a card waits for that (a song never pauses). */
+const maxWaitMs = 30_000;
 const fade = 0.05;
 
 let worker: Worker | undefined;
@@ -127,14 +131,24 @@ export let lineAudioWhy = '';
 const isPcm = (audio: unknown): audio is LinePcm =>
   !!audio && typeof audio === 'object' && 'samples' in audio && 'rate' in audio;
 
+/** Speech in the line's window only, as GameSentenceMiner's detector hears it; in seconds into the samples. */
+async function speechIn({ samples, rate, start, end }: LinePcm) {
+  const from = Math.max(0, start);
+  const window = samples.slice(Math.round(from * rate), Math.round(end * rate));
+
+  return (await vad(window, rate)).map(([a, b]): Segment => [a + from, b + from]);
+}
+
 /**
  * The sound to put on the note of a line with this text: a voice file (Blob) as is, a recorded
  * window (LinePcm) trimmed to its voice; undefined for none (no voice, or the detector failed: the
- * card keeps its picture).
+ * card keeps its picture). `again`, for the newest line only: its window as recorded by now, asked
+ * for until its voice has paused for `pauseSeconds` or the next line ended the window.
  */
 export async function lineAudio(
   audio: Blob | LinePcm | null | undefined,
-  text: string
+  text: string,
+  again?: () => Promise<unknown>
 ): Promise<Blob | undefined> {
   if (!audio) return undefined;
   if (!isPcm(audio)) return audio;
@@ -143,16 +157,24 @@ export async function lineAudio(
 
   lineAudioWhy = '';
   try {
-    // Only the line's window, as GameSentenceMiner's detector hears it.
-    const window = audio.samples.subarray(
-      Math.max(0, Math.round(audio.start * audio.rate)),
-      Math.round(audio.end * audio.rate)
-    );
+    speech = await speechIn(audio);
 
-    speech = (await vad(window.slice(), audio.rate)).map(([from, to]) => [
-      from + Math.max(0, audio.start),
-      to + Math.max(0, audio.start)
-    ]);
+    for (const giveUp = Date.now() + maxWaitMs; again && Date.now() < giveUp;) {
+      const quiet = audio.end - (speech.at(-1)?.[1] ?? audio.start);
+
+      if (quiet >= pauseSeconds) break;
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.max(0.25, pauseSeconds - quiet) * 1000)
+      );
+      if (stopWhenIdle) break;
+
+      const later = await again();
+
+      // The next line ended the window, the game is paused, or its sound is gone.
+      if (!isPcm(later) || later.end - later.start <= audio.end - audio.start) break;
+      audio = later;
+      speech = await speechIn(audio);
+    }
   } catch (error: any) {
     logger.warn(`Visual novel line sound skipped: ${error.message}`);
     lineAudioWhy = `the voice finder failed: ${error.message}`;
@@ -177,4 +199,22 @@ export async function lineAudio(
 
   // Like GameSentenceMiner, the start isn't trimmed, the end is.
   return clip(audio, audio.start, Math.min(last[1] + padAfter, audio.end), true);
+}
+
+/** The part of a VN player's window (static/vn/overlay.js) asked for a line's sound. */
+interface LinePlayer {
+  ankiTexts?(): string[];
+  ankiMedia(kept: number, shown: number, want: object): Promise<{ audio?: unknown }>;
+}
+
+/** `lineAudio`'s `again` for a player's kept line; undefined unless it is the newest. */
+export function newestLineAudio(player: LinePlayer | undefined, kept: number) {
+  const texts = player?.ankiTexts?.() ?? [];
+
+  if (kept < 0 || kept !== texts.length - 1) return undefined;
+  return async () =>
+    // The oldest lines are dropped as new ones come: another line may have its place.
+    player!.ankiTexts!()[kept] === texts[kept]
+      ? (await player!.ankiMedia(kept, -1, { picture: false, audio: true })).audio
+      : undefined;
 }

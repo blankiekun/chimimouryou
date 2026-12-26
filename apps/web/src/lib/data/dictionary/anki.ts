@@ -192,12 +192,14 @@ async function toBase64(blob: Blob) {
 export async function addMediaToNote(note: AnkiNote, media: AnkiMedia) {
   const update: Record<string, unknown> = { id: note.noteId, fields: {} };
   const filled: string[] = [];
+  // Finding a line's voice can take seconds: the mine shortcut may have filled the note meanwhile.
+  const [{ fields }] = await ankiInvoke<AnkiNote[]>('notesInfo', { notes: [note.noteId] });
 
   for (const [kind, blob, field] of [
     ['audio', media.audio, ankiAudioField$.getValue().trim()],
     ['picture', media.picture, ankiPictureField$.getValue().trim()]
   ] as const) {
-    if (blob?.size && note.fields[field] && !note.fields[field].value.trim()) {
+    if (blob?.size && fields?.[field] && !fields[field].value.trim()) {
       update[kind] = [
         {
           data: await toBase64(blob),

@@ -70,7 +70,7 @@
   import { vnFolderSize } from '$lib/functions/file-loaders/vn/load-vn';
   import { formatPageTitle } from '$lib/functions/format-page-title';
   import AnkiWatcher from '$lib/components/dictionary/anki-watcher.svelte';
-  import { lineAudio, stopLineAudio } from '$lib/data/vn/line-audio';
+  import { lineAudio, newestLineAudio, stopLineAudio } from '$lib/data/vn/line-audio';
   import VnboxTuning from '$lib/components/vn/vnbox-tuning.svelte';
   import VnboxDiscs from '$lib/components/vn/vnbox-discs.svelte';
   import VnBacklog from '$lib/components/vn/vn-backlog.svelte';
@@ -559,7 +559,11 @@
 
     return {
       picture: media.picture,
-      audio: await lineAudio(media.audio, kept >= 0 ? player.ankiTexts()[kept] : sentence)
+      audio: await lineAudio(
+        media.audio,
+        kept >= 0 ? player.ankiTexts()[kept] : sentence,
+        newestLineAudio(player, kept)
+      )
     };
   }
 
