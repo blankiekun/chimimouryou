@@ -45,7 +45,10 @@ export function releaseReaderData(
 }
 
 async function catalogTitles() {
-  return new Set((await loadCalibreCatalog()).map((book) => book.title));
+  // Not a server game's: its record stays in this browser, like any Windows game's.
+  return new Set(
+    (await loadCalibreCatalog()).filter((book) => book.format !== 'GAME').map((book) => book.title)
+  );
 }
 
 /** `signOutAndRelease` refused: changes for the server are still unsent, and nothing happened. */

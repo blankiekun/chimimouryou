@@ -80,6 +80,8 @@ services:
     volumes:
       - ${DATA_PATH:-./data}:/data
       - ${SYNC_PATH:-${DATA_PATH:-./data}/sync}:/data/sync:ro
+      # Windows games' files, downloaded as ZIPs.
+      - ${VN_PATH:-${DATA_PATH:-./data}/vn}:/vn:ro
     environment:
       MIN_FREE_MB: ${MIN_FREE_MB:-1024}
       VERSION: ${VERSION:-docker}

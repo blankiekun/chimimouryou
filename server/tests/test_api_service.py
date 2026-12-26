@@ -2,7 +2,9 @@
 python3 -m unittest discover -s server/tests
 """
 
+import http.client
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -13,6 +15,7 @@ import unittest
 import unittest.mock
 import urllib.error
 import urllib.request
+import zipfile
 from http.server import ThreadingHTTPServer
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'api'))
@@ -605,6 +608,40 @@ class FileTest(ServiceTestCase):
         self.assertEqual(self.call('GET', '/api/v1/games')[0], 403)
         self.assertEqual(self.call('PUT', '/api/v1/games/g?modified=1', b'PK\x03\x04',
                                    headers={'Content-Type': 'application/zip'})[0], 403)
+
+
+class GameFilesTest(ServiceTestCase):
+    def setUp(self):
+        super().setUp()
+        self.vn_dir = os.path.join(self.tmp.name, 'vn')
+        patch = unittest.mock.patch.object(service, 'VN_DIR', self.vn_dir)
+        patch.start()
+        self.addCleanup(patch.stop)
+        os.makedirs(os.path.join(self.vn_dir, 'ゲーム', 'data', 'empty'))
+        for path, data in {'game.exe': b'MZ' * 700000, 'data/絵.arc': b'x', 'data/none': b'', '.hidden': b'h'}.items():
+            with open(os.path.join(self.vn_dir, 'ゲーム', path), 'wb') as f:
+                f.write(data)
+        os.utime(os.path.join(self.vn_dir, 'ゲーム', 'game.exe'), (0, 0))  # before 1980, which ZIPs can't hold
+        self.books([{**catalog_book(1, 'ゲーム'), 'format': 'GAME', 'vn': True, 'file': 'ゲーム'}, catalog_book(2, '猫')])
+
+    def test_a_game_folder_downloads_as_one_zip(self):
+        status, headers, data = self.request('GET', f"/api/v1/books/{self.book_id('uuid-1')}/files.zip")
+        self.assertEqual((status, headers['Content-Type']), (200, 'application/zip'))
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            self.assertIsNone(archive.testzip())
+            self.assertEqual({name: len(archive.read(name)) for name in archive.namelist()},
+                             {'ゲーム/game.exe': 1400000, 'ゲーム/data/絵.arc': 1, 'ゲーム/data/none': 0})
+
+    # A dropped share must not leave a ZIP that looks complete.
+    @unittest.skipIf(os.geteuid() == 0, 'root reads any file')
+    def test_an_unreadable_file_breaks_the_download_off(self):
+        os.chmod(os.path.join(self.vn_dir, 'ゲーム', 'game.exe'), 0)
+        with self.assertRaises(http.client.IncompleteRead):
+            self.request('GET', f"/api/v1/books/{self.book_id('uuid-1')}/files.zip")
+
+    def test_only_listed_games_have_files(self):
+        for path in (f"{self.book_id('uuid-2')}/files.zip", '999/files.zip'):
+            self.assertEqual(self.call('GET', f'/api/v1/books/{path}')[0], 404)
 
 
 if __name__ == '__main__':

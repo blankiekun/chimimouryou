@@ -70,7 +70,9 @@ def load_catalog():
             _catalog = (stamp, json.load(f)['books'])
     books = [{**b, 'manga': True, 'text': workers.manga_text_stamp(b['id'])}
              if b['format'] in ('CBZ', 'ZIP') and not b.get('vn') else b for b in _catalog[1]]
-    return [b for b in books if b['format'] in ('EPUB', 'HTMLZ', 'TXT') or b.get('vn') or b.get('manga')]
+    # 'GAME': a Windows game's files, whose text can't be read.
+    return [b for b in books if b['format'] in ('EPUB', 'HTMLZ', 'TXT')
+            or (b.get('vn') and b['format'] != 'GAME') or b.get('manga')]
 
 
 class ResultsUnreadable(Exception):

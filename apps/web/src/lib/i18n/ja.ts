@@ -238,6 +238,39 @@ export const ja: Record<MessageKey, string> = {
   'book.sourceScore': '{source} スコア',
   'book.file': 'ファイル',
   'book.gameFolder': 'ゲームフォルダ',
+  'vn.keepOnServer': 'ファイルをサーバーにも保存',
+  'vn.keepOnServerHint':
+    '先にサーバーへ送信します。ほかの端末ではゲームのページからインストールでき、サインインできる人は誰でもダウンロードできます。',
+  'vn.sending': 'サーバーに送信中 {done} / {total}',
+  'book.gameFiles': 'ゲームのファイル',
+  'book.gameFilesLoading': 'サーバーのファイルを確認しています…',
+  'book.gameFilesFailed': 'ゲームのファイルを一覧できませんでした：{message}',
+  'book.gameFilesCount': '{count}ファイル・{size}',
+  'book.gameInstall': 'このブラウザにインストール',
+  'book.gameLink': 'インストール済みのゲームを追加…',
+  'book.gameSetup': 'ダウンロードしてインストール…',
+  'book.gameSetupHint':
+    '選んだフォルダにファイルをダウンロードし、このパソコンでインストーラーを開きます。終わったらインストール済みのゲームとして追加すると、テキストをリーダーで読みながら遊べます。',
+  'book.gameSetupReady':
+    '{dir} にダウンロードしました。インストールし、アップデートがあれば実行してから、ゲームを追加してください。',
+  'book.gameSetupNone':
+    '{dir} にダウンロードしました。インストールは不要です。そこからゲームを追加してください。',
+  'book.gameSetupProgram': '開くプログラム',
+  'book.gameSetupOpen': '開く',
+  'book.gameSetupOpening':
+    '開いています… WineやProtonでは、ゲームごとに初回だけ1分ほどかかります。',
+  'book.gameSetupDisc': 'ディスク{number}',
+  'book.gameSetupDiscs': 'ドライブのディスク',
+  'book.gameSave': 'フォルダに保存…',
+  'book.gameInstallHint':
+    '「インストール」するとこのリーダーの中で遊べます。「保存」と「ダウンロード」は元のファイルを取り出すもので、WindowsやWineへのインストールはご自身で行います。',
+  'book.gameSaving': '保存中 {done} / {total}',
+  'book.gameSaved': '保存しました。既にあるファイルはそのままです。',
+  'book.gameStop': '停止',
+  'book.gameZip': 'ZIPでダウンロード',
+  'book.gameArchive':
+    'この圧縮ファイルはパソコンで展開してから、ゲームのフォルダを読み込んでください。',
+  'book.gameOpenServer': 'サーバーのサイトでダウンロード',
   'book.fileAdded': '{format}・{date} 追加',
   'book.fileSizeAdded': '{format}・{size} MB・{date} 追加',
   'book.wordCoverage': '{count}語・既知 {percent}%・未知 {new}語',

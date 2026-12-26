@@ -32,9 +32,12 @@ export interface CalibreBook {
   published?: number | null;
   /** Epoch milliseconds */
   added: number;
-  /** 'VN' for a game folder in VN_PATH (file and cover are relative to it) */
+  /**
+   * 'VN' for an ONScripter game's folder in VN_PATH, 'GAME' for a Windows game's files there
+   * (server-games.ts); file and cover are relative to it
+   */
   format: string;
-  /** An ONScripter game: a VN folder, or a CBZ/ZIP holding one rather than manga */
+  /** A visual novel: a VN_PATH game, or a CBZ/ZIP holding an ONScripter one rather than manga */
   vn?: boolean;
   size: number;
   file: string;
@@ -131,7 +134,9 @@ export function calibreBookUrl(book: CalibreBook) {
 }
 
 export function calibreCoverUrl(book: CalibreBook) {
-  return book.cover ? toLibraryUrl(book.cover, book.format === 'VN' ? vnUrl : libraryUrl) : '';
+  return book.cover
+    ? toLibraryUrl(book.cover, ['VN', 'GAME'].includes(book.format) ? vnUrl : libraryUrl)
+    : '';
 }
 
 /**

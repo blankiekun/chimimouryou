@@ -258,10 +258,16 @@ export async function catalog(): Promise<CalibreBook[]> {
 export async function cachedCatalogTitles() {
   const cached = await cacheGet<{ books: ApiBook[] }>(`catalog:${serverBase}`);
 
-  return cached && new Set(cached.books.map((book) => book.title));
+  return (
+    cached &&
+    new Set(cached.books.filter((book) => book.format !== 'GAME').map((book) => book.title))
+  );
 }
 
-/** books.id of a catalog title (live books only), from the last catalog read or its cache. */
+/**
+ * books.id of a catalog title (live books only), from the last catalog read or its cache. None for
+ * a Windows game's files ('GAME'): what is read in it belongs to the reader's own game record.
+ */
 export async function bookIdOf(title: string) {
   if (!catalogBooks) {
     const cached = await cacheGet<{ books: ApiBook[] }>(`catalog:${serverBase}`);
@@ -269,7 +275,7 @@ export async function bookIdOf(title: string) {
     catalogBooks = cached ? cached.books.map(toCalibreBook) : await catalog();
   }
 
-  return catalogBooks.find((book) => book.title === title)?.bookId;
+  return catalogBooks.find((book) => book.title === title && book.format !== 'GAME')?.bookId;
 }
 
 function emptyMirror(): Mirror {

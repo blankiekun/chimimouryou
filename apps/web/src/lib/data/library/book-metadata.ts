@@ -118,7 +118,10 @@ async function fetchBookMetadata(refresh = true) {
 
   const [mirror, books] = await Promise.all([syncMirror(refresh), loadCalibreCatalog()]);
   const titles = new Map(books.map((book) => [book.bookId, book.title]));
-  const catalogTitles = new Set(titles.values());
+  // A server game's record stays its reader's own (bookIdOf); the shared details below win over its.
+  const catalogTitles = new Set(
+    books.filter((book) => book.format !== 'GAME').map((book) => book.title)
+  );
   const rows = [
     // Windows games' own (game docs); a catalog book of the same name keeps its row.
     ...mirror.gameDocs
@@ -328,12 +331,21 @@ export function vndbAltTitles(vn: any) {
   };
 }
 
-async function searchVndb(query: string): Promise<MetadataCandidate[]> {
+const searchVndb = (query: string) => vndbVns(['search', '=', query], 'searchrank');
+
+/** A VNDB visual novel by its id ("v44199") or a release's of it alone ("r3950"), if there is one */
+export async function vndbEntry(id: string): Promise<MetadataCandidate | undefined> {
+  const found = await vndbVns(id[0] === 'r' ? ['release', '=', ['id', '=', id]] : ['id', '=', id]);
+
+  return found.length === 1 ? found[0] : undefined;
+}
+
+async function vndbVns(filters: unknown[], sort = 'id'): Promise<MetadataCandidate[]> {
   const { results } = await postJson('https://api.vndb.org/kana/vn', {
-    filters: ['search', '=', query],
+    filters,
     fields:
       'title,alttitle,titles.title,titles.lang,titles.latin,titles.official,titles.main,aliases,description,image.url,released,rating,tags.name,tags.rating,tags.spoiler',
-    sort: 'searchrank',
+    sort,
     results: 8
   });
 

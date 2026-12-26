@@ -70,18 +70,27 @@ export function windowsGameFolder(title: string) {
 }
 
 export const notGames =
-  /(?:^|[\\/])(?:setup|install|uninst|unins\d*|config|vcredist|dxsetup|dotnet)[^\\/]*$/i;
+  /(?:^|[\\/])(?:setup|install|instmsi|uninst|unins\d*|config|vcredist|dxsetup|dotnet)[^\\/]*$/i;
+
+/** Updaters and patches, run after the game is installed (windows-game-dialog.svelte) */
+export const updaterPattern = /(?:upd|patch|パッチ|修正|アップデート)[^/]*\.exe$/i;
+
+/** Folders beside a game that hold other versions of its program, or its runtimes */
+const sideFolder = /(?:^|\/)(?:upd|patch|crk|crack|_?redist)[^/]*\//i;
+
+const besideGame = (path: string) =>
+  notGames.test(path) || updaterPattern.test(path) || sideFolder.test(path);
 
 /**
- * The folder's programs (.exe), the likeliest game first: setup, uninstall and config tools
- * last, then the shallowest, then the largest.
+ * The folder's programs (.exe), the likeliest game first: setup, uninstall and config tools and
+ * updates last, then the shallowest, then the largest.
  */
 export function windowsPrograms(files: Record<string, { size: number }>) {
   return Object.keys(files)
     .filter((path) => /\.exe$/i.test(path))
     .sort(
       (a, b) =>
-        Number(notGames.test(a)) - Number(notGames.test(b)) ||
+        Number(besideGame(a)) - Number(besideGame(b)) ||
         a.split('/').length - b.split('/').length ||
         files[b].size - files[a].size ||
         a.localeCompare(b)
@@ -98,7 +107,8 @@ export async function copyWindowsGame(
   folder: string,
   files: Record<string, File>,
   onProgress: (done: number, total: number) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  overwrite = false
 ) {
   const root = await (
     await navigator.storage.getDirectory()
@@ -112,9 +122,22 @@ export async function copyWindowsGame(
       (dir, name) => dir.then((parent) => parent.getDirectoryHandle(name, { create: true })),
       Promise.resolve(root)
     );
+
+  await copyFiles(game, files, onProgress, signal, overwrite);
+}
+
+/** copyWindowsGame's copy into any folder (server-games.ts: one picked on the disk). */
+export async function copyFiles(
+  target: FileSystemDirectoryHandle,
+  files: Record<string, File>,
+  onProgress: (done: number, total: number) => void,
+  signal?: AbortSignal,
+  /** An update's files: one of the same size is a new version, not a finished copy */
+  overwrite = false
+) {
   const total = Object.values(files).reduce((sum, file) => sum + file.size, 0);
   // Promises, so files copied in parallel share one getDirectoryHandle per folder.
-  const dirs = new Map([['', Promise.resolve(game)]]);
+  const dirs = new Map([['', Promise.resolve(target)]]);
   const dirOf = (path: string): Promise<FileSystemDirectoryHandle> => {
     let dir = dirs.get(path);
 
@@ -137,6 +160,19 @@ export async function copyWindowsGame(
 
   onProgress(0, total);
 
+  function add(bytes: number) {
+    done += bytes;
+
+    const now = Date.now();
+    const whole = Math.floor((done * 100) / (total || 1));
+
+    if (whole !== percent || now - reported >= 100) {
+      percent = whole;
+      reported = now;
+      onProgress(done, total);
+    }
+  }
+
   async function worker() {
     try {
       while (next < queue.length) {
@@ -147,19 +183,21 @@ export async function copyWindowsGame(
         const dir = await dirOf(path.slice(0, Math.max(cut, 0)));
         const handle = await dir.getFileHandle(path.slice(cut + 1), { create: true });
 
-        if ((await handle.getFile()).size !== file.size) {
-          await file.stream().pipeTo(await handle.createWritable(), { signal });
-        }
+        if (!overwrite && (await handle.getFile()).size === file.size) {
+          add(file.size);
+        } else {
+          // Counted as they pass: one file can be a disc image of several GB.
+          const counter = new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, controller) {
+              add(chunk.byteLength);
+              controller.enqueue(chunk);
+            }
+          });
 
-        done += file.size;
-
-        const now = Date.now();
-        const whole = Math.floor((done * 100) / (total || 1));
-
-        if (whole !== percent || now - reported >= 100) {
-          percent = whole;
-          reported = now;
-          onProgress(done, total);
+          await file
+            .stream()
+            .pipeThrough(counter)
+            .pipeTo(await handle.createWritable(), { signal });
         }
       }
     } catch (error) {

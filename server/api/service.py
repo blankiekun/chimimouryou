@@ -17,8 +17,9 @@ import sys
 import threading
 import time
 import unicodedata
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import apidb
 # httpbase.py (shared request checks) is in the parent folder: /app in the images, server/ here.
@@ -31,6 +32,7 @@ HOST = os.environ.get('API_HOST', '127.0.0.1')
 PORT = int(os.environ.get('API_PORT', '8769'))
 ACCOUNT_DATA_DIR = os.environ.get('ACCOUNT_DATA_DIR', '/data/accounts')
 CALIBRE_CATALOG = os.environ.get('CALIBRE_CATALOG', '/data/state/catalog/catalog.json')
+VN_DIR = os.environ.get('VN_DIR', '/vn')
 INTERNAL_TOKEN_FILE = os.environ.get('INTERNAL_TOKEN_FILE', '/data/state/internal-token')
 MIN_FREE_BYTES = int(os.environ.get('MIN_FREE_MB', '1024')) * 1024 * 1024
 VERSION = os.environ.get('VERSION', 'docker')
@@ -148,6 +150,25 @@ def int_param(query: dict, name: str, default: int, low: int, high: int | None =
     if not re.fullmatch(r'\d{1,16}', value) or int(value) < low or (high is not None and int(value) > high):
         raise ApiError(400, f'Bad {name}')
     return int(value)
+
+
+class Chunks:
+    """A write-only file sending HTTP/1.1 chunks. No length is known ahead, so the last (empty) chunk is
+    what tells a whole download from one cut off."""
+
+    def __init__(self, wfile):
+        self.wfile = wfile
+
+    def write(self, data) -> int:
+        if data:
+            self.wfile.write(b'%x\r\n' % len(data) + data + b'\r\n')
+        return len(data)
+
+    def flush(self):
+        pass
+
+    def end(self):
+        self.wfile.write(b'0\r\n\r\n')
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -515,6 +536,46 @@ class Handler(BaseHTTPRequestHandler):
             pass
         raise ApiError(404, 'No such game')
 
+    def get_files_zip(self, match):
+        """A game folder (catalog format GAME) as one ZIP, stored: disc images and archives don't shrink."""
+        rows = db.query("SELECT file FROM books WHERE id = ? AND format = 'GAME' AND deleted = 0", (int(match[1]),))
+        folder = os.path.join(VN_DIR, rows[0]['file']) if rows else ''
+        if not folder or not os.path.isdir(folder):
+            raise ApiError(404, 'No such game folder')
+        return 200, folder
+
+    def send_folder(self, folder: str):
+        """Streams the ZIP. The status is out before the files are read, so an error (a file gone, the disk
+        unmounted) can only cut the answer off, which the browser reports as a failed download."""
+        name = os.path.basename(folder)
+        self.close_connection = True
+        self.protocol_version = 'HTTP/1.1'
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/zip')
+        self.send_header('Content-Disposition', f"attachment; filename*=UTF-8''{quote(name, safe='')}.zip")
+        self.send_header('Transfer-Encoding', 'chunked')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Accel-Buffering', 'no')  # nginx would write GBs to its temp files
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        out = Chunks(self.wfile)
+
+        def unreadable(error):
+            raise error
+
+        try:
+            with zipfile.ZipFile(out, 'w', strict_timestamps=False) as archive:
+                for parent, folders, files in os.walk(folder, onerror=unreadable):
+                    folders[:] = sorted(sub for sub in folders if not sub.startswith('.'))
+                    for file in sorted(files):
+                        path = os.path.join(parent, file)
+                        if not file.startswith('.'):
+                            inside = os.path.join(name, os.path.relpath(path, folder))
+                            archive.write(path, os.fsencode(inside).decode('utf-8', 'replace'))
+            out.end()
+        except OSError as error:
+            self.log_message('zip of %s cut off: %s', name, error)
+
     ROUTES = [
         ('GET', re.compile(r'/api/v1/version'), get_version),
         ('GET', re.compile(r'/api/v1/catalog'), get_catalog),
@@ -537,6 +598,7 @@ class Handler(BaseHTTPRequestHandler):
         ('GET', re.compile(r'/api/v1/books/(\d+)/text'), get_text),
         ('PUT', re.compile(r'/api/v1/books/(\d+)/cover'), put_cover),
         ('GET', re.compile(r'/api/v1/books/(\d+)/cover'), get_cover),
+        ('GET', re.compile(r'/api/v1/books/(\d+)/files\.zip'), get_files_zip),
         ('GET', re.compile(r'/api/v1/games'), get_games),
         ('PUT', re.compile(rf'/api/v1/games/([^/]+)/docs/({kinds("game_docs")})'), put_game_doc),
         ('PUT', re.compile(r'/api/v1/games/([^/]+)'), put_game),
@@ -565,7 +627,9 @@ class Handler(BaseHTTPRequestHandler):
             if not route:
                 raise ApiError(405, 'Method not allowed')
             status, body, *headers = route[0](self, route[1])
-            if isinstance(body, bytes):
+            if isinstance(body, str):
+                self.send_folder(body)
+            elif isinstance(body, bytes):
                 self.send_raw(status, body, headers[0] if headers else None)
             else:
                 self.send(status, body, headers[0] if headers else None)

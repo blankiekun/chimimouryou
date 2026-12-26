@@ -9,11 +9,16 @@
   import SectionHead from '$lib/components/section-head.svelte';
   import { dialogManager } from '$lib/data/dialog-manager';
   import { desktopGames, type PickResult } from '$lib/data/vn/native-games';
-  import { windowsGameBook, windowsGameFolder } from '$lib/data/vn/windows-game';
+  import { readHandle, windowsGameBook, windowsGameFolder } from '$lib/data/vn/windows-game';
+  import { uploadServerGame } from '$lib/data/vn/server-games';
+  import { formatBytes } from '$lib/data/vn/vn-upload';
+  import KeepOnServer from '$lib/components/vn/keep-on-server.svelte';
+  import { t$ } from '$lib/i18n';
+  import { onDestroy } from 'svelte';
   import type { LoadData } from '$lib/functions/file-loaders/types';
 
   interface Props {
-    /** The game's record: its title, folder and program (link mode) */
+    /** The game's record: its title, folder and program (link mode); in add mode a fixed title */
     title?: string;
     folder?: string;
     exe?: string;
@@ -21,18 +26,53 @@
     gone?: string;
     /** Add mode: saves the new record (the library's saveWindowsGame) */
     save?: (book: LoadData) => Promise<void>;
+    /** Lists the library again: the game's files went to the server */
+    refresh?: () => void;
     /** Called once linked (and saved) */
     done?: () => void;
   }
 
-  let { title = '', folder, exe = '', gone, save, done }: Props = $props();
+  let { title = '', folder, exe = '', gone, save, refresh, done }: Props = $props();
 
   const adding = $derived(!folder);
   let picked = $state<Extract<PickResult, { status: 'picked' }>>();
   let program = $state(-1);
-  let name = $state('');
+  // A server game keeps the server's title: Home and synced progress go by it.
+  // svelte-ignore state_referenced_locally
+  let name = $state(title);
   let busy = $state(false);
   let error = $state('');
+  let keep = $state(false);
+  let files: Record<string, File> | undefined;
+  let progress = $state<{ done: number; total: number }>();
+  let sent = $state(false);
+  const abort = new AbortController();
+
+  onDestroy(() => {
+    abort.abort();
+    if (sent) refresh?.();
+  });
+
+  /** The app's own dialog gives a path; the page needs the folder itself to read its files. */
+  async function pickFiles() {
+    files = undefined;
+    if (!keep) return;
+    try {
+      const folder = await (window as any).showDirectoryPicker({
+        id: 'windows-game',
+        mode: 'read'
+      });
+
+      busy = true;
+      files = await readHandle(folder);
+      if (!name.trim()) name = folder.name;
+    } catch (pickError: any) {
+      keep = false;
+      if (pickError?.name !== 'AbortError') error = pickError.message;
+    } finally {
+      busy = false;
+    }
+  }
 
   const heading = $derived(
     adding
@@ -44,7 +84,13 @@
 
   async function choose() {
     error = '';
-    const result = await desktopGames()!.pick({ title: adding ? name : title, exe, gone });
+    const result = await desktopGames()!.pick({
+      title: adding ? name : title,
+      exe,
+      gone,
+      // A server game: its installer may have run here (server-game-files.svelte).
+      installed: adding && title ? windowsGameFolder(title) : undefined
+    });
 
     if (result.status !== 'picked') return;
     picked = result;
@@ -56,6 +102,16 @@
     busy = true;
     error = '';
     try {
+      if (files && !sent) {
+        name = await uploadServerGame(
+          name.trim(),
+          files,
+          (done, total) => (progress = { done, total }),
+          abort.signal
+        );
+        sent = true;
+      }
+
       const gameTitle = adding ? name.trim() : title;
       const key = folder ?? windowsGameFolder(gameTitle);
       const result = await desktopGames()!.link(picked!.id, program, key, gameTitle);
@@ -68,8 +124,12 @@
       error = linkError.message;
     } finally {
       busy = false;
+      progress = undefined;
     }
   }
+
+  // svelte-ignore state_referenced_locally
+  if (adding && title) choose();
 
   const wantedName = $derived(exe.split(/[\\/]/).pop());
 </script>
@@ -92,8 +152,11 @@
   {#if adding}
     <label class="ng-field">
       <span class="ng-label">Title</span>
-      <input class="app-input" bind:value={name} lang="ja" disabled={busy} />
+      <input class="app-input" bind:value={name} lang="ja" disabled={busy || !!title || sent} />
     </label>
+    {#if !title}
+      <KeepOnServer bind:checked={keep} disabled={busy || sent} onchange={pickFiles} />
+    {/if}
   {/if}
 
   <div class="ng-step">
@@ -137,6 +200,14 @@
     </div>
   {/if}
 
+  {#if progress}
+    <p class="ng-dim" role="status">
+      {$t$('vn.sending', {
+        done: formatBytes(progress.done),
+        total: formatBytes(progress.total)
+      })}
+    </p>
+  {/if}
   {#if error}
     <p class="ng-warn" role="alert">{error}</p>
   {/if}

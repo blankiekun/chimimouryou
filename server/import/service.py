@@ -22,6 +22,9 @@ rebuilt so the books show up in the library.
   POST remove   {"ids": [catalog ids]}         -> {"removed": [...], "failed": [...]}
        (admins only): books go to Calibre's recycle bin (`calibredb remove`), game
        folders (negative ids) are deleted from VN_DIR; then the catalog is rebuilt.
+  GET  /games/upload?title=&id=&size=   the sizes of the files already there of a Windows game's
+       upload (`id`: a fingerprint of its files); POST with &path=&offset= appends a chunk.
+  POST /games/finish {"title", "id", "files": {path: size}}   puts it in VN_DIR once complete.
        Books older than 14 days are emptied from the recycle bin daily (expire_trash).
 
 A ZIP holding an ONScripter game (a script such as 0.txt or nscript.dat) is not
@@ -35,6 +38,7 @@ as EPUBs or CBZs, one job per volume, with their Calibre title, series, index, i
 Standard library only, plus python3-cryptography for the passwords of added servers. Not part of upstream.
 """
 import fcntl
+import hashlib
 import io
 import json
 import os
@@ -109,6 +113,8 @@ work = threading.Condition(lock)
 jobs: dict[str, dict] = {}
 # Uploads still being received (under lock): bytes per account, so checks count them too.
 uploading: dict[str, list[int]] = {}
+# Folders of game uploads a chunk is being written to
+uploading_games: set[str] = set()
 
 
 def queue_dir():
@@ -598,9 +604,73 @@ def start_sources():
     sources.start(STATE_DIR, enqueue_file, import_jobs)
 
 
+# A Windows game's files sent from the import dialog (server-games.ts), in chunks so a disc image
+# passes proxies' body limits and goes on where it stopped. They wait in a hidden folder of the
+# account's, which the catalog skips, and become VN_DIR/<title> once all are there.
+MAX_CHUNK_BYTES = 64 * 1024 * 1024
+KEEP_UPLOAD_SECONDS = 7 * 24 * 3600
+
+
+def upload_dir(account: str, title: str, files_id: str) -> str:
+    """`files_id`: the reader's fingerprint of the picked files, so two versions of a game never mix."""
+    if not re.fullmatch(r'[0-9a-f]{64}', files_id):
+        raise ApiError(400, 'Invalid request')
+    key = hashlib.sha256(f'{account}\0{files_id}\0{title}'.encode()).hexdigest()[:32]
+    return os.path.join(VN_DIR, f'.uploading-{key}')
+
+
+def game_folder(title: str) -> str:
+    """The folder an upload becomes. Refuses one that exists: nobody's files are overwritten."""
+    if not os.path.isdir(VN_DIR) or not os.access(VN_DIR, os.W_OK):
+        raise ApiError(400, 'There is no visual novel folder (VN_PATH) to add games to')
+    # Windows and SMB shares drop dots and spaces at the end.
+    name = vn_title(re.sub(r'[\x00-\x1f\x7f]', '', title)).rstrip('. ') or 'game'
+    if os.path.lexists(os.path.join(VN_DIR, name)):
+        raise ApiError(409, f'{name} is already on the server')
+    return name
+
+
+def upload_path(folder: str, path: str) -> str:
+    parts = path.split('/')
+    if any(part in ('', '.', '..') or len(part.encode()) > 255 or re.search(r'[\x00-\x1f\x7f\\]', part)
+           for part in parts):
+        raise ApiError(400, 'Invalid file name')
+    return os.path.join(folder, *parts)
+
+
+def uploaded_files(folder: str) -> dict[str, int]:
+    return {os.path.relpath(os.path.join(root, name), folder): os.path.getsize(os.path.join(root, name))
+            for root, _, names in os.walk(folder) for name in names}
+
+
+def finish_upload(account: str, title: str, files_id: str, files: dict[str, int]) -> dict:
+    name = game_folder(title)
+    folder = upload_dir(account, title, files_id)
+    if not files or uploaded_files(folder) != files:
+        raise ApiError(409, 'Some files are missing on the server; add the game again to go on')
+    os.utime(folder)  # the catalog's "added"
+    os.rename(folder, os.path.join(VN_DIR, name))
+    rebuild_catalog()
+    try:
+        with open(CATALOG_OUTPUT, encoding='utf-8') as f:
+            books = json.load(f)['books']
+    except (OSError, ValueError, KeyError):
+        books = []
+    # Another title's namesake gets a suffix there, and the reader goes by the catalog's title.
+    return {'title': next((book['title'] for book in books if book.get('id') == vn_folder_id(name)), name)}
+
+
 def vn_folder_id(name: str) -> int:
     """build-catalog.py's id for a game folder."""
     return -(zlib.crc32(name.encode()) & 0x7fffffff) or -1
+
+
+def only_game_files(folder: str) -> bool:
+    """Whether a folder holds something but no ONScripter script: the owner's own installers and disc images."""
+    names = os.listdir(folder)
+    inside = [os.path.join(folder, name) for name in names]
+    names += [name for path in inside if os.path.isdir(path) for name in os.listdir(path)]
+    return bool(names) and not any(name.lower() in VN_SCRIPTS for name in names)
 
 
 def remove_books(ids: list[int]) -> dict:
@@ -631,6 +701,8 @@ def remove_books(ids: list[int]) -> dict:
             try:
                 if entry.is_symlink() or not entry.is_dir():
                     raise OSError('not a folder')
+                if only_game_files(entry.path):
+                    raise OSError('installers and disc images are only deleted on the disk itself')
                 shutil.rmtree(entry.path)
                 removed.append(vn_folder_id(entry.name))
             except OSError as error:
@@ -812,6 +884,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_image(lambda account: sources.server_image(account, int(match[1]), href))
         if url.path.startswith('/sources/'):
             return self.handle_api(lambda: self.sources_api('GET'))
+        if url.path == '/games/upload':
+            return self.handle_api(lambda: self.upload_state(url))
         if url.path != '/jobs':
             return self.send(404, {'error': 'not found'})
 
@@ -829,6 +903,10 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split('?', 1)[0]
         if not httpbase.from_nginx(self.headers, INTERNAL_TOKEN_FILE):
             return self.send(403, {'error': 'Only nginx may call this service'})
+        if path == '/games/upload':
+            return self.handle_api(lambda: self.upload_game(url))
+        if path == '/games/finish':
+            return self.handle_api(self.finish_game)
         if path == '/add':
             return self.handle_api(lambda: self.add(url))
         if path == '/series':
@@ -873,6 +951,68 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, KeyError, TypeError) as error:
             raise ApiError(400, 'Invalid request') from error
         return remove_books(ids)
+
+    def upload_state(self, url):
+        """What is already there of an upload; refuses one that can't finish before its first byte."""
+        account = self.account()
+        query = parse_qs(url.query)
+        title, size = query.get('title', [''])[0], query.get('size', ['0'])[0]
+        game_folder(title)
+        files = uploaded_files(upload_dir(account, title, query.get('id', [''])[0]))
+        if int(size if size.isdecimal() else 0) - sum(files.values()) > shutil.disk_usage(VN_DIR).free - MIN_FREE_BYTES:
+            raise ApiError(507, 'Not enough free space on the server')
+        return {'files': files}
+
+    def upload_game(self, url):
+        """Appends a chunk to a file of an upload; `offset` must be the size it has there."""
+        account = self.account()
+        self.same_origin()
+        query = parse_qs(url.query)
+        title, files_id, path, offset = (query.get(key, [''])[0] for key in ('title', 'id', 'path', 'offset'))
+        try:
+            length = int(self.headers.get('Content-Length') or 0)
+        except ValueError as error:
+            raise ApiError(400, 'Invalid request') from error
+        if not 0 <= length <= MAX_CHUNK_BYTES or not offset.isdecimal():
+            raise ApiError(400, 'Invalid request')
+        game_folder(title)
+        folder = upload_dir(account, title, files_id)
+        file = upload_path(folder, path)
+        if shutil.disk_usage(VN_DIR).free - length < MIN_FREE_BYTES:
+            raise ApiError(507, 'Not enough free space on the server')
+        with lock:
+            if folder in uploading_games:
+                raise ApiError(409, 'This game is already being sent')
+            uploading_games.add(folder)
+        try:
+            os.makedirs(os.path.dirname(file), exist_ok=True)
+            with open(file, 'ab') as out:
+                if out.tell() != int(offset):
+                    raise ApiError(409, 'The file changed on the server; add the game again to go on')
+                while length:
+                    chunk = self.rfile.read(min(length, 1 << 20))
+                    if not chunk:
+                        raise ApiError(400, 'Upload incomplete')
+                    out.write(chunk)
+                    length -= len(chunk)
+        except OSError as error:
+            raise ApiError(507, 'Could not store the file') from error
+        finally:
+            with lock:
+                uploading_games.discard(folder)
+        return {}
+
+    def finish_game(self):
+        account = self.account()
+        self.same_origin()
+        try:
+            body = json.loads(httpbase.read_body(self, 32 << 20))
+            title, files_id, files = body['title'], body['id'], body['files']
+            if not isinstance(title, str) or not isinstance(files_id, str) or not isinstance(files, dict):
+                raise ValueError
+        except (ValueError, KeyError, TypeError) as error:
+            raise ApiError(400, 'Invalid request') from error
+        return finish_upload(account, title, files_id, files)
 
     def add(self, url):
         account = self.account()
@@ -986,7 +1126,9 @@ def main():
     # Games half unpacked when the service stopped.
     if os.path.isdir(VN_DIR) and os.access(VN_DIR, os.W_OK):
         for entry in os.scandir(VN_DIR):
-            if entry.name.startswith('.importing-'):
+            if entry.name.startswith('.importing-') or (
+                    # shortcut: old unfinished uploads go at the next start only, use a timer if they pile up.
+                    entry.name.startswith('.uploading-') and time.time() - entry.stat().st_mtime > KEEP_UPLOAD_SECONDS):
                 shutil.rmtree(entry.path, ignore_errors=True)
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=expire_trash, daemon=True).start()

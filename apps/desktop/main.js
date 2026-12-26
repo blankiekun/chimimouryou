@@ -535,6 +535,7 @@ if (!app.requestSingleInstanceLock()) {
     registerGames({
       app,
       dialog,
+      shell,
       ipcMain,
       BrowserWindow,
       desktopCapturer,

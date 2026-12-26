@@ -1,6 +1,7 @@
 <script lang="ts">
   import BookCard from '$lib/components/book-card/book-card.svelte';
   import BookFriends from '$lib/components/social/book-friends.svelte';
+  import ServerGameFiles from '$lib/components/vn/server-game-files.svelte';
   import SendBook from '$lib/components/social/send-book.svelte';
   import type { BookCardProps } from '$lib/components/book-card/book-card-props';
   import ContinueReadingShelf from '$lib/components/library/continue-reading-shelf.svelte';
@@ -68,6 +69,8 @@
     changed: void;
     /** Delete a book whose stored data is damaged */
     delete: { id: number };
+    /** Install a server game in this browser (its title is the open book's) */
+    install: void;
   }>();
 
   let layer: HTMLDivElement;
@@ -93,7 +96,8 @@
   $: canEdit = isCalibre && hasPermission($account$, 'series');
   $: canEditSeries = canEdit || localSeries;
   /** Without `canEdit` (Browser source, standalone) a Windows game's pick is its own details. */
-  $: canFind = canEdit || windowsGame;
+  $: serverGame = calibreBook?.format === 'GAME' ? calibreBook : undefined;
+  $: canFind = canEdit || (windowsGame && !serverGame);
   $: onHome = $homeBookTitles$.includes(book.title) || isContinueReading(book, $homeRemovedTitles$);
   $: seriesBooks = book.series
     ? orderSeries(bookCards.filter((card) => card.series === book.series))
@@ -229,7 +233,7 @@
           >
             Delete
           </button>
-        {:else}
+        {:else if !serverGame || windowsGame || isReading(book) || isFinished(book)}
           <button
             type="button"
             class="app-button app-button-primary"
@@ -291,6 +295,16 @@
               {$t$('book.from', { source: sourceNames[metadata.source] })}
             </a>
           </div>
+        {/if}
+
+        {#if serverGame}
+          {#key serverGame.file}
+            <ServerGameFiles
+              book={serverGame}
+              added={windowsGame}
+              oninstall={() => dispatch('install')}
+            />
+          {/key}
         {/if}
 
         <DetailsDifficulty
@@ -411,7 +425,10 @@
               <dt>{$t$('book.file')}</dt>
               <dd>
                 {$t$(calibreBook.size ? 'book.fileSizeAdded' : 'book.fileAdded', {
-                  format: calibreBook.format === 'VN' ? $t$('book.gameFolder') : calibreBook.format,
+                  format:
+                    calibreBook.format === 'VN' || serverGame
+                      ? $t$('book.gameFolder')
+                      : calibreBook.format,
                   size: (calibreBook.size / 1e6).toFixed(1),
                   date: new Date(calibreBook.added).toLocaleDateString()
                 })}

@@ -29,6 +29,7 @@
     readHandle,
     readHead,
     roomFor,
+    updaterPattern,
     searchHookScripts,
     windowsGameBlocker,
     windowsGameBlockerText,
@@ -38,6 +39,15 @@
     vnboxZipsSize,
     zipGameFiles
   } from '$lib/data/vn/windows-game';
+  import {
+    asFiles,
+    serverGame,
+    serverGameFiles,
+    uploadServerGame
+  } from '$lib/data/vn/server-games';
+  import KeepOnServer from '$lib/components/vn/keep-on-server.svelte';
+  import VnboxDiscs from '$lib/components/vn/vnbox-discs.svelte';
+  import { t$ } from '$lib/i18n';
   import type { HookScript } from '$lib/data/vn/windows-game';
   import { installed$, installWay } from '$lib/data/standalone/install-app';
   import {
@@ -47,16 +57,19 @@
     discDrive,
     discFilePattern,
     discPath,
+    discPaths,
     discSetup,
     discsOf,
     folderDiscs,
     folderSetup,
     installDir,
+    installOrder,
     installedPrograms,
     prefixSnapshot,
     installerKind,
     installerNames,
     installUrl,
+    keepLargeFiles,
     listDisc,
     moveInstalledGame,
     msiArgs,
@@ -75,11 +88,17 @@
     save?: (book: LoadData) => Promise<void>;
     /** Title of a game in the library to add the files for (/v, files missing) */
     existing?: string;
+    /** Title of a game whose files are on the server (server-games.ts): installs those */
+    server?: string;
+    /** A game's files dropped on the library (pickedGame) */
+    dropped?: { name: string; files: Record<string, File> };
+    /** Lists the library again: the game's files went to the server */
+    refresh?: () => void;
     /** Called once an existing game's files are copied */
     added?: () => void;
   }
 
-  let { save, existing, added }: Props = $props();
+  let { save, existing, server, dropped, refresh, added }: Props = $props();
 
   const blocker = windowsGameBlocker();
   /** Safari on iPhone/iPad in a tab: its 7-day cleanup would delete the copied game. */
@@ -133,7 +152,26 @@
   let installer = $state('');
   let kind = $state<InstallerKind>();
   let silent = $state(true);
-  let phase = $state<'pick' | 'installing' | 'finding' | 'installed'>('pick');
+  /** 'copied': the game is in its folder, and an update can run before it is added */
+  let phase = $state<'pick' | 'installing' | 'finding' | 'installed' | 'copied'>('pick');
+  /** All the picked files, by path: what goes to the server, and the updaters beside the discs */
+  let source = $state.raw<Record<string, File>>({});
+  const updaters = $derived(
+    windowsPrograms(source).filter((path) => updaterPattern.test(path) && path !== exe)
+  );
+  /** Where the game's program is, as an updater asks for it */
+  const gameDir = $derived(
+    `${installDir(windowsGameFolder(title.trim()))}\\${exe.replaceAll('/', '\\')}`.replace(
+      /\\[^\\]*$/,
+      ''
+    )
+  );
+  /** The updater that is running, and those that ran */
+  let updating = $state('');
+  let updated = $state<string[]>([]);
+  let keep = $state(false);
+  let sent = $state(false);
+  let sending = $state(false);
   let frameUrl = $state<string>();
   let frame: HTMLIFrameElement | undefined = $state();
   let installBefore = new Map<string, number>();
@@ -197,11 +235,54 @@
     target = existing ?? '';
   }
 
-  if (!blocker) findMissing();
+  /** The server's files are being listed */
+  let reading = $state(false);
+
+  if (!blocker)
+    findMissing().then(() =>
+      dropped ? useFolder(dropped.name, dropped.files) : useServerGame(server ?? existing)
+    );
+
+  /** The server's files of this game as the picked ones: its discs, else its folder. */
+  async function useServerGame(name: string | undefined) {
+    reading = !!name;
+    try {
+      const book = name && (await serverGame(name));
+
+      if (!book) return;
+
+      const listed = await serverGameFiles(book);
+      const found = asFiles(listed);
+      const known = missing.find((game) => game.title === name);
+
+      if (known && found[known.info.exe!]) {
+        await useFolder(book.title, found);
+        install = false;
+        target = book.title;
+        return;
+      }
+      // /v only adds files to the record; installing makes a new one.
+      if (!server) {
+        error = "The server has this game's installer. Install it from the game's library page.";
+        return;
+      }
+
+      await useFolder(book.title, found);
+      title = book.title;
+      picked = known?.info.hookFile;
+    } catch (listError: any) {
+      error = `Could not read the server's files: ${listError.message}`;
+    } finally {
+      reading = false;
+    }
+  }
 
   /** A folder's (or ZIP's) files: a game, an installer (folderSetup) or disc images. */
   async function useFolder(name: string, picked: Record<string, File>, zipped = false) {
-    const images = folderDiscs(picked);
+    const only = folderDiscs(picked);
+    const images = only.length
+      ? only
+      : discPaths(Object.entries(picked).map(([path, { size }]) => ({ path, size })));
     const pick = ++picks;
 
     error = '';
@@ -223,6 +304,9 @@
 
         copied = undefined;
         await useDiscs(found, zipped);
+        source = picked;
+        // The folder is named by the reader, its discs by their makers (CARNIVAL_ORANGE).
+        title = name;
       } catch (unpackError: any) {
         copied = undefined;
         if (unpackError?.name !== 'AbortError') error = unpackError.message;
@@ -231,6 +315,7 @@
     }
 
     files = picked;
+    source = picked;
     folderName = name;
     title = name;
     discs = [];
@@ -261,14 +346,32 @@
     if (!unpacked) dropStaged();
     staged = unpacked;
     discs = await discsOf(picked);
+    source = Object.fromEntries(picked.map((file) => [file.name, file]));
     files = {};
     install = false;
     protection = [];
     discPrograms = [];
     autorun = undefined;
     folderName = discs.map((disc) => disc.main.name).join(', ');
-    title = discs[0].main.name.replace(/\.[^.]*$/, '');
 
+    const listings = await Promise.all(discs.map((disc) => listDisc(disc).catch(() => undefined)));
+
+    discs = installOrder(listings).map((index) => discs[index]);
+    title = discs[0].main.name.replace(/\.[^.]*$/, '');
+    await readDisc();
+  }
+
+  /** Installs from another disc of the picked ones: a folder can hold several games' discs. */
+  async function installFrom(disc: Disc) {
+    discs = [disc, ...discs.filter((other) => other !== disc)];
+    await readDisc();
+  }
+
+  /** The first disc's programs, its installer picked. */
+  async function readDisc() {
+    error = '';
+    discPrograms = [];
+    protection = [];
     try {
       const listing = await listDisc(discs[0]);
 
@@ -376,6 +479,8 @@
     abort = new AbortController();
 
     try {
+      await sendToServer();
+      if (title.trim() !== name) return startInstall();
       // Room for the copy (unpacked discs are moved), about as much again for what the
       // installer writes, and VNBox's zips.
       await roomFor(folderSize * (staged ? 1 : 2) + vnboxZipsSize);
@@ -411,6 +516,65 @@
     }
   }
 
+  /** The picked files to the server first: the install can take long, and its title goes by theirs. */
+  async function sendToServer() {
+    if (!keep || sent) return;
+    sending = true;
+    try {
+      title = await uploadServerGame(
+        title.trim(),
+        source,
+        (done, total) => (copied = { done, total }),
+        abort!.signal
+      );
+      sent = true;
+    } finally {
+      sending = false;
+      copied = undefined;
+    }
+  }
+
+  /** An update's own program, run where the installer ran: it finds the game by the registry. */
+  async function runUpdater(path: string) {
+    const folder = windowsGameFolder(title.trim());
+    // A picked folder's updaters were copied with the game; a disc's are beside it.
+    const ready = !installing;
+    const inside = path.slice(0, path.lastIndexOf('/') + 1);
+
+    error = '';
+    abort = new AbortController();
+    try {
+      if (!ready) {
+        await copyWindowsGame(
+          folder,
+          Object.fromEntries(
+            Object.entries(source)
+              .filter(([other]) => other === path || (inside && other.startsWith(inside)))
+              .map(([other, file]) => [`${setupFolder}/${other}`, file])
+          ),
+          (done, total) => (copied = { done, total }),
+          abort.signal
+        );
+      }
+      copied = undefined;
+
+      const program = `${installDir(folder)}\\${ready ? '' : `${setupFolder}\\`}${path.replaceAll('/', '\\')}`;
+
+      updating = path;
+      phase = 'installing';
+      frameUrl = installUrl(
+        folder,
+        program,
+        '',
+        program.slice(0, program.lastIndexOf('\\') + 1),
+        discs.map((disc) => discPath(disc, folder))
+      );
+    } catch (updateError: any) {
+      copied = undefined;
+      if (updateError?.name !== 'AbortError') error = updateError.message;
+    }
+  }
+
   async function runInstaller() {
     const folder = windowsGameFolder(title.trim());
     const dir = installDir(folder);
@@ -441,9 +605,30 @@
   async function installerDone() {
     if (phase !== 'installing') return;
     phase = 'finding';
-    // IDBFS writes the last changes a moment after they happen.
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    error = '';
+    try {
+      if (frame?.contentWindow)
+        await keepLargeFiles(
+          frame.contentWindow,
+          title.trim(),
+          windowsGameFolder(title.trim()),
+          (done, total) => (copied = { done, total })
+        );
+    } catch (keepError: any) {
+      // The files are still in the frame: Finish tries again.
+      error = keepError.message;
+      phase = 'installing';
+      return;
+    } finally {
+      copied = undefined;
+    }
     frameUrl = undefined;
+    if (updating) {
+      updated = [...updated, updating];
+      updating = '';
+      phase = 'copied';
+      return;
+    }
     try {
       const folder = windowsGameFolder(title.trim());
 
@@ -459,7 +644,9 @@
   function frameMessage(event: MessageEvent) {
     if (event.origin !== location.origin || event.source !== frame?.contentWindow) return;
     if (event.data?.type === 'vnbox-exit') installerDone();
-    if (event.data?.type === 'vnbox-error') error = `VNBox: ${event.data.message}`;
+    // Saves: large files, which installerDone keeps itself.
+    if (event.data?.type === 'vnbox-error' && event.data.source !== 'saves')
+      error = `VNBox: ${event.data.message}`;
   }
 
   function frameLoaded() {
@@ -477,22 +664,17 @@
     error = '';
     moving = true;
     try {
-      const path = await moveInstalledGame(
+      exe = await moveInstalledGame(
         windowsGameFolder(name),
         program,
         (done, total) => (copied = { done, total })
       );
 
-      await save?.(
-        windowsGameBook(
-          name,
-          path,
-          choice === CHOSEN ? hook?.text : undefined,
-          undefined,
-          choice === CHOSEN ? undefined : choice || undefined,
-          discs.map((disc) => discPath(disc, windowsGameFolder(name)))
-        )
-      );
+      if (updaters.length) {
+        phase = 'copied';
+        return;
+      }
+      await saveGame();
       discard = undefined;
       dialogManager.dialogs$.next([]);
     } catch (moveError: any) {
@@ -505,6 +687,7 @@
 
   function close() {
     abort?.abort();
+    if (sent) refresh?.();
     dialogManager.dialogs$.next([]);
     if (discard) freeInstall(discard);
     dropStaged();
@@ -528,7 +711,7 @@
 
   /** A silent installer shows nothing: finishing before it exits leaves the game half-installed. */
   function finishClicked() {
-    if (silent && kind && !finishEarly) finishEarly = true;
+    if (silent && kind && !updating && !finishEarly) finishEarly = true;
     else installerDone();
   }
 
@@ -541,7 +724,13 @@
     abort = new AbortController();
 
     try {
+      if (!record) {
+        await sendToServer();
+        if (title.trim() !== name) return add();
+      }
       await roomFor(size + vnboxZipsSize);
+      if (!record && updaters.length && !(await hasWindowsGame(windowsGameFolder(name))))
+        discard = { folder: windowsGameFolder(name), layer: true };
       copied = { done: 0, total: size };
       await copyWindowsGame(
         record ? record.info.folder! : windowsGameFolder(name),
@@ -550,19 +739,56 @@
         abort.signal
       );
       if (record) added?.();
-      else
-        await save?.(
-          windowsGameBook(
-            name,
-            exe,
-            choice === CHOSEN ? hook?.text : undefined,
-            undefined,
-            choice === CHOSEN ? undefined : choice || undefined
-          )
-        );
+      else if (updaters.length) {
+        copied = undefined;
+        phase = 'copied';
+        return;
+      } else await saveGame();
       dialogManager.dialogs$.next([]);
     } catch (addError: any) {
       if (addError?.name !== 'AbortError') error = addError.message;
+      copied = undefined;
+    }
+  }
+
+  const saveGame = async () =>
+    save?.(
+      windowsGameBook(
+        title.trim(),
+        exe,
+        choice === CHOSEN ? hook?.text : undefined,
+        undefined,
+        choice === CHOSEN ? undefined : choice || undefined,
+        discs.map((disc) => discPath(disc, windowsGameFolder(title.trim())))
+      )
+    );
+
+  /** After the updates: what they wrote moves into the game's folder, as an install's does. */
+  async function addCopied() {
+    const folder = windowsGameFolder(title.trim());
+    const [area] = vnSaveAreas(title.trim(), {
+      encoding: 'sjis',
+      files: [],
+      engine: 'vnbox',
+      folder
+    });
+
+    error = '';
+    moving = true;
+    try {
+      if (updated.length)
+        await moveInstalledGame(
+          folder,
+          { area, path: exe, size: 0, shortcut: false },
+          (done, total) => (copied = { done, total })
+        );
+      await saveGame();
+      discard = undefined;
+      dialogManager.dialogs$.next([]);
+    } catch (moveError: any) {
+      error = moveError.message;
+    } finally {
+      moving = false;
       copied = undefined;
     }
   }
@@ -652,6 +878,33 @@
   </div>
 {/snippet}
 
+{#snippet updateStep(number: number)}
+  {#if updaters.length}
+    <div class="wg-step">
+      <SectionHead {number} title="Updates" level="h3" count="Optional" />
+      <p class="wg-note">
+        Found beside the game. If one asks where the game is, choose
+        <code>{gameDir}</code>.
+      </p>
+      <ul class="wg-programs">
+        {#each updaters as path (path)}
+          <li class="wg-program">
+            <span lang="ja">{path}</span>
+            <button
+              type="button"
+              class="app-button"
+              disabled={busy || moving}
+              onclick={() => runUpdater(path)}
+            >
+              {updated.includes(path) ? 'Run again' : 'Run'}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet copyProgress()}
   {#if copied}
     <div class="wg-progress" role="status">
@@ -660,7 +913,11 @@
         ></span>
       </span>
       <span class="wg-dim">
-        Copying {formatBytes(copied.done)} of {formatBytes(copied.total)}
+        {#if sending}
+          {$t$('vn.sending', { done: formatBytes(copied.done), total: formatBytes(copied.total) })}
+        {:else}
+          Copying {formatBytes(copied.done)} of {formatBytes(copied.total)}
+        {/if}
       </span>
     </div>
   {/if}
@@ -685,7 +942,13 @@
 
 <section class="wg" class:wg-wide={phase === 'installing'} aria-labelledby="wg-title">
   <h2 id="wg-title" class="wg-title">Add a Windows game</h2>
-  <p class="wg-lead">Copied into this browser and run here, offline. Nothing is uploaded.</p>
+  <p class="wg-lead">
+    {#if server}
+      Copied from your server into this browser and run here, offline.
+    {:else}
+      Copied into this browser and run here, offline.
+    {/if}
+  </p>
 
   {#if !blocker && iosTab}
     <p class="wg-note">
@@ -704,13 +967,17 @@
       <SectionHead number={2} title="Installing" level="h3" />
       <p class="wg-note">
         {#if phase === 'finding'}
-          Looking for the installed game…
+          Storing what it wrote and looking for the game…
+        {:else if updating}
+          Click through <span lang="ja">{updating}</span> below. If it asks where the game is,
+          choose <code>{gameDir}</code>. This step ends when it closes.
         {:else if silent && kind}
           {installerNames[kind]} installs without its windows, but a setup it starts (such as DirectX)
           may still open one below: click through it. This step ends when the installer closes.
         {:else}
-          Click through the installer below. When it asks where to install, choose
-          <code>{installDir(windowsGameFolder(title.trim()))}</code>. This step ends when it closes.
+          Click through the installer below. Its own choice of folder is fine, or any other folder
+          on drive C: the game is found there and moved into place afterwards. This step ends when
+          it closes.
         {/if}
       </p>
       {#if frameUrl}
@@ -721,8 +988,13 @@
           title="Installer"
           onload={frameLoaded}
         ></iframe>
+        {#if discs.length > 1}
+          <VnboxDiscs count={discs.length} {frame} />
+          <p class="wg-note">Change the disc here when the installer asks for the next one.</p>
+        {/if}
       {/if}
     </div>
+    {@render copyProgress()}
     {#if finishEarly && phase === 'installing'}
       <p class="wg-error" role="alert">
         The installer may still be copying files. Finishing now can leave the game half-installed:
@@ -772,7 +1044,7 @@
         </p>
       {:else}
         <p class="wg-note">
-          The installer left no program.{silent && kind
+          The installer left no program on drive C.{silent && kind
             ? ' It may need its windows: run it again and click through it.'
             : ''}
         </p>
@@ -802,8 +1074,25 @@
       <button
         type="button"
         class="app-button app-button-primary"
-        disabled={moving || !found.length}
+        disabled={moving || busy || !found.length}
         onclick={addInstalled}
+      >
+        Add game
+      </button>
+    </footer>
+  {:else if phase === 'copied'}
+    {@render updateStep(installing ? 5 : 4)}
+    {#if error}
+      <p class="wg-error" role="alert">{error}</p>
+    {/if}
+    {@render copyProgress()}
+    <footer class="wg-actions">
+      {@render discardButtons()}
+      <button
+        type="button"
+        class="app-button app-button-primary"
+        disabled={moving || busy}
+        onclick={addCopied}
       >
         Add game
       </button>
@@ -811,6 +1100,9 @@
   {:else}
     <div class="wg-step">
       <SectionHead number={1} title="Game folder" level="h3" />
+      {#if reading}
+        <p class="wg-note" role="status">Looking at the files on the server…</p>
+      {/if}
       <div class="wg-row">
         {#if !$isMobile$ || 'showDirectoryPicker' in window}
           <button type="button" class="app-button" disabled={busy} onclick={chooseFolder}>
@@ -887,7 +1179,32 @@
       {:else if folderName}
         <label class="wg-field">
           <span class="wg-label">Title</span>
-          <input class="app-input" lang="ja" bind:value={title} disabled={busy} />
+          <!-- The server's title is what ties the game to its files on the next device. -->
+          <input
+            class="app-input"
+            lang="ja"
+            bind:value={title}
+            disabled={busy || !!server || sent}
+          />
+        </label>
+        {#if !server}
+          <KeepOnServer bind:checked={keep} disabled={busy || sent} />
+        {/if}
+      {/if}
+      {#if discs.length > 1}
+        <label class="wg-field">
+          <span class="wg-label">Install from</span>
+          <select
+            class="app-input"
+            lang="ja"
+            disabled={busy}
+            value={0}
+            onchange={(event) => installFrom(discs[+event.currentTarget.value])}
+          >
+            {#each discs as disc, index (disc.main)}
+              <option value={index}>{disc.main.name}</option>
+            {/each}
+          </select>
         </label>
       {/if}
     </div>
