@@ -476,7 +476,7 @@ ${CORS_WITH_SECURITY_HEADERS}
   }
 
   # Visual novels (VN_PATH): one unpacked ONScripter game per folder, read file by file
-  # by the player, which lists folders through the JSON directory listings.
+  # by the player, or a Windows game's files to install; both list folders through the JSON directory listings.
   location /calibre/vn/ {
 ${CORS}
     auth_request /_account_shared;

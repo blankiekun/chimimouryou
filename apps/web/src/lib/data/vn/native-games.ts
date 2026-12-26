@@ -131,7 +131,29 @@ export interface DesktopGames {
   saves(folder: string, names: string[]): Promise<VnSaves>;
   /** `keep`: the pending folders that are the game's saves; the others are refused */
   saveFolders(folder: string, keep: string[]): Promise<void>;
-  pick(game: { title: string; exe?: string; gone?: string }): Promise<PickResult>;
+  /** `installed`: the game's folder key: what its installer left is found without asking (Linux) */
+  pick(game: {
+    title: string;
+    exe?: string;
+    gone?: string;
+    installed?: string;
+  }): Promise<PickResult>;
+  /**
+   * Picks where a server game's files go (server-games.ts downloadServerGame): `discs`: the app
+   * puts its disc folders into the game's CD-ROM drive. Undefined when cancelled
+   */
+  download(title: string): Promise<{ id: string; dir: string; discs: boolean } | undefined>;
+  /** A downloaded file's size, -1 without one */
+  downloaded(id: string, path: string): Promise<number>;
+  write(id: string, path: string, offset: number, bytes: Uint8Array): Promise<void>;
+  /** Opens a downloaded installer for the game of this folder key */
+  install(
+    id: string,
+    path: string,
+    folder: string
+  ): Promise<{ status: 'ok' } | { status: 'error'; message: string }>;
+  /** Linux: changes the disc in the drive */
+  disc(id: string, disc: number, folder: string): Promise<void>;
   link(
     id: string,
     index: number,

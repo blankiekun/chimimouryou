@@ -27,6 +27,7 @@
     storeView$,
     takePendingImport
   } from '$lib/data/library/library-home';
+  import { matchServerGames } from '$lib/data/library/game-match';
   import { homeOfflineTitles, keepBooksOffline } from '$lib/data/library/offline-books';
   import { onLaunchFiles, takeSharedFiles } from '$lib/data/standalone/launch-files';
   import { t$, tr, type MessageKey } from '$lib/i18n';
@@ -55,6 +56,7 @@
   import SeriesDialog from '$lib/components/library/series-dialog.svelte';
   import BookExportDialog from '$lib/components/book-export/book-export-dialog.svelte';
   import ConfirmDialog from '$lib/components/confirm-dialog.svelte';
+  import { desktopGames } from '$lib/data/vn/native-games';
   import { deleteWindowsGame, windowsGameFolder } from '$lib/data/vn/windows-game';
   import ExternalReadDialog from '$lib/components/external-read-dialog.svelte';
   import LogReportDialog from '$lib/components/log-report-dialog.svelte';
@@ -251,6 +253,19 @@
       // Furigana after the books: a book's first processing is what they are made from.
       keepBooksOffline(window, titles).then(() => prefetchReadings(titles));
     }
+  }
+  // The server's visual novels get their VNDB details by themselves (game-match.ts).
+  $: if (
+    $bookCards$?.some((card) => card.vn) &&
+    !isLoading &&
+    $storageSource$ === StorageKey.CALIBRE &&
+    !$libraryOffline$ &&
+    hasPermission($account$, 'series')
+  ) {
+    matchServerGames().then((matched) => {
+      if (matched && $storageSource$ === StorageKey.CALIBRE)
+        database.dataListChanged$.next(getStorageHandler(window, StorageKey.CALIBRE, ''));
+    });
   }
   // Known-word coverage for Home's books and Read next's, so the Store can sort by it.
   $: knownWordsOn = $storageSource$ === StorageKey.CALIBRE;
@@ -1185,8 +1200,8 @@
       on:filesChange={(ev) => onFilesChange(ev.detail)}
       on:importBackup={(ev) => onImportBackup(ev.detail)}
       windowsGames
-      on:windowsGame={openWindowsGame}
-      on:installedGame={openInstalledGame}
+      on:windowsGame={() => openWindowsGame()}
+      on:installedGame={() => openInstalledGame()}
     />
   </AppHeader>
 
@@ -1373,6 +1388,8 @@
     localSeries={$storageSource$ === StorageKey.BROWSER}
     covered={$page.state.bookWords !== undefined}
     on:close={() => history.back()}
+    on:install={() =>
+      detailsBook && (desktopGames() ? openInstalledGame : openWindowsGame)(detailsBook.title)}
     on:words={() => pushState('', { bookDetails: detailsBook?.id, bookWords: detailsBook?.id })}
     on:read={(ev) => onBookClick(ev.detail.id)}
     on:showBook={(ev) => pushState('', { bookDetails: ev.detail.id })}

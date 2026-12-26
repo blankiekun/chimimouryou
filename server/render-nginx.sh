@@ -98,7 +98,7 @@ CORS=$(printf '%s\n' \
   '    if ($request_method = OPTIONS) { return 204; }' \
   '    add_header Access-Control-Allow-Origin $cors_origin always;' \
   '    add_header Vary Origin always;' \
-  '    add_header Access-Control-Allow-Headers "Authorization, Content-Type, If-None-Match, If-Match" always;' \
+  '    add_header Access-Control-Allow-Headers "Authorization, Content-Type, If-None-Match, If-Match, Range" always;' \
   '    add_header Access-Control-Allow-Methods "GET, HEAD, PUT, DELETE, POST, OPTIONS" always;' \
   '    add_header Access-Control-Expose-Headers "ETag, Last-Modified, Content-Length, Content-Range, Retry-After" always;' \
   '    add_header Access-Control-Max-Age 600 always;')

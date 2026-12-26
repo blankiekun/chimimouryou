@@ -86,8 +86,10 @@ root install stays light for the web app and its Docker image; `fetch` downloads
   does the same), which asks for its folder when it isn't linked here. The app ships no VNBox, so `/v` never
   starts it here and Import has no Windows game entry (its player would wait on "Downloading…"). `main.js` keeps where each game is
   installed in `<userData>/native-games.json` (`{folder → title, installDir, exe, linkedAt}`, by the
-  record's `folder`, never synced), written only after its own `dialog.showOpenDialog`: a page names
-  a game by its record and can't hand main a path to run. A game not linked here, or whose folder or
+  record's `folder`, never synced), written only after its own `dialog.showOpenDialog`, or (Linux) for the
+  folder an installer made in the game's own prefix: a page names a game by its record and can't hand
+  main a path to run. A game on the server is downloaded and its installer opened from here
+  (`game-setup.js`): the page names files inside that download only. A game not linked here, or whose folder or
   program is gone, gets the folder picker again (Cancel keeps the old entry); the page shows the
   folder's programs (`listPrograms`: the record's program first, setup tools last) and links the one
   picked by its index. Settings → Desktop games lists the entries (Change folder, Forget) and Wine's

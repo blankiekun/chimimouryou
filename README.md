@@ -242,7 +242,8 @@ control, the tracker and import/export.
   [CONscripter](https://github.com/blankiekun/CONscripter), with the text laid
   over the game for Yomitan (backlogs and choices too), an optional backlog
   beside it, and the text counted in progress, statistics and kanji met. Games
-  are ZIPs or unpacked folders on the server (`VN_PATH`); saves sync across
+  are ZIPs or unpacked folders on the server (`VN_PATH`), which can also hold
+  Windows games to install on any device; saves sync across
   devices and big games can be kept offline. Games for other engines can often
   be converted with
   [conscripter-convert](https://github.com/blankiekun/conscripter-convert).

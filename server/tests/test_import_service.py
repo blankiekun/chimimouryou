@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -368,6 +369,54 @@ class ImportServiceTest(unittest.TestCase):
         with open(BUILDS) as f:
             self.assertIn('--force', f.read().splitlines()[-1])
         self.assertEqual(self.request('/catalog', b'', origin=False, admin=True)[0], 403)
+
+    # Ways a game's upload fails: an unfinished one listed as a game, a path leaving its folder, bytes
+    # doubled or lost when it goes on, another game's folder overwritten, two versions mixed.
+    def test_a_game_is_uploaded_in_chunks_and_listed_once_complete(self):
+        self.addCleanup(shutil.rmtree, os.path.join(VN_DIR, '紅殻'), True)
+        ident = 'a' * 64
+        query = f'title=%E7%B4%85%E6%AE%BB&id={ident}'
+        send = lambda path, offset, body, **kw: self.request(  # noqa: E731
+            f'/games/upload?{query}&path={path}&offset={offset}', body, **kw)[0]
+        finish = lambda files: self.request(  # noqa: E731
+            '/games/finish', json.dumps({'title': '紅殻', 'id': ident, 'files': files}).encode())
+
+        self.assertEqual(send('disc/game.iso', 0, b'abc'), 200)
+        self.assertEqual(send('disc/game.iso', 0, b'abc'), 409)
+        self.assertEqual(self.request(f'/games/upload?{query}&size=6'), (200, {'files': {'disc/game.iso': 3}}))
+        self.assertEqual(self.request(f'/games/upload?title=%E7%B4%85%E6%AE%BB&id={"b" * 64}')[1], {'files': {}})
+        self.assertEqual(self.request(f'/games/upload?{query}', account='acc2')[1], {'files': {}})
+        self.assertEqual(finish({'disc/game.iso': 6})[0], 409)
+        self.assertFalse(os.path.exists(os.path.join(VN_DIR, '紅殻')))
+        self.assertEqual(send('disc/game.iso', 3, b'def'), 200)
+        self.assertEqual(send('empty.dat', 0, b''), 200)
+        self.assertEqual(finish({'disc/game.iso': 6, 'empty.dat': 0}), (200, {'title': '紅殻'}))
+        with open(os.path.join(VN_DIR, '紅殻', 'disc', 'game.iso'), 'rb') as f:
+            self.assertEqual(f.read(), b'abcdef')
+        self.assertEqual(send('disc/game.iso', 0, b'x'), 409)
+        self.assertEqual([name for name in os.listdir(VN_DIR) if name.startswith('.uploading')], [])
+
+    def test_a_game_upload_stays_in_its_folder(self):
+        before = sorted(os.listdir(VN_DIR))
+        for path in ('../x.exe', '/x.exe', 'a//x.exe', 'a/../../x', 'a%5Cx.exe', '', '.'):
+            self.assertEqual(self.request(f'/games/upload?title=G&id={"a" * 64}&path={path}&offset=0', b'x')[0], 400)
+        self.assertEqual(self.request('/games/upload?title=G&id=../a&path=x&offset=0', b'x')[0], 400)
+        upload = f'/games/upload?title=G&id={"a" * 64}&path=x&offset=0'
+        self.assertEqual(self.request(upload, b'x', origin=False)[0], 403)
+        self.assertEqual(self.request(upload, b'x', account='')[0], 401)
+        with mock.patch.object(service, 'MIN_FREE_BYTES', 1 << 62):
+            self.assertEqual(self.request(upload, b'x')[0], 507)
+        self.assertEqual(sorted(os.listdir(VN_DIR)), before)
+
+    def test_a_folder_of_installers_is_never_deleted(self):
+        disc = os.path.join(VN_DIR, 'Disc', 'iso', 'game.iso')
+        os.makedirs(os.path.dirname(disc))
+        self.addCleanup(shutil.rmtree, os.path.join(VN_DIR, 'Disc'))
+        open(disc, 'w').close()
+        game = service.vn_folder_id('Disc')
+        status, body = self.request('/remove', json.dumps({'ids': [game]}).encode(), admin=True)
+        self.assertEqual((status, body), (200, {'removed': [], 'failed': [game]}))
+        self.assertTrue(os.path.exists(disc))
 
     def test_remove_books_and_games(self):
         os.makedirs(os.path.join(VN_DIR, 'ゲーム'))

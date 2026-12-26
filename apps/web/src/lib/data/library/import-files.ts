@@ -49,6 +49,8 @@ import {
   zipVnFolder,
   type VnUpload
 } from '$lib/data/vn/vn-upload';
+import { desktopGames } from '$lib/data/vn/native-games';
+import { pickedGame } from '$lib/data/vn/windows-install';
 import { formatList, formatOf } from '$lib/functions/file-loaders/formats';
 import type { LoadData } from '$lib/functions/file-loaders/types';
 import { importData } from '$lib/functions/replication/replicator';
@@ -79,6 +81,16 @@ export async function onFilesChange(page: ImportPage, fileList: FileList | File[
 
   // Unpacked game folders become one visual novel each, like a ZIP of them.
   const { games, rest } = vnFolders(Array.from(fileList));
+  const windowsGame = games.length ? undefined : pickedGame(rest);
+
+  // The desktop app plays games from where they are installed, which only its own dialog can tell.
+  if (windowsGame) {
+    page.resetProgress();
+    if (desktopGames()) openInstalledGame();
+    else openWindowsGame(undefined, windowsGame);
+    return;
+  }
+
   const toCalibre = storageSource$.getValue() === StorageKey.CALIBRE;
   const files = rest.filter((f) => ['book', 'manga'].includes(formatOf(f.name)?.kind ?? ''));
   // A .mokuro beside its CBZ is that manga's text (mokuro.ts); Calibre takes it on the book's page.
@@ -189,27 +201,41 @@ export function skippedText(skipped: SkippedFile[]) {
     .join('; ')}${more ? ` and ${more} more` : ''}`;
 }
 
-/** Import → Windows game: the dialog copies the folder, this adds the game to the library. */
-export function openWindowsGame() {
+/**
+ * Import → Windows game: the dialog copies the folder, this adds the game to the library.
+ * `server`: the title of a game on the server to install instead (server-games.ts); `dropped`: a
+ * game's files already picked (pickedGame).
+ */
+export function openWindowsGame(
+  server?: string,
+  dropped?: { name: string; files: Record<string, File> }
+) {
   dialogManager.dialogs$.next([
     {
       component: WindowsGameDialog as any,
-      props: { save: saveWindowsGame },
+      props: { save: saveWindowsGame, server, dropped, refresh: refreshLibrary },
       disableCloseOnClick: true
     }
   ]);
 }
 
-/** Import → Installed game (desktop app): a game installed here, played natively. */
-export function openInstalledGame() {
+/**
+ * Import → Installed game (desktop app): a game installed here, played natively.
+ * `title`: the server game it is, so both are one entry.
+ */
+export function openInstalledGame(title?: string) {
   dialogManager.dialogs$.next([
     {
       component: NativeGameDialog as any,
-      props: { save: saveWindowsGame },
+      props: { save: saveWindowsGame, title, refresh: refreshLibrary },
       disableCloseOnClick: true
     }
   ]);
 }
+
+/** A game's files went to the server: lists it. */
+const refreshLibrary = () =>
+  database.dataListChanged$.next(getStorageHandler(window, storageSource$.getValue(), ''));
 
 /**
  * A Windows game is only ever in this browser: under a cloud or Calibre source it is kept on

@@ -138,6 +138,25 @@ class VnFolderTest(unittest.TestCase):
         self.assertEqual(games['Nested']['file'], 'Nested/Game')
         self.assertTrue(all(game['id'] < 0 and game['format'] == 'VN' for game in games.values()))
 
+    def test_installers_discs_archives_and_installed_games_are_listed_as_files(self):
+        vn_dir = tempfile.mkdtemp()
+        big = catalog.MIN_LOOSE_GAME_BYTES
+        for path, size in {
+                'Disc/game.mdf': 1, 'Installed/Game/data/game.EXE': 1, 'Script/0.txt': 1, 'Script/tool.exe': 1,
+                'Notes/readme.txt': 1, 'Deep/1/2/3/4/a.exe': 1, 'Unpacked/setup.exe': 1,
+                'Parts.part1/game.exe': 1, 'Parts.part1.rar': big, 'Parts.part2.rar': big,  # unpacked beside it
+                'UNPACKED.zip': big, 'ラノベ.part1.rar': big, 'ラノベ.part2.rar': 5, 'Split.7z.001': big,
+                'patch.zip': 5, 'cg.npa': big}.items():
+            os.makedirs(os.path.dirname(os.path.join(vn_dir, path)), exist_ok=True)
+            with open(os.path.join(vn_dir, path), 'wb') as f:
+                f.truncate(size)
+        os.makedirs(os.path.join(vn_dir, 'temp'))
+        games = {game['title']: game for game in catalog.vn_games(vn_dir)}
+        self.assertEqual({title: game['format'] for title, game in games.items()},
+                         {'Disc': 'GAME', 'Installed': 'GAME', 'Script': 'VN', 'Unpacked': 'GAME',
+                          'Parts.part1': 'GAME', 'ラノベ': 'GAME', 'Split': 'GAME'})
+        self.assertEqual((games['ラノベ']['file'], games['ラノベ']['size']), ('ラノベ.part1.rar', big + 5))
+
     def test_a_folder_name_that_is_not_utf8_is_skipped(self):
         vn_dir = tempfile.mkdtemp()
         for name in (b'\x83Q\x81[\x83\x80', 'ノベル'.encode()):  # ゲーム in Shift JIS, then UTF-8

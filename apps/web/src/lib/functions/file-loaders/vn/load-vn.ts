@@ -121,7 +121,7 @@ function vnBook(
   };
 }
 
-async function fetchOk(url: string) {
+export async function fetchOk(url: string) {
   const response = await serverFetch(url, { cache: 'no-cache' });
 
   if (!response.ok) throw new Error(`${decodeURI(url)}: HTTP ${response.status}`);
@@ -130,7 +130,10 @@ async function fetchOk(url: string) {
 }
 
 /** Every file under a folder URL, through nginx's JSON directory listings. */
-async function listFiles(base: string, prefix = ''): Promise<{ path: string; size: number }[]> {
+export async function listFiles(
+  base: string,
+  prefix = ''
+): Promise<{ path: string; size: number }[]> {
   const entries: { name: string; type: string; size?: number }[] = await (
     await fetchOk(`${base}${encodePath(prefix)}`)
   ).json();

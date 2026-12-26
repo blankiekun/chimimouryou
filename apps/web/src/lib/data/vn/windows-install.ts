@@ -19,6 +19,7 @@ import {
   deleteSaves,
   listSaves,
   readSaveFile,
+  unescapeName,
   vnSaveAreas,
   writeSaves,
   type SaveArea,
@@ -108,6 +109,59 @@ export function folderDiscs(files: Record<string, File>) {
   return !windowsPrograms(files).length && paths.some((path) => discMainPattern.test(path))
     ? paths.filter((path) => discFilePattern.test(path))
     : [];
+}
+
+const extensionless = (path: string) => path.replace(/\.[^./]*$/, '').toLowerCase();
+/** Smaller "images" are bonus or game data */
+const minDisc = 100 * 1024 ** 2;
+
+/**
+ * The disc images of a folder that keeps them beside patches, updates and scans: most of its bytes
+ * (archives aside), or it is a game's own folder. A .bin counts only with its CUE (games name data
+ * files so), a CUE only with its image.
+ */
+export function discPaths(files: { path: string; size: number }[]) {
+  const stems = (pattern: RegExp) =>
+    new Set(files.filter(({ path }) => pattern.test(path)).map(({ path }) => extensionless(path)));
+  const sheets = stems(/\.cue$/i);
+  const images = stems(/\.(?:bin|img|iso)$/i);
+  const found = files.filter(
+    ({ path }) =>
+      /\.(?:iso|mdf|mds|img)$/i.test(path) ||
+      (/\.bin$/i.test(path) && sheets.has(extensionless(path))) ||
+      (/\.cue$/i.test(path) && images.has(extensionless(path)))
+  );
+  const bytes = (list: { size: number }[]) => list.reduce((sum, { size }) => sum + size, 0);
+  const others = files.filter(
+    (file) => !found.includes(file) && !/\.(?:rar|zip|7z|lzh)$/i.test(file.path)
+  );
+
+  return found.some(({ size }) => size >= minDisc) && bytes(found) > bytes(others)
+    ? found.map(({ path }) => path)
+    : [];
+}
+
+/**
+ * The Windows game among picked or dropped files, for the Windows game dialog: a folder (or loose
+ * files) with a program or disc images and no books, as path → file.
+ */
+export function pickedGame(picked: File[]) {
+  const all = picked.map((file) => ({ path: file.webkitRelativePath || file.name, file }));
+  const game = all.find(({ path }) => /\.(?:exe|iso|mdf|mds|cue|img)$/i.test(path));
+
+  if (!game || all.some(({ path }) => /\.(?:epub|htmlz|cbz|mokuro)$/i.test(path))) return undefined;
+
+  const [top] = game.path.split('/');
+  const nested = all.every(({ path }) => path.startsWith(`${top}/`));
+
+  return {
+    name: nested ? top : top.replace(/\.[^.]*$/, ''),
+    files: Object.fromEntries(
+      all
+        .map(({ path, file }) => [nested ? path.slice(top.length + 1) : path, file] as const)
+        .filter(([path]) => !path.split('/').some((part) => part.startsWith('.')))
+    )
+  };
 }
 
 async function opfsFolder(path: string) {
@@ -257,10 +311,13 @@ export async function listDisc(disc: Disc): Promise<DiscListing | undefined> {
 
     const out = new Uint8Array(length);
 
-    for (let done = 0; done < length; done += 2048) {
-      const part = await bytes((sector + done / 2048) * sectorSize + dataOffset, 2048);
+    // In one read: a server's disc image is a request per read.
+    const raw = await bytes(sector * sectorSize, Math.ceil(length / 2048) * sectorSize);
 
-      out.set(part.subarray(0, Math.min(2048, length - done)), done);
+    for (let done = 0; done < length; done += 2048) {
+      const at = (done / 2048) * sectorSize + dataOffset;
+
+      out.set(raw.subarray(at, at + Math.min(2048, length - done)), done);
     }
 
     return out;
@@ -391,6 +448,35 @@ export function copyProtection(paths: string[]) {
   ];
 }
 
+/** A disc's files as Files that only stream, read a few MB at a time. */
+export const discFiles = ({ files, read }: DiscListing): Record<string, File> =>
+  Object.fromEntries(
+    files.map((file) => [
+      file.path,
+      {
+        name: file.path.slice(file.path.lastIndexOf('/') + 1),
+        size: file.size,
+        stream() {
+          let done = 0;
+
+          return new ReadableStream<Uint8Array>({
+            async pull(controller) {
+              const size = Math.min(file.size - done, 2048 * 2048);
+
+              if (size) {
+                controller.enqueue(
+                  await read({ ...file, sector: file.sector + done / 2048, size })
+                );
+              }
+              done += size;
+              if (done >= file.size) controller.close();
+            }
+          });
+        }
+      } as unknown as File
+    ])
+  );
+
 /**
  * What a disc offers to install from: autorun.inf's program and the disc's programs, autorun's
  * first, then setup/install ones, shallow ones, by name.
@@ -412,6 +498,27 @@ export async function discSetup(listing: DiscListing) {
     );
 
   return { autorun, programs };
+}
+
+/**
+ * Which disc to install from first: one with programs, and disc 1 by the number in the ID file many
+ * sets carry (CARNIVAL's "Blue" disc is DISK2.ID); otherwise the order given.
+ */
+export function installOrder(listings: (Pick<DiscListing, 'files'> | undefined)[]) {
+  const number = (index: number) =>
+    +(
+      listings[index]?.files
+        .map((file) => file.path.match(/^[^/]*?(\d+)\.id$/i)?.[1])
+        .find((digits) => digits) ?? 0
+    );
+  const empty = (index: number) =>
+    Number(!listings[index]?.files.some((file) => /\.exe$/i.test(file.path)));
+
+  return listings
+    .map((_, index) => index)
+    .sort(
+      (a, b) => empty(a) - empty(b) || (number(a) && number(b) ? number(a) - number(b) : 0) || a - b
+    );
 }
 
 /** 'msi': a setup.exe beside its Windows Installer package (besideMsi), run through msiexec */
@@ -463,7 +570,7 @@ export const msiArgs = (pkg: string, dir: string) =>
  * The installer a picked folder (or ZIP) holds instead of a game: its top-level programs (any
  * depth when it has none) are all setup tools, with autorun.inf's program, a setup*.exe or
  * install*.exe (only when every program is one), or an .exe made with a known installer
- * (installerKind) among them; undefined for
+ * (installerKind, whatever its name) among them; undefined for
  * a game folder. Reads the start of each program it can't tell by name, the likeliest game first,
  * and stops at the first that isn't an installer.
  */
@@ -488,11 +595,19 @@ export async function folderSetup(files: Record<string, File>) {
     }
   }
 
-  // A setup.exe by its name alone only when nothing else could be the game (as before).
-  const installer =
-    autorun ??
-    [...kinds.keys()][0] ??
-    (programs.every((path) => /setup|install/i.test(path)) ? named[0] : undefined);
+  let installer: string | undefined = autorun ?? [...kinds.keys()][0];
+
+  // A setup.exe made with a known tool, beside an MSI's unpacked game; by its name alone only when
+  // nothing else could be the game.
+  if (!installer && top.length) {
+    for (const path of named.filter((name) => !/uninst/i.test(name))) {
+      if (installerKind(await readHead(files[path], 4 << 20))) {
+        installer = path;
+        break;
+      }
+    }
+  }
+  if (!installer && programs.every((path) => /setup|install/i.test(path))) installer = named[0];
 
   return installer ? { installer, args: (installer === autorun && run?.args) || '' } : undefined;
 }
@@ -565,6 +680,86 @@ function areaPath(target: string, folder: string, areas: SaveArea[]) {
   return undefined;
 }
 
+/**
+ * Where an install's large files wait inside the game's folder, by area (vnSaveAreas' order): VNBox
+ * stores what a program writes in IndexedDB, and Chromium refuses a value over 127 MiB there, with
+ * everything else in the same store. Smaller than that, as a file's buffer can be bigger than it.
+ */
+const largeFolder = '_large';
+const largeFile = 64 * 1024 ** 2;
+
+/**
+ * Before the player's frame goes: moves the large files its program wrote out of its memory into
+ * largeFolder, then waits until the rest is stored.
+ */
+export async function keepLargeFiles(
+  player: Window,
+  title: string,
+  folder: string,
+  onProgress: (done: number, total: number) => void
+) {
+  const { FS, vnboxStoreSaves } = player as any;
+
+  if (!FS) return;
+
+  const areas = vnSaveAreas(title, { encoding: 'sjis', files: [], engine: 'vnbox', folder });
+  const found: { path: string; to: string; node: any }[] = [];
+  const walk = (node: any, path: string, to: string) => {
+    for (const [name, child] of Object.entries<any>(node.contents)) {
+      // lazyPristine: the game folder's own file, which the program didn't write.
+      if (child.mounted || child.lazyPristine) continue;
+
+      const at = `${path}/${name}`;
+      const shown = `${to}/${unescapeName(name)}`;
+
+      if (FS.isDir(child.mode)) walk(child, at, shown);
+      else if (FS.isFile(child.mode) && child.usedBytes > largeFile)
+        found.push({ path: at, to: shown, node: child });
+    }
+  };
+
+  areas.forEach((area, index) => {
+    const { exists, object } = FS.analyzePath(area.root);
+
+    if (exists) walk(object, area.root, `${largeFolder}/${index}`);
+  });
+
+  const total = found.reduce((sum, { node }) => sum + node.usedBytes, 0);
+  let before = 0;
+
+  for (const { path, to, node } of found) {
+    const size = node.usedBytes;
+
+    await copyWindowsGame(
+      folder,
+      { [to]: new File([node.contents.subarray(0, size)], to) },
+      (done) => onProgress(before + done, total),
+      undefined,
+      true
+    );
+    before += size;
+    FS.unlink(path);
+  }
+  if (vnboxStoreSaves && !(await vnboxStoreSaves(60_000)))
+    throw new Error(
+      "What the program wrote could not be stored: this browser's storage refused it"
+    );
+}
+
+/** An area's files in largeFolder: path in the area → its handle and folder */
+async function largeFiles(folder: string, index: number) {
+  const files = new Map<string, { file: FileSystemFileHandle; dir: FileSystemDirectoryHandle }>();
+  const walk = async (dir: FileSystemDirectoryHandle, prefix: string) => {
+    for await (const [name, handle] of (dir as any).entries()) {
+      if (handle.kind === 'directory') await walk(handle, `${prefix}${name}/`);
+      else files.set(`${prefix}${name}`, { file: handle, dir });
+    }
+  };
+
+  await walk(await opfsFolder(`${folder}/${largeFolder}/${index}`), '');
+  return files;
+}
+
 /** The prefix layer's files before an install (key → modified), for installedPrograms */
 export async function prefixSnapshot(title: string, folder: string) {
   const [, prefix] = vnSaveAreas(title, { encoding: 'sjis', files: [], engine: 'vnbox', folder });
@@ -599,6 +794,17 @@ export async function installedPrograms(
     if (/^drive_c\/.*\.exe$/i.test(entry.path) && !/^drive_c\/windows\//i.test(entry.path))
       add(areas[1], entry, false);
   }
+  for (const [index, area] of areas.entries()) {
+    for (const [path, { file }] of await largeFiles(folder, index)) {
+      if (/\.exe$/i.test(path) && !/^drive_c\/windows\//i.test(path))
+        found.set(key(area, path), {
+          area,
+          path,
+          size: (await file.getFile()).size,
+          shortcut: false
+        });
+    }
+  }
   // A new shortcut's target counts even when the install left it unchanged (installed before).
   for (const entry of fresh.filter((entry) => /\.lnk$/i.test(entry.path))) {
     const bytes = await readSaveFile(areas[1], entry.key);
@@ -624,13 +830,18 @@ export async function installedPrograms(
 
 /**
  * The folder holding an installed program, as it is moved into the game's OPFS folder: all of
- * the game folder's layer, else the program's folder under Program Files (or drive_c).
+ * the game folder's layer, else the program's folder under Program Files (or drive_c), or its own
+ * folder on the desktop or in Documents, whose other files aren't the game's.
  */
 export function programRoot(program: InstalledProgram) {
   if (program.area.label === 'Game folder') return '';
 
   const parts = program.path.split('/');
-  const depth = /^program files/i.test(parts[1] ?? '') ? 3 : 2;
+  const depth = /^users$/i.test(parts[1] ?? '')
+    ? parts.length - 1
+    : /^program files/i.test(parts[1] ?? '')
+      ? 3
+      : 2;
 
   return parts.slice(0, Math.min(depth, parts.length - 1)).join('/');
 }
@@ -695,7 +906,7 @@ export function registryMoved(text: string, from: string, to: string) {
  * Moves an installed game into its OPFS folder (vnbox/<folder>) and out of VNBox's IndexedDB
  * layer, where it would load whole into memory each start; removes the installer's copy. A game
  * moved out of the prefix (Program Files) has the registry's paths to it pointed at its folder
- * (C:\files\<folder>). Returns the program's path in the folder.
+ * (C:\files\<folder>), and a link left in its old place. Returns the program's path in the folder.
  */
 export async function moveInstalledGame(
   folder: string,
@@ -703,6 +914,13 @@ export async function moveInstalledGame(
   onProgress: (done: number, total: number) => void
 ) {
   const root = programRoot(program);
+
+  // Its folder would be the whole drive, Windows included.
+  if (root === 'drive_c')
+    throw new Error(
+      'The game was installed straight into C:\\, not a folder. Discard this install and pick a folder.'
+    );
+
   const under = (path: string) => !root || path.startsWith(`${root}/`);
   const entries = (await listSaves(program.area)).filter((entry) => under(entry.path));
   const files = entries.filter((entry) => !entry.dir);
@@ -715,10 +933,36 @@ export async function moveInstalledGame(
     const path = root ? entry.path.slice(root.length + 1) : entry.path;
 
     if (bytes) {
-      await copyWindowsGame(folder, { [path]: new File([bytes], path) }, () => undefined);
+      await copyWindowsGame(
+        folder,
+        { [path]: new File([bytes], path) },
+        () => undefined,
+        undefined,
+        true
+      );
     }
     done += entry.size;
     onProgress(done, total);
+  }
+  for (const [path, { file, dir }] of await largeFiles(folder, root ? 1 : 0)) {
+    if (!under(path)) continue;
+
+    const parts = (root ? path.slice(root.length + 1) : path).split('/');
+    const name = parts.pop()!;
+    const to = await opfsFolder([folder, ...parts].join('/'));
+    const { move } = file as { move?: (dir: FileSystemDirectoryHandle) => Promise<void> };
+
+    // An update's new version replaces the file.
+    await to.removeEntry(name).catch(() => undefined);
+    if (move) await move.call(file, to);
+    else {
+      await (
+        await file.getFile()
+      )
+        .stream()
+        .pipeTo(await (await to.getFileHandle(name, { create: true })).createWritable());
+      await dir.removeEntry(name);
+    }
   }
   await deleteSaves(program.area, entries, '');
   if (root) {
@@ -734,13 +978,25 @@ export async function moveInstalledGame(
       if (rewritten && rewritten !== text)
         moved.push({ path: entry.path, bytes: new TextEncoder().encode(rewritten) });
     }
-    if (moved.length) await writeSaves(program.area, moved, all);
+    // Games also keep their path in files of their own (CARNIVAL: C:\\Windows\\carnival.ini), so the
+    // old folder becomes a link to the new one: Boxedwine reads "<name>.link" as a symlink.
+    moved.push({
+      path: `${root}.link`,
+      bytes: new TextEncoder().encode(`/home/username/.wine/drive_c/files/${folder}`)
+    });
+    await deleteSaves(
+      program.area,
+      all.filter((entry) => entry.path === root),
+      ''
+    );
+    await writeSaves(program.area, moved, all);
   }
 
   const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('vnbox');
   const game = await dir.getDirectoryHandle(folder);
 
   await game.removeEntry(setupFolder, { recursive: true }).catch(() => undefined);
+  await game.removeEntry(largeFolder, { recursive: true }).catch(() => undefined);
 
   return root ? program.path.slice(root.length + 1) : program.path;
 }

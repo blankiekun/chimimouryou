@@ -510,7 +510,7 @@ export abstract class BaseStorageHandler {
 
   protected addDeviceVnCard(book: Omit<BooksDbBookData, 'id'>) {
     this.addBookCard(book.title, {
-      imagePath: book.coverImage || '',
+      imagePath: book.coverImage || this.titleToBookCard.get(book.title)?.imagePath || '',
       characters: BaseStorageHandler.getBookCharacters(book.characters || 0, book.sections || []),
       lastBookModified: book.lastBookModified || 0,
       lastBookOpen: book.lastBookOpen || 0,

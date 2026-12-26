@@ -362,6 +362,9 @@ export class ServerStorageHandler extends BaseStorageHandler {
           loadBookMetadata(true).catch(() => ({}))
         ]);
         const catalogTitles = new Set(books.map((book) => book.title));
+        const bookTitles = new Set(
+          books.filter((book) => book.format !== 'GAME').map((book) => book.title)
+        );
         const progress = new Map(
           this.holdPersonal ? [] : mirror.progress.map((row) => [row.book, row])
         );
@@ -400,14 +403,15 @@ export class ServerStorageHandler extends BaseStorageHandler {
             manga: (book.format === 'CBZ' || book.format === 'ZIP') && !book.vn,
             vn: !!book.vn,
             // Game folders (format VN) aren't in Calibre, but their catalog ids key estimates too.
-            calibreId: book.id
+            // A Windows game's files have no text, and are never deleted from here.
+            calibreId: book.format === 'GAME' ? undefined : book.id
           });
         }
 
         // This reader's Windows game records (the game files are on each device).
         if (this.signedIn && !this.holdPersonal) {
           live(mirror.games)
-            .filter((row) => !catalogTitles.has(row.name!))
+            .filter((row) => !bookTitles.has(row.name!))
             .forEach((row) => {
               const copy = local.get(row.name!);
               // Its progress is a game doc, not a book row: without it the game left Continue reading.
@@ -419,7 +423,7 @@ export class ServerStorageHandler extends BaseStorageHandler {
                 ...(this.titleToBookCard.get(row.name!) || this.createBookCard(row.name!)),
                 lastBookModified: row.modified,
                 lastBookOpen: copy?.lastBookOpen || 0,
-                imagePath: copy?.coverImage || '',
+                imagePath: copy?.coverImage || this.titleToBookCard.get(row.name!)?.imagePath || '',
                 vn: true,
                 ...(saved && {
                   progress: bookmarkFraction(saved.progress),
@@ -496,7 +500,9 @@ export class ServerStorageHandler extends BaseStorageHandler {
 
     const [mirror, books] = await Promise.all([signedInOr401(syncMirror()), loadCalibreCatalog()]);
     const ids = new Set(mirror.statistics.map((row) => row.book));
-    const titles = new Set(books.map((book) => book.title));
+    const titles = new Set(
+      books.filter((book) => book.format !== 'GAME').map((book) => book.title)
+    );
 
     return [
       ...books.filter((book) => ids.has(book.bookId)).map((book) => book.title),
@@ -1063,6 +1069,12 @@ export class ServerStorageHandler extends BaseStorageHandler {
 
     if (!calibreBook) {
       throw new Error(`${title} was not found in the Calibre library`);
+    }
+
+    if (calibreBook.format === 'GAME') {
+      // Files to install, not a book: the installed game's record is all there is to open.
+      if ((await database.getDataByTitle(title))?.elementHtml) return;
+      throw new Error(`${title} isn't installed here yet. Install or download it from its page.`);
     }
 
     // Not before `added`: a device clock behind the server's would make localCopyIsCurrent

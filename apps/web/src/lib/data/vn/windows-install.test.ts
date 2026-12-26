@@ -5,7 +5,7 @@
  */
 
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   autorunProgram,
   besideMsi,
@@ -13,6 +13,9 @@ import {
   discsOf,
   folderDiscs,
   folderSetup,
+  installOrder,
+  pickedGame,
+  programRoot,
   installedPrograms,
   installerKind,
   listDisc,
@@ -97,6 +100,12 @@ describe('windows-install', () => {
   });
 
   it('finds what an install left, whatever its file dates', async () => {
+    // No large files kept (windows-install.browser.test.ts).
+    const empty = { getDirectoryHandle: async () => empty, async *entries() {} };
+
+    vi.stubGlobal('navigator', { storage: { getDirectory: async () => empty } });
+    onTestFinished(() => void vi.unstubAllGlobals());
+
     const [, prefix] = vnSaveAreas('Game', {
       encoding: 'sjis',
       files: [],
@@ -253,5 +262,64 @@ describe('windows-install', () => {
       '"Other"="C:\\\\Program Files\\\\raiLsoft"',
       '"Kept"="as \\x30b2 written"'
     ]);
+  });
+});
+
+// Real folders these went wrong on: an MSI game's instmsiw.exe run as its installer, disc 2 first
+// because of its name, a readme beside a disc imported as a book.
+describe('games in odd places', () => {
+  it.each([
+    ['drive_c/Program Files/carnival/carnival.exe', 'drive_c/Program Files/carnival'],
+    ['drive_c/games/maker/title/game.exe', 'drive_c/games'],
+    // Not all of the reader's files, saves included.
+    ['drive_c/users/username/Desktop/Game/game.exe', 'drive_c/users/username/Desktop/Game']
+  ])('moves only the folder of %s', (path, root) => {
+    const area = { label: 'Wine prefix', db: '', root: '', escaped: true };
+
+    expect(programRoot({ area, path, size: 1, shortcut: false })).toBe(root);
+  });
+
+  const exe = (text: string) => new File([text], 'x.exe');
+  const at = (path: string, text = '') =>
+    Object.defineProperty(new File([text], path.split('/').pop()!), 'webkitRelativePath', {
+      value: path.includes('/') ? path : ''
+    });
+
+  it("installs an MSI's unpacked folder with its setup.exe", async () => {
+    expect(
+      await folderSetup({
+        'instmsiw.exe': exe('InstallShield'),
+        'instmsia.exe': exe('InstallShield'),
+        'setup.exe': exe('InstallShield'),
+        'program files/Liar/AngelBullet/Angel.exe': exe('')
+      })
+    ).toMatchObject({ installer: 'setup.exe' });
+  });
+
+  it('starts from the disc whose ID file says 1, and never from one without programs', () => {
+    const disc = (...paths: string[]) => ({
+      files: paths.map((path) => ({ path, size: 1, sector: 0 }))
+    });
+    const blue = disc('CarRun.exe', 'DISK2.ID');
+    const orange = disc('CarRun.exe', 'DISK1.ID');
+
+    expect(installOrder([blue, orange])).toEqual([1, 0]);
+    expect(installOrder([undefined, disc('ost.wav'), blue])).toEqual([2, 0, 1]);
+    expect(installOrder([disc('setup.exe'), disc('setup.exe')])).toEqual([0, 1]);
+  });
+
+  it('takes a dropped game folder or disc for a game, readme and all, but not a book folder', () => {
+    const game = pickedGame([
+      at('Itsuka/readme.txt'),
+      at('Itsuka/Itsuka.iso'),
+      at('Itsuka/update/Updater.exe'),
+      at('Itsuka/.DS_Store')
+    ]);
+
+    expect(game?.name).toBe('Itsuka');
+    expect(Object.keys(game!.files)).toEqual(['readme.txt', 'Itsuka.iso', 'update/Updater.exe']);
+    expect(pickedGame([at('GAME.mdf'), at('GAME.mds')])).toMatchObject({ name: 'GAME' });
+    expect(pickedGame([at('books/a.epub'), at('books/tool.exe')])).toBeUndefined();
+    expect(pickedGame([at('a.txt')])).toBeUndefined();
   });
 });

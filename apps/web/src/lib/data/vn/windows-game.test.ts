@@ -31,6 +31,17 @@ import {
 } from '$lib/data/vn/windows-game';
 
 describe('windowsPrograms', () => {
+  it('puts the game before updaters and other versions of it', () => {
+    expect(
+      windowsPrograms({
+        'Upd/DjangoUpdate101.exe': { size: 3815525 },
+        'Upd/DjangoUpdate101/Django.exe': { size: 1671168 },
+        'Crk/1.02/Django.exe': { size: 961024 },
+        'Game/Django.exe': { size: 3203072 }
+      })[0]
+    ).toBe('Game/Django.exe');
+  });
+
   it('puts the likeliest game first: no setup or config tools, shallow, large', () => {
     const size = (size: number) => ({ size });
 

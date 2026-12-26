@@ -19,7 +19,7 @@ nginx: the `web` container (server/nginx-ebook-reader.conf.template)
  ├─ /api/v1/…               → `api` container (api:8769): catalog, reading data, text copies,
  │                            game records; DATA_PATH/state/api/library.db
  ├─ /calibre/library/…      book files + cover.jpg, read-only (Calibre library)
- ├─ /calibre/vn/…           unpacked visual novels (VN_PATH), read-only, JSON listings
+ ├─ /calibre/vn/…           visual novels and Windows games (VN_PATH), read-only, JSON listings
  ├─ /account/api/…          → `account` container (account:8766)
  ├─ /calibre/import/api/…   → `import` container (import:8767, optional), writes the library
  ├─ /calibre/difficulty/…   → `difficulty` container (difficulty:8765, optional)

@@ -33,6 +33,14 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { homedir, userInfo } from 'node:os';
+import {
+  downloadDir,
+  downloadedSize,
+  downloadPath,
+  insertDisc,
+  installedFolders,
+  writeDownload
+} from './game-setup.js';
 import { gameMedia } from './game-media.js';
 import { gameHotkeys, hotkeySettings } from './hotkeys.js';
 import { gameOverlay, overlayMode, overlaySettings } from './overlay.js';
@@ -524,7 +532,8 @@ const wineEnv = (prefix) => ({
   ...process.env,
   ...(prefix ? { WINEPREFIX: prefix, WINEARCH: 'win64' } : {}),
   WINEDEBUG: '-all',
-  WINEDLLOVERRIDES: 'mscoree,mshtml=',
+  // No menu builder: a prefix's file types and installers' shortcuts would go into the real home.
+  WINEDLLOVERRIDES: 'mscoree,mshtml=;winemenubuilder.exe=d',
   LANG: 'ja_JP.UTF-8',
   LC_ALL: 'ja_JP.UTF-8',
   TZ: 'Asia/Tokyo'
@@ -985,15 +994,110 @@ async function attach(ctx, event, folder, index) {
   return { status: 'started' };
 }
 
-async function pick({ BrowserWindow, dialog, picks }, event, { title = '', exe = '', gone } = {}) {
+const isFolderKey = (folder) => typeof folder === 'string' && /^[\w-]{1,100}$/.test(folder);
+
+/** The drive C: of a game's prefixes (Wine's, Proton's) on Linux, those there are */
+const drivesC = (ctx, folder) =>
+  ctx.platform === 'linux' && isFolderKey(folder)
+    ? [join(ctx.prefixes, folder, 'drive_c'), join(ctx.protonData, folder, 'pfx/drive_c')].filter(
+        (path) => existsSync(path)
+      )
+    : [];
+
+/** Where a server game's files go on this computer: a folder of its name in a picked one. */
+async function download({ BrowserWindow, dialog, downloads }, event, title) {
+  const window = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+  const result = await dialog.showOpenDialog(window, {
+    title: `Where should the files of ${String(title).slice(0, 200)} go?`,
+    properties: ['openDirectory', 'createDirectory']
+  });
+  if (result.canceled || !result.filePaths[0]) return undefined;
+  const dir = downloadDir(result.filePaths[0], title);
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  downloads.set(id, dir);
+  return { id, dir, discs: process.platform === 'linux' };
+}
+
+/** A download's "Disc <n>" folder goes into the CD-ROM drive (D:) of the game's prefix. */
+function changeDisc(ctx, id, disc, folder) {
+  const dir = ctx.downloads.get(id);
+  if (!dir || !Number.isInteger(disc)) return;
+  const path = join(dir, `Disc ${disc}`);
+  if (!existsSync(path)) return;
+  for (const drive of drivesC(ctx, folder)) insertDisc(join(drive, '../dosdevices'), path);
+}
+
+/**
+ * Opens an installer (or updater) of a download: on Windows as a double click would, on Linux in
+ * the prefix the game will play in, its disc in D:. Resolves once it has started.
+ */
+async function install(ctx, id, path, folder) {
+  const error = (message) => ({ status: 'error', message });
+  const dir = ctx.downloads.get(id);
+  const file = dir && downloadPath(dir, path);
+  if (!file || !isFolderKey(folder) || !/\.exe$/i.test(file) || !existsSync(file))
+    return error('That installer isn’t in the downloaded files any more.');
+  try {
+    if (ctx.platform === 'win32') {
+      const failed = await ctx.shell.openPath(file);
+      return failed ? error(failed) : { status: 'ok' };
+    }
+    if (ctx.platform !== 'linux') return error('Games don’t run on this system.');
+    const runner = await linuxRunner(ctx, folder, { ...ctx.store.games[folder], installDir: dir });
+    if (runner.status) return runner;
+    await runner.prepare();
+    const disc = /^Disc (\d+)\/(.+)$/.exec(path);
+    if (disc) {
+      changeDisc(ctx, id, +disc[1], folder);
+      const [command, args] = runner.argv([
+        'reg.exe',
+        'add',
+        'HKLM\\Software\\Wine\\Drives',
+        '/v',
+        'd:',
+        '/d',
+        'cdrom',
+        '/f'
+      ]);
+      await run(command, args, { env: runner.env }, ctx.log);
+    }
+    const [command, args] = runner.argv([
+      disc
+        ? `D:\\${relative(join(dir, `Disc ${disc[1]}`), file).replaceAll('/', '\\')}`
+        : winePath(file)
+    ]);
+    ctx.log(`installer: ${path} with ${runner.name}`);
+    await new Promise((resolve, reject) => {
+      const child = spawn(command, args, { cwd: dirname(file), env: runner.env, stdio: 'ignore' });
+      child.once('spawn', resolve);
+      child.once('error', reject);
+    });
+    return { status: 'ok' };
+  } catch (failed) {
+    ctx.log(`installer failed: ${failed.stack}`);
+    return error(failed.message);
+  }
+}
+
+/** `installed`: the game's folder key, to find what its installer left in its prefix (Linux). */
+async function pick(ctx, event, { title = '', exe = '', gone, installed } = {}) {
+  const { BrowserWindow, dialog, picks } = ctx;
   const window = BrowserWindow.fromWebContents(event.sender) ?? undefined;
   const name = String(title).slice(0, 200);
-  const result = await dialog.showOpenDialog(window, {
-    title: gone
-      ? `${name} isn’t at ${gone} any more. Where is it now?`
-      : `Where is ${name || 'the game'} installed on this computer?`,
-    properties: ['openDirectory']
-  });
+  const drives = drivesC(ctx, installed);
+  const found = drives.flatMap((drive) =>
+    installedFolders(drive, (program) => toolPattern.test(program))
+  );
+  const result =
+    found.length === 1
+      ? { filePaths: found }
+      : await dialog.showOpenDialog(window, {
+          ...(drives[0] && { defaultPath: drives[0] }),
+          title: gone
+            ? `${name} isn’t at ${gone} any more. Where is it now?`
+            : `Where is ${name || 'the game'} installed on this computer?`,
+          properties: ['openDirectory']
+        });
   if (result.canceled || !result.filePaths[0]) return { status: 'cancelled' };
   const dir = result.filePaths[0];
   const { programs, match } = listPrograms(dir, String(exe));
@@ -1016,7 +1120,7 @@ function link(ctx, event, id, index, folder, title) {
   const { picks, store } = ctx;
   const picked = picks.get(id);
   const exe = picked?.programs[index];
-  if (!exe || typeof folder !== 'string' || !/^[\w-]{1,100}$/.test(folder))
+  if (!exe || !isFolderKey(folder))
     return { status: 'error', message: 'That folder pick has expired: choose it again.' };
   picks.delete(id);
   ctx.store = {
@@ -1158,6 +1262,7 @@ async function startAnki(ctx, url) {
 export function registerGames({
   app,
   dialog,
+  shell,
   ipcMain,
   BrowserWindow,
   desktopCapturer,
@@ -1181,6 +1286,7 @@ export function registerGames({
   const ctx = {
     app,
     dialog,
+    shell,
     BrowserWindow,
     hookDir,
     platform,
@@ -1192,6 +1298,8 @@ export function registerGames({
     store: loadStore(storeFile),
     /** Folders picked and waiting for the page's confirmation, by id. */
     picks: new Map(),
+    /** Server games' files being kept on this computer: their folders, by id (game-setup.js) */
+    downloads: new Map(),
     /** The game running now: one at a time. Its messages are kept for /hook to replay. */
     session: undefined,
     /** Its sound and screenshots, for Anki (game-media.js). */
@@ -1305,6 +1413,20 @@ export function registerGames({
       ? media.media(seq, { picture: !!want?.picture, audio: !!want?.audio })
       : { mode: media.mode }
   );
+  const downloadOf = (id) => {
+    const dir = ctx.downloads.get(id);
+    if (!dir) throw new Error('That download has expired: start it again.');
+    return dir;
+  };
+  handle('games-download', (event, title) => download(ctx, event, title));
+  handle('games-downloaded', (event, id, path) => downloadedSize(downloadOf(id), path));
+  handle('games-write', (event, id, path, offset, bytes) => {
+    if (!Number.isSafeInteger(offset) || offset < 0 || !(bytes instanceof Uint8Array))
+      throw new Error('Not a part of a file');
+    writeDownload(downloadOf(id), path, offset, bytes);
+  });
+  handle('games-install', (event, id, path, folder) => install(ctx, id, path, folder));
+  handle('games-disc', (event, id, disc, folder) => changeDisc(ctx, id, disc, folder));
   handle('games-pick', (event, options) => pick(ctx, event, options));
   handle('games-link', (event, id, index, folder, title) =>
     link(ctx, event, id, index, folder, title)

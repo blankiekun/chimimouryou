@@ -133,6 +133,8 @@ def is_vn(archive: zipfile.ZipFile) -> bool:
     return any(posixpath.basename(name).lower() in VN_SCRIPTS for name in archive.namelist())
 
 
+# Rows of VN_DIR (vn_games): their file and cover are relative to it.
+VN_FORMATS = ('VN', 'GAME')
 VN_COVERS = ('cover.jpg', 'cover.jpeg', 'cover.png', 'cover.webp', 'icon.png', 'icon.jpg')
 
 
@@ -146,48 +148,79 @@ def vn_root(folder: str) -> str | None:
     return None
 
 
+# What a folder of game files holds at least one of: a program, an installer, a disc image or an archive.
+GAME_FILE = re.compile(r'\.(?:exe|msi|iso|mdf|mds|cue|img|ccd|nrg|(?:rar|zip|7z|lzh)(?:\.\d{3})?)$', re.I)
+# A loose file's name without its extension and part number: 'Game.part1.rar' -> 'Game' (server-games.ts too).
+GAME_FILE_END = re.compile(r'(?:\.part\d+)?\.[a-z0-9]+(?:\.\d{3})?$', re.I)
+GAME_FOLDER_DEPTH = 4
+# Loose files under this are patches and extras, not games.
+MIN_LOOSE_GAME_BYTES = 16 * 1024 * 1024
+
+
+def holds_game_files(folder: str, depth: int = GAME_FOLDER_DEPTH) -> bool:
+    entries = sorted(os.scandir(folder), key=lambda e: e.is_dir())  # files first: most games answer at once
+    return any(holds_game_files(entry.path, depth - 1) if entry.is_dir() else GAME_FILE.search(entry.name)
+               for entry in entries
+               if not entry.name.startswith('.') and not (entry.is_dir() and (depth <= 1 or entry.is_symlink())))
+
+
+def vn_row(name: str, fmt: str, file: str, added: float, cover: str = '', size: int = 0) -> dict | None:
+    """A game's catalog row, titled by its folder or file name. Ids are negative (from the name) so they
+    never meet Calibre's."""
+    try:
+        file.encode()
+    except UnicodeEncodeError:  # not UTF-8 (e.g. raw Shift JIS): can't be listed or served
+        print(f'skipping game with a non-UTF-8 name: {file!r}', file=sys.stderr)
+        return None
+    return {
+        'id': -(zlib.crc32(name.encode()) & 0x7fffffff) or -1,
+        'key': f'vn:{name}',
+        'title': unicodedata.normalize('NFC', name),
+        'authors': '',
+        'series': '',
+        'seriesIndex': None,
+        'seriesInferred': False,
+        'tags': [],
+        'rating': None,
+        'publisher': '',
+        'published': None,
+        'added': int(added * 1000),
+        'format': fmt,
+        'vn': True,
+        'size': size,
+        'file': file,
+        'cover': f'{name}/{cover}' if cover else '',
+    }
+
+
 def vn_games(vn_dir: str) -> list[dict]:
-    """Unpacked ONScripter games, one per folder of vn_dir, titled by the folder name.
-    Ids are negative (from the name) so they never meet Calibre's."""
-    games = []
+    """The games in vn_dir. Format 'VN': an unpacked ONScripter game's folder, played from the server. 'GAME':
+    files to download or install, a folder holding any GAME_FILE or loose archives and disc images (the parts
+    of one name are one game; a loose archive beside its unpacked folder is that folder's)."""
+    games, folders, loose = [], set(), defaultdict(list)
     for entry in sorted(os.scandir(vn_dir), key=lambda e: e.name):
-        if not entry.is_dir() or entry.name.startswith('.'):
+        if entry.name.startswith('.'):
             continue
         try:
+            if not entry.is_dir():
+                if GAME_FILE.search(entry.name):
+                    loose[GAME_FILE_END.sub('', entry.name)].append((entry.name, entry.stat()))
+                continue
             root = vn_root(entry.path)
-            if not root:
+            if not root and not holds_game_files(entry.path):
                 continue
             cover = next((name for name in os.listdir(entry.path) if name.lower() in VN_COVERS), '')
-            added = int(entry.stat().st_mtime * 1000)
+            # A VN's file is the script's folder, one level down if it is there.
+            games.append(vn_row(entry.name, 'VN' if root else 'GAME', os.path.relpath(root or entry.path, vn_dir),
+                                entry.stat().st_mtime, cover))
+            folders.add(unicodedata.normalize('NFKC', re.sub(r'\.part\d+$', '', entry.name)).casefold())
         except OSError as error:  # e.g. a folder copied in by root with mode 700: skip it, not the whole build
-            print(f'skipping unreadable game folder {entry.path!r}: {error}', file=sys.stderr)
-            continue
-        file = os.path.relpath(root, vn_dir)  # the game's folder, and the script's if one level down
-        try:
-            file.encode()
-        except UnicodeEncodeError:  # not UTF-8 (e.g. raw Shift JIS): can't be listed or served
-            print(f'skipping game folder with a non-UTF-8 name: {file!r}', file=sys.stderr)
-            continue
-        games.append({
-            'id': -(zlib.crc32(entry.name.encode()) & 0x7fffffff) or -1,
-            'key': f'vn:{entry.name}',
-            'title': unicodedata.normalize('NFC', entry.name),
-            'authors': '',
-            'series': '',
-            'seriesIndex': None,
-            'seriesInferred': False,
-            'tags': [],
-            'rating': None,
-            'publisher': '',
-            'published': None,
-            'added': added,
-            'format': 'VN',
-            'vn': True,
-            'size': 0,
-            'file': file,
-            'cover': f'{entry.name}/{cover}' if cover else '',
-        })
-    return games
+            print(f'skipping unreadable game {entry.path!r}: {error}', file=sys.stderr)
+    for name, files in loose.items():
+        size = sum(stat.st_size for _, stat in files)
+        if size >= MIN_LOOSE_GAME_BYTES and unicodedata.normalize('NFKC', name).casefold() not in folders:
+            games.append(vn_row(name, 'GAME', files[0][0], max(stat.st_mtime for _, stat in files), size=size))
+    return [game for game in games if game]
 
 
 def unique_titles(books) -> None:
@@ -486,7 +519,7 @@ def add_thumbnails(library: str, output: str, vn_dir: str | None, seconds: float
     for book in books:
         if not book['cover']:
             continue
-        kind, base = ('vn', vn_dir) if book['format'] == 'VN' else ('library', library)
+        kind, base = ('vn', vn_dir) if book['format'] in VN_FORMATS else ('library', library)
         if not base:
             continue
         source = os.path.join(base, book['cover'])
@@ -518,7 +551,7 @@ def prune_thumbs(thumbs: str, books: list[dict]) -> None:
             connection.close()
     except sqlite3.Error:
         return
-    named = {os.path.join(thumbs, 'vn' if fmt == 'VN' else 'library', cover)
+    named = {os.path.join(thumbs, 'vn' if fmt in VN_FORMATS else 'library', cover)
              for fmt, cover in [*rows, *((book['format'], book['cover']) for book in books)] if cover}
     for folder, _, files in os.walk(thumbs, topdown=False):
         try:
