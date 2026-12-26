@@ -879,12 +879,18 @@
     if (seq === undefined || !games) return {};
 
     const found = await games.media(seq, { picture: $ankiVnScreenshot$, audio: $ankiVnAudio$ });
-    const sound = found.audio && {
-      ...found.audio,
-      samples: new Int16Array(found.audio.pcm.slice().buffer)
-    };
-
-    const audio = await lineAudio(sound, text);
+    const pcm = (recorded: typeof found.audio) =>
+      recorded && { ...recorded, samples: new Int16Array(recorded.pcm.slice().buffer) };
+    const sound = pcm(found.audio);
+    // Its voice may not be over yet.
+    const newest = lines.findLast((line) => line.seq !== undefined)?.seq === seq;
+    const audio = await lineAudio(
+      sound,
+      text,
+      newest
+        ? async () => pcm((await games!.media(seq, { picture: false, audio: true })).audio)
+        : undefined
+    );
 
     mineNote = undefined;
     if ($ankiVnAudio$ && !audio) {
