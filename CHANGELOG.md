@@ -4,6 +4,35 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.31.0 (2026-12-26)
+
+### Added
+
+- Visual novels on the server: games in the `VN_PATH` folder (installers, disc images or installed folders)
+  are in the library with their cover and details from VNDB, and every signed-in device can install them in
+  the browser or download them. Disc swaps and a game's own updater work, and a game installed in another
+  folder is found and moved.
+- Desktop: "Download and install…" on such a game downloads it, opens its installer and then finds the
+  installed game.
+- Importing a game can keep its files on the server (needs the `import` profile and a writable `VN_PATH`).
+- Words looked up in the dictionary popup open their own popup, stacked on top.
+
+### Changed
+
+- `/hook` is one slim bar over the lines, which fill the screen; the session, length, pomodoro, notes and
+  settings open from it.
+- Server operators: the names of the folders in `VN_PATH` are sent to VNDB to find the games' details, and
+  everyone who is signed in can download the games.
+- The one-tap JMdict is the 2026-12-26 release.
+
+### Fixed
+
+- A visual novel's folder or ISO dropped on the library opens the game dialog instead of an error.
+- Dictionaries with SVG images import, and a bad image or entry is left out and reported instead of
+  stopping the whole import.
+- `/hook` keeps its session and pomodoro when another page is opened, and Undo brings back cleared lines.
+- Desktop: games run through Wine no longer add menu entries or file types to the desktop.
+
 ## v3.30.0 (2026-12-24)
 
 ### Added
