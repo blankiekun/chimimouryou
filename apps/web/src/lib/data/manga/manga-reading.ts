@@ -30,8 +30,8 @@ export const mangaPageText = (page: MokuroPage | undefined) =>
 
 export class MangaReading {
   private text: Text = [];
-  /** The first page not counted yet */
-  private readThrough: number;
+  /** Pages read: each counts once. Those before the opening page count as read already. */
+  private read = new Set<number>();
   /** When the time last counted ended; unset while paused */
   private last: number | undefined;
   /** Pages left while their text hadn't loaded: counted when it comes */
@@ -44,11 +44,10 @@ export class MangaReading {
     private title: string,
     private statistics: Map<string, BooksDbStatistic>,
     private pageCount: number,
-    openedPage: number,
+    private openedPage: number,
     private shown: number[],
     now = Date.now()
   ) {
-    this.readThrough = openedPage;
     this.last = now;
   }
 
@@ -70,10 +69,10 @@ export class MangaReading {
 
     // The last page can never be left, so it counts on arrival.
     const counted = [...this.shown, ...(shown.includes(this.pageCount - 1) ? shown : [])].filter(
-      (page, i, all) => page >= this.readThrough && all.indexOf(page) === i
+      (page, i, all) => page >= this.openedPage && !this.read.has(page) && all.indexOf(page) === i
     );
 
-    if (counted.length) this.readThrough = Math.max(...counted) + 1;
+    counted.forEach((page) => this.read.add(page));
     counted.filter((page) => !this.text[page]).forEach((page) => this.pending.add(page));
     this.addText(counted, options, now);
     this.shown = shown;
@@ -99,7 +98,7 @@ export class MangaReading {
     const changes = {
       text: this.unsavedText,
       upTo: this.text
-        .slice(0, this.readThrough)
+        .filter((_, page) => page < this.openedPage || this.read.has(page))
         .reduce((sum, page) => sum + countTextCharacters(mangaPageText(page)), 0),
       days: [...this.changedDays].map((day) => this.statistics.get(day)!)
     };

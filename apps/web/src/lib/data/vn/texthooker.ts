@@ -101,6 +101,9 @@ export interface PomodoroTimer {
   focusesDone: number;
 }
 
+/** Auto-pause off, a gap still ends: a night with the game open isn't reading. */
+export const longestGap = 1800;
+
 export const minAutoPause = 5;
 export const maxAutoPause = 3600;
 
@@ -208,20 +211,29 @@ export interface HookLine {
 
 export type HookStatus = 'connecting' | 'connected' | 'closed' | 'blocked' | 'invalid' | 'off';
 
+/** Holds (or waits for) the right to count an address's lines */
+interface LineClaim {
+  release?: () => void;
+  abort: AbortController;
+}
+
 /**
  * One tool's WebSocket: retried quietly with backoff (2 s to 30 s) while the tool isn't running.
  * `denied`: whether the browser blocks local network access (discord.ts `localNetworkDenied`).
  */
 export class HookSocket {
   status: HookStatus = 'off';
+  /** Another tab here already counts this address's lines: this one only shows them */
+  elsewhere = false;
+  #claim: LineClaim | undefined;
   #socket: WebSocket | undefined;
   #retry: ReturnType<typeof setTimeout> | undefined;
   #delay = 2000;
   #url = '';
 
   constructor(
-    private onmessage: (data: unknown) => void,
-    private onstatus: (status: HookStatus) => void,
+    public onmessage: (data: unknown) => void,
+    public onstatus: (status: HookStatus) => void,
     private denied: () => Promise<boolean>
   ) {}
 
@@ -230,7 +242,47 @@ export class HookSocket {
     this.onstatus(status);
   }
 
+  /**
+   * One tab counts an address's lines: the first connected, then the next when it closes.
+   * No Web Locks (plain HTTP): every tab counts.
+   */
+  #claimLines() {
+    if (!navigator.locks) return;
+
+    const claim: LineClaim = { abort: new AbortController() };
+    const name = `hookLines:${this.#url}`;
+    const hold = () => {
+      if (this.#claim !== claim) return undefined;
+      this.elsewhere = false;
+
+      return new Promise<void>((resolve) => (claim.release = resolve));
+    };
+
+    this.#claim = claim;
+    navigator.locks
+      .request(name, { ifAvailable: true }, (lock) => {
+        if (lock) return hold();
+        if (this.#claim !== claim) return undefined;
+        this.elsewhere = true;
+        navigator.locks.request(name, { signal: claim.abort.signal }, hold).catch(() => {});
+        return undefined;
+      })
+      .catch(() => {});
+  }
+
+  #releaseLines() {
+    this.#claim?.release?.();
+    this.#claim?.abort.abort();
+    this.#claim = undefined;
+    this.elsewhere = false;
+  }
+
   connect(url = this.#url) {
+    // Taken over from the page before (takeParked): goes on as it is.
+    if (this.status === 'connected' && url === this.#url) {
+      this.onstatus(this.status);
+      return;
+    }
     this.disconnect();
     this.#url = url;
     if (!isSocketUrl(url)) {
@@ -250,12 +302,14 @@ export class HookSocket {
     this.#socket = ws;
     ws.onopen = () => {
       this.#set('connected');
+      this.#claimLines();
       this.#delay = 2000;
     };
     ws.onmessage = (event) => this.onmessage(event.data);
     ws.onclose = async () => {
       if (this.#socket !== ws) return;
       this.#socket = undefined;
+      this.#releaseLines();
       const denied = await this.denied();
 
       // Disconnected or reconnected while asking.
@@ -269,12 +323,70 @@ export class HookSocket {
 
   disconnect() {
     clearTimeout(this.#retry);
+    this.#releaseLines();
     const ws = this.#socket;
 
     this.#socket = undefined;
     ws?.close();
     this.#set('off');
   }
+}
+
+/** A line that came while /hook was away, counted once it is back */
+export interface MissedLine {
+  text: string;
+  thread: string;
+  at: number;
+}
+
+let parked: { key: string; sockets: HookSocket[]; lines: MissedLine[] } | undefined;
+
+/**
+ * Leaving /hook for another page of the app (Settings, the library) while a tool is connected:
+ * the sockets stay open and keep their lines for `takeParked`. A full page load ends them.
+ */
+export function parkSockets(key: string, sockets: HookSocket[]) {
+  const lines: MissedLine[] = [];
+
+  parked = { key, sockets, lines };
+  sockets.forEach((socket, index) => {
+    socket.onmessage = (data) => {
+      const text = parseHookMessage(data);
+
+      if (text && !socket.elsewhere) lines.push({ text, thread: `ws${index + 1}`, at: Date.now() });
+      if (lines.length > maxLines) lines.shift();
+    };
+    // The tool closed: nobody is here to wait for it.
+    socket.onstatus = (status) => status === 'closed' && socket.disconnect();
+    if (socket.status !== 'connected') socket.disconnect();
+  });
+}
+
+/** What was parked for this game; another game's is closed and dropped. */
+export function takeParked(key: string) {
+  const taken = parked;
+
+  parked = undefined;
+  if (!taken || taken.key === key) return taken;
+  taken.sockets.forEach((socket) => socket.disconnect());
+
+  return undefined;
+}
+
+const titleKey = (title: string) =>
+  title
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '');
+
+/** The library's title for a typed one: the same, or the only one alike but for width, case and marks. */
+export function libraryTitle(title: string, titles: string[]) {
+  if (titles.includes(title)) return title;
+
+  const key = titleKey(title);
+  const alike = key ? titles.filter((other) => titleKey(other) === key) : [];
+
+  return alike.length === 1 ? alike[0] : undefined;
 }
 
 export function isSocketUrl(url: string) {
@@ -312,8 +424,7 @@ export function parseHookMessage(data: unknown) {
 
 /**
  * What a new line adds: its characters (none for a repeat of the last line, which tools send
- * when a game redraws) and the time since the last line, at most `idleSeconds` (auto-pause;
- * Infinity when it is off). A last line from before `since` (the page was opened,
+ * when a game redraws) and the time since the last line, at most `idleSeconds`. A last line from before `since` (the page was opened,
  * the lines are kept in localStorage) adds no time: the page was closed in between.
  */
 export function lineCount(
@@ -360,11 +471,13 @@ export interface HookSession {
   untimed: number;
   lines: number;
   paused: boolean;
-  /** The last line counted, and the seconds spent on it when the page was left */
+  /** The last line; its time is counted up to `at` */
   last?: Pick<HookLine, 'text' | 'at'>;
-  onLine: number;
+  /** Whether that line's time goes on */
+  timing: boolean;
   undo: HookUndo[];
   pomodoro: PomodoroTimer;
+  leftAt: number;
 }
 
 const sessionKey = (game: string) => `hookSession:${game}`;
@@ -372,7 +485,7 @@ const sessionKey = (game: string) => `hookSession:${game}`;
 const maxAway = 3 * 60 * 60_000;
 
 /** sessionStorage: gone with the tab or the app's window. */
-export function keepSession(game: string, session: HookSession) {
+export function keepSession(game: string, session: Omit<HookSession, 'leftAt'>) {
   try {
     window.sessionStorage.setItem(
       sessionKey(game),

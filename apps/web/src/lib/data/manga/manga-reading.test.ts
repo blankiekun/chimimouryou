@@ -52,6 +52,26 @@ describe('MangaReading', () => {
     expect(statistics.get(day)?.charactersRead).toBe(1 + 2);
   });
 
+  it('counts the pages between after a look ahead', () => {
+    const { reading: r, statistics } = reading(5, 0, [0]);
+
+    r.moved([4], on, start + 1000);
+    r.moved([0], on, start + 2000);
+    [1, 2, 3, 4].forEach((shown, i) => r.moved([shown], on, start + 3000 + i * 1000));
+
+    expect(statistics.get(day)?.charactersRead).toBe(1 + 2 + 3 + 4 + 5);
+    expect(r.takeChanges()?.upTo).toBe(1 + 2 + 3 + 4 + 5);
+  });
+
+  it('leaves pages jumped over out of what was read', () => {
+    const { reading: r } = reading(10, 0, [0]);
+
+    r.moved([6], on, start + 1000);
+    r.moved([7], on, start + 2000);
+
+    expect(r.takeChanges()?.upTo).toBe(1 + 7);
+  });
+
   it('counts both pages of a spread when it is left', () => {
     const { reading: r, statistics } = reading(6, 0, [0, 1]);
 

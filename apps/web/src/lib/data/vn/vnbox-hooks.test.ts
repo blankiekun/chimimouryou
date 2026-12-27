@@ -36,7 +36,7 @@ describe('VNBox hook threads', () => {
 
   it("drives the page with old VNBox's lines, which have no thread", () => {
     text('一行目');
-    expect(onText).toHaveBeenLastCalledWith('一行目');
+    expect(onText).toHaveBeenLastCalledWith('一行目', false);
     expect(hooks.live()).toBe(false);
   });
 
@@ -53,7 +53,7 @@ describe('VNBox hook threads', () => {
     hooks.select('glyph');
     text('日', { id: 'glyph', kind: 'search' });
     text('二行目');
-    expect(onText.mock.calls).toEqual([['日']]);
+    expect(onText.mock.calls).toEqual([['日', false]]);
   });
 
   it('picks a loaded H-code, keeps a picked search thread and goes back', () => {
@@ -81,14 +81,14 @@ describe('VNBox hook threads', () => {
     expect(hooks.selected()).toBe(null);
     onText.mockClear();
     text('三行目');
-    expect(onText).toHaveBeenLastCalledWith('三行目');
+    expect(onText).toHaveBeenLastCalledWith('三行目', false);
   });
 
   it("cleans the driving thread's lines and drops the ones cleaned away", () => {
     onText.mockClear();
     text('今今日日');
     text('skip');
-    expect(onText.mock.calls).toEqual([['今日']]);
+    expect(onText.mock.calls).toEqual([['今日', false]]);
     expect(clean).toHaveBeenLastCalledWith('skip', 'script');
     // The sheet keeps the hooked text, which it cleans itself.
     expect(hooks.threads().find((thread: any) => thread.id === 'script').last).toBe('skip');

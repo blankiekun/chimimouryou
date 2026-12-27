@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { isSocketUrl, lineCount, parseHookMessage } from './texthooker';
+import { isSocketUrl, libraryTitle, lineCount, parseHookMessage } from './texthooker';
 
 describe('texthooker', () => {
   it('reads plain text and the JSON the tools send', () => {
@@ -39,6 +39,24 @@ describe('texthooker', () => {
       seconds: 0,
       repeat: true
     });
+  });
+
+  it('finds the library title typed or sent a little differently, never a guess between two', () => {
+    const titles = [
+      'CROSS†CHANNEL',
+      '白昼夢の青写真',
+      'Fate/stay night',
+      'Fate stay night',
+      '！？'
+    ];
+
+    expect(libraryTitle('白昼夢の青写真', titles)).toBe('白昼夢の青写真');
+    expect(libraryTitle('ｃｒｏｓｓ channel', titles)).toBe('CROSS†CHANNEL');
+    expect(libraryTitle('Fate stay night', titles)).toBe('Fate stay night');
+    expect(libraryTitle('fatestaynight', titles)).toBeUndefined();
+    expect(libraryTitle('白昼夢', titles)).toBeUndefined();
+    expect(libraryTitle('…', titles)).toBeUndefined();
+    expect(libraryTitle('', titles)).toBeUndefined();
   });
 
   it('only takes WebSocket addresses', () => {
