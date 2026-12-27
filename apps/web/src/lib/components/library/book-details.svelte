@@ -12,6 +12,7 @@
   import DetailsWords from '$lib/components/library/details-words.svelte';
   import type { MokuroText as MokuroFile } from '$lib/data/manga/mokuro';
   import { isFinished, isReading, percentLabel } from '$lib/data/library/library-filters';
+  import { gameCopies } from '$lib/data/library/game-copies';
   import { orderSeries } from '$lib/data/library/library-sort';
   import { account$, hasPermission } from '$lib/data/account/account';
   import { pagePath, selfHostingGuideUrl, standalone } from '$lib/data/env';
@@ -97,6 +98,7 @@
   $: canEditSeries = canEdit || localSeries;
   /** Without `canEdit` (Browser source, standalone) a Windows game's pick is its own details. */
   $: serverGame = calibreBook?.format === 'GAME' ? calibreBook : undefined;
+  $: copies = gameCopies(book, bookCards);
   $: canFind = canEdit || (windowsGame && !serverGame);
   $: onHome = $homeBookTitles$.includes(book.title) || isContinueReading(book, $homeRemovedTitles$);
   $: seriesBooks = book.series
@@ -305,6 +307,29 @@
               oninstall={() => dispatch('install')}
             />
           {/key}
+        {/if}
+
+        {#if copies.length}
+          <section class="details-copies" aria-labelledby="details-copies-title">
+            <h2 id="details-copies-title">{$t$('book.gameCopies')}</h2>
+            <ul>
+              {#each copies as copy (copy.id)}
+                <li lang="ja">
+                  {#if copy.id === book.id}
+                    <span aria-current="true">{copy.title}</span>
+                  {:else}
+                    <button
+                      type="button"
+                      class="underline"
+                      on:click={() => dispatch('showBook', { id: copy.id })}
+                    >
+                      {copy.title}
+                    </button>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          </section>
         {/if}
 
         <DetailsDifficulty
@@ -677,6 +702,20 @@
     font-size: var(--type-small);
     text-decoration: underline;
     text-underline-offset: 0.2em;
+  }
+
+  .details-copies {
+    margin-bottom: 1.25rem;
+    overflow-wrap: anywhere;
+  }
+
+  .details-copies h2,
+  .details-copies [aria-current] {
+    font-weight: 700;
+  }
+
+  .details-copies button {
+    text-align: start;
   }
 
   .details-facts {

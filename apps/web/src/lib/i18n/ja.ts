@@ -242,6 +242,7 @@ export const ja: Record<MessageKey, string> = {
   'vn.keepOnServerHint':
     '先にサーバーへ送信します。ほかの端末ではゲームのページからインストールでき、サインインできる人は誰でもダウンロードできます。',
   'vn.sending': 'サーバーに送信中 {done} / {total}',
+  'book.gameCopies': 'このゲームのコピー',
   'book.gameFiles': 'ゲームのファイル',
   'book.gameFilesLoading': 'サーバーのファイルを確認しています…',
   'book.gameFilesFailed': 'ゲームのファイルを一覧できませんでした：{message}',
