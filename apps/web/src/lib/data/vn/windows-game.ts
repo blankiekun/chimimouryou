@@ -860,7 +860,7 @@ export interface HookThread {
   last?: string;
   count: number;
   /** The newest lines (up to 20), with the count of clicks and keys before each */
-  recent: { text: string; click: number }[];
+  recent: { text: string; click: number; at?: number }[];
 }
 
 // Kana, kanji and Japanese punctuation (、。「」 and full-width forms)

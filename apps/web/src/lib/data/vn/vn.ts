@@ -286,7 +286,8 @@ export function hashPage(text: string) {
  * (`readBefore`, from its kidoku data, which also covers other devices through synced saves).
  * A line source (`perLine`: /hook, VNBox) sends each line once as shown, so a new line counts
  * in full unless it repeats the line just before (a redraw). A line seen before counts again
- * only when short (はい。, ……), which games repeat; a long one is a reread or skip-mode replay.
+ * only when short and a whole sentence (はい。, ……), which games repeat; a long one is a reread or
+ * skip-mode replay, one without an ending the speaker's name (紅緒), sent before each of their lines.
  * Spacing doesn't make a line new, and a line sent in pieces (each the last, unfinished one made
  * longer) counts only what each piece added.
  */
@@ -311,7 +312,7 @@ export function newText(
     const repeat = seen.has(keyHash) || seen.has(hash);
 
     seen.add(keyHash);
-    if (repeat && text.length > 6) return '';
+    if (repeat && (text.length > 6 || !lineEnd.test(text.trimEnd()))) return '';
 
     return before && !lineEnd.test(before) && text.startsWith(before)
       ? text.slice(before.length)

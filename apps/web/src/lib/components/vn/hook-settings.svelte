@@ -127,7 +127,7 @@
   <SectionHead number={2} title="Time" level="h3" />
   <SettingsItemGroup
     title="Auto-pause"
-    tooltip="Time stops when a line has been on this long, and goes on with the next line. Off, all the time between lines counts, breaks too."
+    tooltip="Time stops when a line has been on this long with nothing done on this page, and goes on with the next line. Off, up to 30 minutes on a line count, breaks too."
   >
     <ButtonToggleGroup
       options={optionsForToggle}

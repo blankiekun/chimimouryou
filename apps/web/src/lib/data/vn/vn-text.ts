@@ -22,7 +22,7 @@ import { MergeMode } from '$lib/data/merge-mode';
 import { noteReading } from '$lib/data/social/social';
 import type { BaseStorageHandler } from '$lib/data/storage/handler/base-handler';
 import { StorageDataType, StorageKey } from '$lib/data/storage/storage-types';
-import { autoReplication$, database } from '$lib/data/store';
+import { autoReplication$, database, statisticsMergeMode$ } from '$lib/data/store';
 import { context } from '$lib/data/sync/media-sync';
 import { recordKanjiText } from '$lib/data/words/kanji-seen';
 import {
@@ -36,7 +36,7 @@ import {
   updateStatistic
 } from '$lib/components/book-reader/book-reading-tracker/book-reading-tracker';
 import { countTextCharacters } from '$lib/functions/get-character-count';
-import { getDateKey } from '$lib/functions/statistic-util';
+import { getDateKey, splitAtDayStart } from '$lib/functions/statistic-util';
 import { vnLines } from '$lib/data/stats/day-counters';
 import {
   decodeText,
@@ -50,6 +50,10 @@ import {
   type VnOverlayLine,
   type VnRead
 } from '$lib/data/vn/vn';
+
+const copyRows = (rows: Iterable<BooksDbStatistic>) =>
+  new Map([...rows].map((row) => [row.dateKey, { ...row }]));
+const savedKey = (row: BooksDbStatistic) => `${row.dateKey} ${row.lastStatisticModified}`;
 
 /** Text shown by the game: skipped text counts nothing; readBefore = the engine had it as read */
 export type OnVnText = (text: string, skipped: boolean, readBefore: boolean) => void;
@@ -65,12 +69,12 @@ export interface VnTextSource {
 
 export function vnTextSource(info: VnInfo, onText: OnVnText): VnTextSource {
   if (info.engine === 'vnbox') {
-    // A hook sends each line once, as the game shows it; nothing says it was skipped or read.
+    // A hook sends each line once, as the game shows it; only a held Ctrl says it was skipped.
     return {
       player: 'vnbox.html',
       textLines: (line: string, width: number, height: number) =>
         vnboxLines(line, { width, height }),
-      onText: (line: string) => onText(line, false, false)
+      onText: (line: string, skipped?: boolean) => onText(line, !!skipped, false)
     };
   }
 
@@ -82,47 +86,82 @@ export function vnTextSource(info: VnInfo, onText: OnVnText): VnTextSource {
   };
 }
 
-/** Time between two texts counted as reading at most, so breaks don't count. */
+/** Time without a new text or any input counted as reading at most, so breaks don't count. */
 export const maxSecondsPerPage = 120;
+
+/** Lines of a line source this close together (ms), this many in a row: the game's skip mode. */
+const skipGap = 300;
+const skipRun = 8;
+
+interface CountOptions {
+  statistics: boolean;
+  startDayHours: number;
+}
 
 /**
  * A game's reading while it is played: characters read (progress), the day's statistics and
- * the text read since the last save (for "Kanji met"), from the texts the engine shows.
+ * the text read since the last save (for "Kanji met"), from the texts the engine shows. The time
+ * on a text comes with the next one, and only if the text's characters counted: a reread or
+ * skipped one adds neither, so the speed stays right.
  */
 export class VnReading {
   seen: Set<string>;
   previousText = '';
   unsavedText = '';
-  lastTextTime: number;
   changedDays = new Set<string>();
   dirty = false;
+  /** What the last text added */
+  added = { characters: 0, seconds: 0 };
+  /** Whether the text on screen counted, so its time does too; undefined before the first one */
+  timed: boolean | undefined;
+  /** When the text on screen came, later by any idle time since; undefined while paused */
+  private since: number | undefined;
+  private paused = false;
+  private activeAt = 0;
+  private lastTextAt = -Infinity;
+  /** New lines in a row that came too fast to read */
+  private fast = 0;
+  /** Each day's row as this page last loaded or saved it: another one there is someone else's */
+  private stored: Map<string, BooksDbStatistic>;
+  /** Each day's row as the sync target last had it: this page's reading is measured from it */
+  private synced: Map<string, BooksDbStatistic>;
+  /** The rows saved here since then, by day and time: one of them there isn't another device's */
+  private saved = new Map<string, BooksDbStatistic>();
 
   /** perLine: the texts are lines (/hook, VNBox), not CONscripter's whole page resent (newText) */
   constructor(
     public read: VnRead,
     public statistics: Map<string, BooksDbStatistic>,
-    now = Date.now(),
     public perLine = false
   ) {
     this.seen = new Set(read.pages);
-    this.lastTextTime = now;
+    this.stored = copyRows(statistics.values());
+    this.synced = copyRows(statistics.values());
   }
 
-  /** Counts a text; true when there is something to save. */
+  /**
+   * Counts a text; true when there is something to save. `seconds`: the time since the text
+   * before, when the caller keeps the clock (/hook).
+   */
   add(
     text: string,
     skipped: boolean,
     readBefore: boolean,
-    options: { statistics: boolean; startDayHours: number; maxSeconds?: number },
+    options: CountOptions & { seconds?: number },
     now = Date.now()
   ) {
-    if (!skipped) {
+    const resent = this.isResent(text);
+    // The text before counted: its time is this gap.
+    const seconds = Math.round(
+      this.timed === false ? 0 : (options.seconds ?? (this.timed ? this.elapsed(now) : 0))
+    );
+    let characters = 0;
+
+    if (!skipped && !this.isFast(text, resent, now)) {
       const added = newText(this.previousText, text, this.seen, readBefore, this.perLine);
-      const characters = countTextCharacters(added);
-      const seconds = Math.min(
-        (now - this.lastTextTime) / 1000,
-        options.maxSeconds ?? maxSecondsPerPage
-      );
+
+      characters = countTextCharacters(added);
+      if (!resent) this.timed = !!added;
 
       if (characters) {
         vnLines.add(options.startDayHours, now);
@@ -130,21 +169,160 @@ export class VnReading {
         this.unsavedText += added;
         this.dirty = true;
       }
+    } else if (!resent) this.timed = false;
 
-      if (options.statistics && (characters || seconds >= 1)) {
-        const day = getDateKey(options.startDayHours, new Date(now));
-        const stat = this.statistics.get(day) ?? getDefaultStatistic(this.read.title, day);
-
-        this.statistics.set(day, updateStatistic(stat, Math.round(seconds), characters, now));
-        this.changedDays.add(day);
-        this.dirty = true;
-      }
-    }
-
+    this.count(seconds, characters, options, now);
+    this.added = { characters, seconds };
     this.previousText = text;
-    this.lastTextTime = now;
+    this.lastTextAt = now;
+    this.since = this.paused ? undefined : now;
 
     return this.dirty;
+  }
+
+  /** The reader did something (pointer, key, lookup): still on this text, however long it takes. */
+  active(now = Date.now()) {
+    if (this.since === undefined) return;
+
+    const idle = now - Math.max(this.since, this.activeAt) - maxSecondsPerPage * 1000;
+
+    if (idle > 0) this.since += idle;
+    this.activeAt = now;
+  }
+
+  /** The page is hidden or left, or counting is off: the time so far counts, the time away doesn't. */
+  pause(options: CountOptions, now = Date.now()) {
+    if (this.timed) this.count(Math.round(this.elapsed(now)), 0, options, now);
+    this.paused = true;
+    this.since = undefined;
+  }
+
+  resume(now = Date.now()) {
+    this.paused = false;
+    this.since = now;
+  }
+
+  /** Time on the text on screen, counted by the caller's clock (/hook). */
+  addTime(seconds: number, options: CountOptions, now = Date.now()) {
+    this.count(seconds, 0, options, now);
+  }
+
+  /** Seconds on the text on screen, breaks left out */
+  private elapsed(now: number) {
+    this.active(now);
+
+    return this.since === undefined ? 0 : (now - this.since) / 1000;
+  }
+
+  private isResent(text: string) {
+    const key = (value: string) => (this.perLine ? value.replace(/\s/gu, '') : value);
+
+    return key(text) === key(this.previousText);
+  }
+
+  /**
+   * A line source's own skip mode: nothing says so, but nobody reads that fast. A line typed out
+   * in pieces isn't one, nor a name sent with its line.
+   * shortcut: the first lines of a skip count as read; take them back if it matters.
+   */
+  private isFast(text: string, resent: boolean, now: number) {
+    if (!this.perLine) return false;
+
+    const piece =
+      resent || (!!this.previousText.trim() && text.startsWith(this.previousText.trimEnd()));
+
+    if (now - this.lastTextAt >= skipGap) this.fast = 0;
+    else if (!piece) this.fast += 1;
+
+    return this.fast >= skipRun;
+  }
+
+  private count(seconds: number, characters: number, options: CountOptions, now: number) {
+    if (!options.statistics || (!characters && seconds < 1)) return;
+
+    splitAtDayStart(seconds, options.startDayHours, now).forEach((part) => {
+      const day = getDateKey(options.startDayHours, new Date(part.at));
+      const stat = this.statistics.get(day) ?? getDefaultStatistic(this.read.title, day);
+
+      this.statistics.set(
+        day,
+        updateStatistic(stat, part.seconds, part.at === now ? characters : 0, now)
+      );
+      this.changedDays.add(day);
+    });
+    this.dirty = true;
+  }
+
+  /**
+   * This browser's rows, before saving over them: a day changed by another tab, a pull or a
+   * correction on the statistics page keeps that, plus what was read here since the last save.
+   */
+  takeStored(rows: BooksDbStatistic[]) {
+    rows.forEach((row) => {
+      const base = this.stored.get(row.dateKey);
+
+      if (
+        row.readingTime === (base?.readingTime ?? 0) &&
+        row.charactersRead === (base?.charactersRead ?? 0)
+      )
+        return;
+
+      this.rebase(row, base);
+      this.stored.set(row.dateKey, { ...row });
+    });
+  }
+
+  /** The sync target's rows, before an upload over them; true when another device's were newer. */
+  takeSynced(rows: BooksDbStatistic[]) {
+    return rows.filter((row) => {
+      const base = this.synced.get(row.dateKey);
+      const own = this.saved.get(savedKey(row));
+
+      if (own) {
+        this.synced.set(row.dateKey, own);
+        this.saved.forEach((old, key) => {
+          if (old.dateKey === row.dateKey && old.lastStatisticModified < own.lastStatisticModified)
+            this.saved.delete(key);
+        });
+        return false;
+      }
+      if (row.lastStatisticModified <= (base?.lastStatisticModified ?? 0)) return false;
+
+      this.rebase(row, base);
+      return true;
+    }).length;
+  }
+
+  /** The day becomes `row` plus what was read here beyond `base`. */
+  private rebase(row: BooksDbStatistic, base: BooksDbStatistic | undefined) {
+    const current = this.statistics.get(row.dateKey);
+    const day = { ...row };
+
+    if (current?.completedBook) {
+      day.completedBook = 1;
+      day.completedData = current.completedData;
+    }
+
+    this.statistics.set(
+      row.dateKey,
+      updateStatistic(
+        day,
+        (current?.readingTime ?? 0) - (base?.readingTime ?? 0),
+        (current?.charactersRead ?? 0) - (base?.charactersRead ?? 0),
+        Math.max(current?.lastStatisticModified ?? 0, row.lastStatisticModified + 1)
+      )
+    );
+    this.synced.set(row.dateKey, { ...row });
+    this.changedDays.add(row.dateKey);
+    this.dirty = true;
+  }
+
+  /** The rows as they landed in this browser's database. */
+  savedDays(days: BooksDbStatistic[]) {
+    days.forEach((row) => {
+      this.stored.set(row.dateKey, row);
+      this.saved.set(savedKey(row), row);
+    });
   }
 
   /** What changed since the last call, to save; undefined when nothing did. */
@@ -154,7 +332,8 @@ export class VnReading {
     const changes = {
       read: { ...this.read, pages: [...this.seen] },
       text: this.unsavedText,
-      days: [...this.changedDays].map((day) => this.statistics.get(day)!)
+      // Copies: what is saved must not change under the save.
+      days: [...this.changedDays].map((day) => ({ ...this.statistics.get(day)! }))
     };
 
     this.dirty = false;
@@ -187,7 +366,6 @@ export async function loadVnReading(book: BooksDbBookData, perLine = false) {
   return new VnReading(
     read,
     new Map((await database.getStatisticsForBook(book.title)).map((stat) => [stat.dateKey, stat])),
-    Date.now(),
     perLine
   );
 }
@@ -211,6 +389,7 @@ export function vnSyncs(external: BaseStorageHandler | undefined, direction: Aut
 export class VnReadingSaver {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private syncedAt = 0;
+  private storing: Promise<void> = Promise.resolve();
   private unsynced = new Set<StorageDataType>();
   /** Characters read of the part of the script the length is of (`lengthFrom: 'part'`) */
   partRead: number | undefined;
@@ -235,17 +414,7 @@ export class VnReadingSaver {
 
   async save(force = false) {
     clearTimeout(this.timer);
-
-    const changes = this.reading.takeChanges();
-
-    if (changes) {
-      try {
-        await this.saveLocally(changes);
-      } catch (error) {
-        this.reading.putBack(changes);
-        throw error;
-      }
-    }
+    await this.store();
     if (!this.unsynced.size || !vnSyncs(this.external, AutoReplicationType.Up)) return;
 
     const wait = this.syncedAt + 60_000 - Date.now();
@@ -256,9 +425,11 @@ export class VnReadingSaver {
       return;
     }
 
+    this.syncedAt = Date.now();
+    if (this.unsynced.has(StorageDataType.STATISTICS)) await this.takeOtherDevices();
+
     const types = [...this.unsynced];
 
-    this.syncedAt = Date.now();
     this.unsynced = new Set();
 
     const error = await replicateData(
@@ -273,6 +444,45 @@ export class VnReadingSaver {
     // Sent again with the next sync.
     types.forEach((type) => this.unsynced.add(type));
     logger.warn(`Visual novel progress sync failed: ${error}`);
+  }
+
+  /** Another device's reading of today is added to, not replaced by this page's newer row. */
+  private async takeOtherDevices() {
+    if (statisticsMergeMode$.getValue() !== MergeMode.MERGE) return;
+
+    try {
+      this.external!.startContext(context(this.book));
+      this.external!.listFresh();
+      if (this.reading.takeSynced((await this.external!.statisticsWithDeleted()) ?? []))
+        await this.store();
+    } catch (error: any) {
+      // The upload reads the same file first, and reports what's wrong.
+      logger.warn(`Reading the synced statistics failed: ${error.message}`);
+    }
+  }
+
+  /** One at a time: a save seen half done would look like someone else's row (takeStored). */
+  private store() {
+    const store = this.storing.then(() => this.storeChanges());
+
+    this.storing = store.catch(() => {});
+
+    return store;
+  }
+
+  private async storeChanges() {
+    if (!this.reading.dirty) return;
+    this.reading.takeStored(await database.getSyncedStatisticsForBook(this.book.title));
+
+    const changes = this.reading.takeChanges();
+
+    if (!changes) return;
+    try {
+      await this.saveLocally(changes);
+    } catch (error) {
+      this.reading.putBack(changes);
+      throw error;
+    }
   }
 
   private async saveLocally({
@@ -294,6 +504,7 @@ export class VnReadingSaver {
         ReplicationSaveBehavior.Overwrite,
         MergeMode.LOCAL
       );
+      this.reading.savedDays(days);
       this.unsynced.add(StorageDataType.STATISTICS);
     }
     // Last: it adds up, so a failed write before it must not have recorded the text already.

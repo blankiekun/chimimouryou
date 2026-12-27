@@ -65,6 +65,16 @@ export function getSecondsToDate(startOfDay: number, referenceDate = new Date())
   return Math.floor((dateObject.getTime() - targetDate.getTime()) / 1000);
 }
 
+/** Seconds ending at `now`, split where the day starts: each part with a time on its day. */
+export function splitAtDayStart(seconds: number, startOfDay: number, now: number) {
+  const today = Math.min(seconds, getSecondsToDate(startOfDay, new Date(now)));
+
+  return [
+    { at: now, seconds: today },
+    ...(seconds > today ? [{ at: now - (today + 1) * 1000, seconds: seconds - today }] : [])
+  ];
+}
+
 export function getDaysBetween(
   firstDay: Date | undefined,
   secondDay: Date | undefined,

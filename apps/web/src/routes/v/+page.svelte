@@ -121,8 +121,8 @@
   let lines: VnLine[] = [];
   let ended = false;
   let reading: VnReading | undefined;
-  // Each opening starts paused: menus and title screens would otherwise count as reading.
-  let statsPaused = true;
+  // Counting starts at the first line, so a title screen adds nothing (VnReading's clock).
+  let statsPaused = false;
   /** The game's text source and frame (CONscripter or VNBox) */
   $: info = book && vnInfo(book);
   $: source = info && vnTextSource(info, onText);
@@ -467,7 +467,7 @@
       await saveSync!.pullWindows();
       // A new frame holds no Ctrl.
       skipping = false;
-      reading.lastTextTime = Date.now();
+      startClock();
       markVnStarting(book.id);
       await player.startGame({
         keepLines: $ankiEnabled$ && $ankiVnScreenshot$,
@@ -501,7 +501,7 @@
     newerEngine = engineVersion && newerSaveEngine(saves, engineVersion);
     const cacheName = await gameCache(info.base);
 
-    reading.lastTextTime = Date.now();
+    startClock();
     await player.startGame({
       // Server folder games are fetched by URL; imported ones are blobs.
       files: info.base
@@ -530,7 +530,11 @@
       onSave: (files: Parameters<VnSaveSync['upload']>[0]) =>
         saveSync!.upload(files, engineVersion),
       onMode: (auto: boolean, skip: boolean) => (skipping = skip),
-      onExit: () => (ended = true)
+      onExit: () => {
+        ended = true;
+        pauseClock();
+        save(true).catch((error) => logger.warn(error.message));
+      }
     });
     started = true;
   }
@@ -567,15 +571,37 @@
     };
   }
 
+  const countOptions = () => ({
+    statistics: $statisticsEnabled$,
+    startDayHours: $startDayHoursForTracker$
+  });
+
+  /** The time on the line on screen counts up to now; what comes until resumeClock doesn't. */
+  function pauseClock() {
+    reading?.pause(countOptions());
+    updateProgress();
+  }
+
+  function resumeClock() {
+    if (!statsPaused && document.visibilityState === 'visible') reading?.resume();
+  }
+
+  /** The game starts (again): time counts from its first line on. */
+  function startClock() {
+    pauseClock();
+    reading!.timed = undefined;
+    resumeClock();
+  }
+
+  /** Input here or in the game: a long lookup is still reading. */
+  const onInput = () => reading?.active();
+
   function onText(text: string, skipped: boolean, readBefore: boolean) {
     if (!reading) return;
 
     lines = parseVnPage(text);
 
-    const dirty = reading.add(text, skipped || statsPaused, readBefore, {
-      statistics: $statisticsEnabled$,
-      startDayHours: $startDayHoursForTracker$
-    });
+    const dirty = reading.add(text, skipped || statsPaused, readBefore, countOptions());
 
     updateProgress();
 
@@ -606,6 +632,8 @@
    * page load cuts them; what didn't arrive is sent with the next sync or game exit).
    */
   async function finishBeforeNavigating() {
+    pauseClock();
+
     const finished = save(true)
       .catch((error) => logger.warn(error.message))
       .then(() => {
@@ -624,7 +652,8 @@
 
   function toggleStats() {
     statsPaused = !statsPaused;
-    if (reading) reading.lastTextTime = Date.now();
+    if (statsPaused) pauseClock();
+    else resumeClock();
   }
 
   function toggleSkip() {
@@ -635,6 +664,7 @@
   /** Saves the Tuning sheet's settings and starts the game again with them. */
   async function applyTuning(next: string) {
     showTuning = false;
+    pauseClock();
     await save(true).catch((error) => logger.warn(error.message));
     saveVnboxTuning(info!.folder!, next);
     await useSavedHook(vnInfo((await database.getData(book!.id)) ?? book!));
@@ -648,6 +678,7 @@
   async function openSaves() {
     showMore = false;
     saveSync?.pushWindows();
+    pauseClock();
     await save(true).catch((error) => logger.warn(error.message));
     frameLoaded = false;
     started = false;
@@ -755,15 +786,16 @@
 
   function onVisibilityChange() {
     if (document.visibilityState === 'hidden') {
+      pauseClock();
       save(true);
       if (started) saveSync?.pushWindows();
-    }
+    } else resumeClock();
   }
 
   /**
    * Back after a minute or more: raises the read count to another device's, as at load, so the next
    * save doesn't send a lower one. Only that: a running game's place is the engine's own (its saves
-   * come when it starts), and today's statistics are in `reading`, which writes them itself.
+   * come when it starts), and today's statistics are in `reading`, whose saver adds the other device's.
    */
   async function onReturn(away: number) {
     if (away < 60_000 || !book || !reading || !syncs(AutoReplicationType.Down)) return;
@@ -833,6 +865,7 @@
   });
 
   onDestroy(() => {
+    pauseClock();
     save(true);
     sendLeaving();
     if (hookUrl) URL.revokeObjectURL(hookUrl);
@@ -841,7 +874,12 @@
   });
 </script>
 
-<svelte:window on:message={frameMessage} />
+<svelte:window
+  on:message={frameMessage}
+  on:pointermove={onInput}
+  on:pointerdown={onInput}
+  on:keydown={onInput}
+/>
 
 <svelte:head>
   <title>{formatPageTitle(book?.title ?? '')}</title>
@@ -1003,6 +1041,10 @@
             allow="autoplay; fullscreen"
             on:load={() => {
               if (frame) lookupPopup?.attachFrame(frame);
+              // Before the engine's own listeners, which can stop the events.
+              ['pointermove', 'pointerdown', 'keydown'].forEach((type) =>
+                frame?.contentWindow?.addEventListener(type, onInput, true)
+              );
               if (frame?.contentWindow) landscape?.watchFrame(frame.contentWindow);
               frame?.contentDocument?.documentElement.style.setProperty(
                 '--accent-color',

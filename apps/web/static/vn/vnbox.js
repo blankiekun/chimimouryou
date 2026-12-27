@@ -38,8 +38,14 @@ function screenCanvas() {
 
 // The page's CONscripter settings (furigana, text speed) have no VNBox counterpart; Skip holds
 // Ctrl, the key most Windows visual novels skip with while it is down.
+// While it is (the page's or the reader's own key), lines go by unread.
+var skipHeld = false;
+var ctrlHeld = false;
+
 function engineSet(name, value) {
-  if (name === 'Skip') gameKey(!!value, 'ControlLeft', 'Control', 17);
+  if (name !== 'Skip') return;
+  skipHeld = !!value;
+  gameKey(skipHeld, 'ControlLeft', 'Control', 17);
 }
 
 /** The game's menu: a right click where the pad's cursor is, else in the middle of the game. */
@@ -289,7 +295,7 @@ function readScreenText() {
     if (result.text === lastScreenText) return;
     lastScreenText = result.text;
     showText(result.lines);
-    gameOptions.onText(result.text);
+    gameOptions.onText(result.text, skipHeld || ctrlHeld);
     keepLine(result.lines);
   });
 }
@@ -417,7 +423,7 @@ var vnboxHooks = {
 };
 
 /**
- * options: textLines(line) (overlay lines), onText(line), onScreen(width, height) (screen size
+ * options: textLines(line) (overlay lines), onText(line, skipped), onScreen(width, height) (screen size
  * changes), keepLines (keep the recent lines with their screenshots for ankiMedia()), recordLines
  * (and record their sound), clean(line, threadId) (the game's text cleanup: the line to use, ''
  * to drop it), readScreen(frame, hook?) (screen text), screenText (lines from the screen, not
@@ -458,7 +464,7 @@ async function startGame(options) {
     var lines = options.textLines(line, g_screen_width, g_screen_height);
 
     showText(lines);
-    options.onText(line);
+    options.onText(line, skipHeld || ctrlHeld);
     keepLine(lines);
     if (placeText) placeHooked(line);
   };
@@ -490,6 +496,7 @@ async function startGame(options) {
   window.addEventListener('mousedown', sendHeld, true);
   window.addEventListener('blur', function () {
     heldKey = null;
+    ctrlHeld = false;
   });
   ['keydown', 'keyup'].forEach(function (type) {
     window.addEventListener(
@@ -505,6 +512,7 @@ async function startGame(options) {
           sendHeld();
         }
         if (held && !heldKey.sent) gated.add(event);
+        if (event.key === 'Control') ctrlHeld = type === 'keydown' && !gated.has(event);
         if (held && type === 'keyup') heldKey = null;
       },
       true

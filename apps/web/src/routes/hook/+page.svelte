@@ -18,7 +18,6 @@
   import { formatDuration, localNetworkDenied } from '$lib/data/discord/discord';
   import { pagePath } from '$lib/data/env';
   import { addImmersionTime } from '$lib/data/stats/immersion-log';
-  import { vnLines } from '$lib/data/stats/day-counters';
   import { logger } from '$lib/data/logger';
   import { readingActivity } from '$lib/data/reader/reader-hooks';
   import { startDayHoursForTracker$, statisticsEnabled$ } from '$lib/data/store';
@@ -27,7 +26,7 @@
   import { noteReading } from '$lib/data/social/social';
   import { StorageDataType, StorageKey } from '$lib/data/storage/storage-types';
   import { context, externalHandler, handler } from '$lib/data/sync/media-sync';
-  import { loadVnReading, VnReadingSaver, vnSyncs } from '$lib/data/vn/vn-text';
+  import { loadVnReading, VnReading, VnReadingSaver, vnSyncs } from '$lib/data/vn/vn-text';
   import { replicateData } from '$lib/functions/replication/replicator';
   import { isPluginEnabled } from '$lib/plugins';
   import {
@@ -48,7 +47,13 @@
     hookTitle$,
     keepSession,
     keptSession,
+    libraryTitle,
     lineCount,
+    longestGap,
+    parkSockets,
+    takeParked,
+    type HookSession,
+    type MissedLine,
     loadLines,
     maxLines,
     maxNotes,
@@ -88,7 +93,7 @@
     type NativeMessage,
     type NativeThread
   } from '$lib/data/vn/native-games';
-  import { isVn, vnInfo, type LengthFrom } from '$lib/data/vn/vn';
+  import { isVn, loadVnRead, saveVnRead, vnInfo, type LengthFrom } from '$lib/data/vn/vn';
   import { findVnLength, saveVnLength } from '$lib/data/vn/vn-length';
   import { saveVnHook, syncVnHook } from '$lib/data/vn/vn-hook-sync';
   import PomodoroBox from '$lib/components/vn/pomodoro-box.svelte';
@@ -106,6 +111,7 @@
   import { VnSaveSync } from '$lib/data/vn/vn-save-store';
   import { rankThreads } from '$lib/data/vn/windows-game';
   import { AutoReplicationType } from '$lib/functions/replication/replication-options';
+  import { splitAtDayStart } from '$lib/functions/statistic-util';
   import { formatPageTitle } from '$lib/functions/format-page-title';
   import { t$, type MessageKey } from '$lib/i18n';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -168,13 +174,13 @@
   let raw = $state<string[]>([]);
   let lineSeq = 0;
 
-  const socket = new HookSocket(
-    (data) => fromSocket(data, 'ws1'),
+  let socket = new HookSocket(
+    (data) => fromSocket(data, 'ws1', socket.elsewhere),
     (next) => (status = next),
     localNetworkDenied
   );
-  const socket2 = new HookSocket(
-    (data) => fromSocket(data, 'ws2'),
+  let socket2 = new HookSocket(
+    (data) => fromSocket(data, 'ws2', socket2.elsewhere),
     (next) => (status2 = next),
     localNetworkDenied
   );
@@ -185,16 +191,24 @@
     socketClean = hookCleaner(next);
   });
 
-  const idleSeconds = $derived($hookAutoPause$ ? $hookAutoPauseSeconds$ : Infinity);
+  const idleSeconds = $derived($hookAutoPause$ ? $hookAutoPauseSeconds$ : longestGap);
+  /** The last line or input on this page: a long lookup is still reading */
+  let activeAt = $state(0);
   /** Seconds on the last line, 0 when its time isn't counted */
   const secondsOnLine = (at: number) =>
     !paused && lastCounted && lastCounted.at >= since
       ? Math.max(0, (at - lastCounted.at) / 1000)
       : 0;
   const onLine = $derived(secondsOnLine(now));
-  /** The running gap since the last line, capped like lineCount: shown, logged with the next line */
-  const timer = $derived(sessionSeconds + Math.min(idleSeconds, onLine));
-  const autoPaused = $derived(onLine >= idleSeconds);
+  /** Auto-pause comes this many seconds into the line */
+  const pauseAt = $derived(
+    idleSeconds + Math.max(0, activeAt - (lastCounted?.at ?? activeAt)) / 1000
+  );
+  /** The running gap since the last line, capped: shown, logged with the next line */
+  const timer = $derived(sessionSeconds + Math.min(pauseAt, onLine));
+  const autoPaused = $derived(onLine >= pauseAt);
+  /** Another tab counts the tool's lines: they only show here */
+  let countedElsewhere = $state(false);
   /** The pomodoro in the bar, while it runs */
   const pomodoroLeft = $derived(
     pomodoroTimer.phase === 'off'
@@ -211,13 +225,12 @@
   const gameTitle = () => title.trim() || 'Texthooker';
   /** The library's titles, offered for the WebSocket session's game: one picked, the session counts toward that book. */
   let libraryTitles = $state<string[]>([]);
-  const linked = $derived(libraryTitles.includes(title.trim()));
-  /** A counted line while its title's link is being looked up, with the hook's own count. */
+  const linked = $derived(libraryTitle(title.trim(), libraryTitles));
+  /** A line to count while its title's link is being looked up, with the hook's own clock. */
   type HeldLine = {
     text: string;
     at: number;
     seconds: number;
-    characters: number;
     /** Flew past in the game's skip mode */
     skipped: boolean;
   };
@@ -229,6 +242,9 @@
     name: string;
     held: HeldLine[];
     saver?: VnReadingSaver;
+    /** No library VN: what was read under this title, so a reread adds nothing here either */
+    reading: VnReading;
+    readTimer?: ReturnType<typeof setTimeout>;
     /** Follows the lines in the game's own script, when its files here hold one (desktop app) */
     follower?: ScriptFollower;
     /** Lines from before the script was read */
@@ -461,6 +477,11 @@
     const link: BookLink = {
       name: title.trim(),
       held: [],
+      reading: new VnReading(
+        { title: title.trim() || 'Texthooker', pages: [], characters: 0 },
+        new Map(),
+        true
+      ),
       unplaced: [],
       started: false,
       done: false
@@ -490,9 +511,15 @@
   async function resolveLink(link: BookLink) {
     link.started = true;
     try {
-      const book = link.name ? await database.getDataByTitle(link.name) : undefined;
+      const known = libraryTitle(link.name, await database.getTitles());
+      const book = known ? await database.getDataByTitle(known) : undefined;
 
       if (book && bookContent(book).kind === 'vn') link.saver = await openSaver(book);
+      else {
+        const read = await loadVnRead(link.name || 'Texthooker');
+
+        link.reading = new VnReading(read, new Map(), true);
+      }
     } catch (error: any) {
       logger.warn(error.message);
     }
@@ -510,35 +537,83 @@
     }
   }
 
+  const countOptions = () => ({
+    statistics: $statisticsEnabled$,
+    startDayHours: $startDayHoursForTracker$
+  });
+
   /** Counts a line toward the link's book, or in the immersion log under its title. */
-  function countLine(link: BookLink, { text, at, seconds, characters, skipped }: HeldLine) {
+  function countLine(link: BookLink, { text, at, seconds, skipped }: HeldLine) {
     const { saver } = link;
+    const reading = saver?.reading ?? link.reading;
+    // The gap is the hook's (pauses, idle time and page opening known), as the strip counts it.
+    const changed = reading.add(
+      text,
+      skipped,
+      false,
+      { ...countOptions(), statistics: !!saver && $statisticsEnabled$, seconds },
+      at
+    );
+    const { characters, seconds: counted } = reading.added;
+
+    sessionCharacters += characters;
+    untimedCharacters = characters;
+    sessionSeconds += counted;
+    if (characters) sessionLines += 1;
+    // Reread or skipped: its time doesn't count either.
+    if (!reading.timed) since = Math.max(since, at + 1);
 
     if (saver) {
-      // The gap is the hook's (pauses, idle time and page opening known), as the strip counts it.
-      saver.reading.lastTextTime = at - seconds * 1000;
-      const added = saver.reading.add(
-        text,
-        skipped,
-        false,
-        {
-          statistics: $statisticsEnabled$,
-          startDayHours: $startDayHoursForTracker$,
-          // The hook's gap is already capped by auto-pause, or meant to be whole.
-          maxSeconds: Infinity
-        },
-        at
-      );
-
-      if (added) saver.changed();
+      if (changed) saver.changed();
       if (link.follower || !link.scriptDone) followLine(link, text);
     } else {
-      if (characters) vnLines.add($startDayHoursForTracker$, at);
-      if (!$statisticsEnabled$) return;
-      addImmersionTime('hook', 'vn', link.name || 'Texthooker', seconds, characters).catch(
-        (error) => logger.warn(`Couldn't save to the immersion log: ${error.message}`)
-      );
+      logImmersion(link, counted, characters, at);
+      if (changed) {
+        clearTimeout(link.readTimer);
+        link.readTimer = setTimeout(() => keepRead(link), 3000);
+      }
     }
+  }
+
+  function logImmersion(link: BookLink, seconds: number, characters: number, at: number) {
+    if (!$statisticsEnabled$) return;
+    splitAtDayStart(seconds, $startDayHoursForTracker$, at).forEach((part) =>
+      addImmersionTime(
+        'hook',
+        'vn',
+        link.name || 'Texthooker',
+        part.seconds,
+        part.at === at ? characters : 0,
+        new Date(part.at)
+      ).catch((error) => logger.warn(`Couldn't save to the immersion log: ${error.message}`))
+    );
+  }
+
+  /** The lines read under a title that is no library VN, for the next visit. */
+  function keepRead({ reading, readTimer }: BookLink) {
+    clearTimeout(readTimer);
+
+    const changes = reading.takeChanges();
+
+    if (changes) saveVnRead(changes.read).catch((error) => logger.warn(error.message));
+  }
+
+  /** The time on the last line so far, counted now: the game closed, or the page is left. */
+  function countLastLine() {
+    const at = Date.now();
+
+    active(at);
+
+    const seconds = Math.round(secondsOnLine(at));
+
+    if (!seconds || !lastCounted || !current?.done) return;
+    if (current.saver) {
+      current.saver.reading.addTime(seconds, countOptions(), at);
+      current.saver.changed();
+    } else logImmersion(current, seconds, 0, at);
+    sessionSeconds += seconds;
+    untimedCharacters = 0;
+    lastCounted = { text: lastCounted.text, at };
   }
 
   /** The book's reading as /v opens it: progress and statistics synced down first. */
@@ -570,8 +645,13 @@
   }
 
   /** A link no longer current (title changed, page closed): saved, synced and "left", as on /v. */
-  function leaveLink({ saver }: BookLink) {
-    if (!saver) return;
+  function leaveLink(link: BookLink) {
+    const { saver } = link;
+
+    if (!saver) {
+      keepRead(link);
+      return;
+    }
     saver.save(true).catch((error) => logger.warn(error.message));
     if (isPluginEnabled('social')) {
       noteReading(saver.book.title, saver.progress, saver.book.characters, true, 'vn');
@@ -646,6 +726,21 @@
     const session = await games.session(info.folder!);
 
     if (destroyed) return;
+
+    // Lines that came while another page was open, also of a game closed meanwhile.
+    if (session?.folder === info.folder) {
+      const missed = session!.messages.flatMap((message) =>
+        message.type === 'text' &&
+        message.at &&
+        message.at > (kept?.leftAt ?? Infinity) &&
+        !!nativeHook &&
+        isSavedThread(message.thread, nativeHook)
+          ? [{ text: message.sentence, thread: message.thread.hookcode, at: message.at }]
+          : []
+      );
+
+      countMissed([...missed, ...missedLines.splice(0)]);
+    }
 
     // Another game is running: this page must not listen, or its lines and exit count here.
     if (session?.running && session.folder !== info.folder) {
@@ -827,9 +922,18 @@
       nativeStatus = 'The game has closed.';
       if (launchOnly) disconnect();
       readingActivity();
-      if (!replayed) pushSaves();
+      if (!replayed) {
+        countLastLine();
+        since = Date.now() + 1;
+        pushSaves();
+      }
     } else if (message.type === 'text') {
-      const thread = threads.add(message.thread, message.sentence, Date.now(), nativeHook);
+      const thread = threads.add(
+        message.thread,
+        message.sentence,
+        message.at ?? Date.now(),
+        nativeHook
+      );
 
       // A hook can fire per character: rank at most 4 times a second, as vnbox.js's hookChanged.
       rankTimer ??= setTimeout(() => {
@@ -843,15 +947,15 @@
           autoPicked = true;
           // The lines it was picked by were read too: shown and counted now.
           if (!replayed)
-            auto.recent.forEach(({ text }) => {
+            auto.recent.forEach(({ text, at }) => {
               keepRaw(text);
-              addLine(clean(text, auto.hookcode).trim());
+              addLine(clean(text, auto.hookcode).trim(), { at });
             });
         }
       }, 250);
       if (!replayed && isSavedThread(thread, nativeHook)) {
         keepRaw(message.sentence);
-        addLine(clean(message.sentence, thread.hookcode).trim(), message.seq);
+        addLine(clean(message.sentence, thread.hookcode).trim(), { seq: message.seq });
       }
     }
   }
@@ -998,7 +1102,7 @@
     raw = [...raw, text].slice(-20);
   }
 
-  async function fromSocket(data: unknown, thread: string) {
+  async function fromSocket(data: unknown, thread: string, elsewhere: boolean) {
     const text = parseHookMessage(data);
 
     if (!text) return;
@@ -1007,7 +1111,7 @@
     const seq = nativeRunning && launchOnly ? (await games?.stamp())?.seq : undefined;
 
     // A game started without the built-in hook sends over the WebSocket: its own cleanup.
-    addLine((nativeId ? clean : socketClean)(text, thread).trim(), seq);
+    addLine((nativeId ? clean : socketClean)(text, thread).trim(), { seq, elsewhere });
   }
 
   /** The bar's figures light up: a line came in while paused and wasn't counted. */
@@ -1028,6 +1132,7 @@
   /** The page is left or reloaded: the session waits for the next visit. */
   function leaveSession() {
     if (!sessionOf) return;
+    countLastLine();
     keepSession(sessionOf, {
       characters: sessionCharacters,
       seconds: sessionSeconds,
@@ -1035,14 +1140,44 @@
       lines: sessionLines,
       paused,
       last: lastCounted && { text: lastCounted.text, at: lastCounted.at },
-      onLine: secondsOnLine(Date.now()),
+      timing: !paused && !!lastCounted && lastCounted.at >= since,
       undo,
       pomodoro: pomodoroTimer
     });
   }
 
+  let kept: HookSession | undefined;
+  /** Lines the parked sockets kept while another page was open */
+  let missedLines: MissedLine[] = [];
+
+  /** The sockets left open for this game when the page was left, and their lines. */
+  function takeSockets(game: string) {
+    const left = takeParked(game);
+
+    if (!left) return;
+    [socket, socket2].forEach((fresh, index) => {
+      left.sockets[index].onmessage = fresh.onmessage;
+      left.sockets[index].onstatus = fresh.onstatus;
+    });
+    [socket, socket2] = left.sockets;
+    missedLines = left.lines;
+  }
+
+  /** Lines from while another page was open, counted with their own times: the game went on. */
+  function countMissed(missed: MissedLine[]) {
+    if (missed.length) {
+      lastCounted = kept?.last ?? lastCounted;
+      since = kept?.timing && kept.last ? kept.last.at : missed[0].at;
+    }
+    missed.forEach(({ text, thread, at }) => {
+      keepRaw(text);
+      addLine((nativeId ? clean : socketClean)(text, thread).trim(), { at });
+    });
+    kept = undefined;
+  }
+
   function resumeSession(game: string) {
-    const kept = keptSession(game);
+    kept = keptSession(game);
 
     sessionOf = game;
     if (!kept) return;
@@ -1056,10 +1191,10 @@
     now = Date.now();
     if (!kept.last) return;
     lastCounted = kept.last;
-    // The line's time goes on from where it was: the time away isn't reading.
-    if (kept.onLine) {
-      since = now - kept.onLine * 1000;
-      lastCounted = { ...kept.last, at: since };
+    // The line's time goes on from here: the time away isn't reading.
+    if (kept.timing) {
+      since = now;
+      lastCounted = { ...kept.last, at: now };
     }
   }
 
@@ -1073,12 +1208,32 @@
     reportActivity();
   }
 
-  function addLine(text: string, seq?: number) {
+  /** Moves the last line's start past the idle time since the last line or input. */
+  function active(at = Date.now()) {
+    if (lastCounted) {
+      // A line from while the page was away can be older than the last input.
+      const last = activeAt <= at ? Math.max(lastCounted.at, activeAt) : lastCounted.at;
+      const idle = at - last - idleSeconds * 1000;
+
+      if (idle > 0) lastCounted = { text: lastCounted.text, at: lastCounted.at + idle };
+    }
+    activeAt = Math.max(activeAt, at);
+  }
+
+  function onInput() {
+    if (Date.now() - activeAt >= 1000) active();
+  }
+
+  function addLine(
+    text: string,
+    { seq, at = Date.now(), elsewhere }: { seq?: number; at?: number; elsewhere?: boolean } = {}
+  ) {
     if (!text) return;
     pomodoro?.check();
+    active(at);
 
-    const at = Date.now();
-    const count = lineCount(text, lastCounted, at, idleSeconds, since);
+    // `active` left the idle time out already.
+    const count = lineCount(text, lastCounted, at, Infinity, since);
 
     if (count.repeat) return;
 
@@ -1098,7 +1253,10 @@
         list?.querySelector(`[data-id="${line.id}"]`)?.scrollIntoView({ block: 'nearest' })
       );
     }
-    if (paused) {
+    countedElsewhere = !!elsewhere;
+    if (paused || elsewhere) {
+      // Should this tab take over, it counts from its next line.
+      if (elsewhere) since = Math.max(since, at + 1);
       flashPaused();
       return;
     }
@@ -1108,13 +1266,8 @@
     // shortcut: a skip of only a few lines counts as reading; tell by the game's skip key if it matters.
     const skipped = !!current?.follower && count.characters > 600;
 
-    if (skipped) count.characters = 0;
-    sessionCharacters += count.characters;
-    untimedCharacters = count.characters;
-    sessionSeconds += count.seconds;
-    if (count.characters) sessionLines += 1;
     // Each line at once: a closed tab loses nothing.
-    const held = { text, at, seconds: count.seconds, characters: count.characters, skipped };
+    const held = { text, at, seconds: count.seconds, skipped };
 
     if (current && !current.done) current.held.push(held);
     else if (current) countLine(current, held);
@@ -1210,9 +1363,11 @@
       : undefined;
 
     resumeSession(nativeId ? `native-${nativeId}` : 'socket');
+    takeSockets(sessionOf!);
     if (nativeId) startNative().catch((error) => (nativeStatus = error.message));
     else {
       connect();
+      countMissed(missedLines.splice(0));
       database
         .getTitles()
         .then((titles) => (libraryTitles = titles))
@@ -1233,7 +1388,9 @@
     leaveSession();
     stopListening?.();
     cleanupSubscription.unsubscribe();
-    disconnect();
+    if (sessionOf && [socket, socket2].some((each) => each.status === 'connected'))
+      parkSockets(sessionOf, [socket, socket2]);
+    else disconnect();
     readingActivity();
     const link = current;
 
@@ -1257,9 +1414,18 @@
 />
 
 <svelte:window
-  onpagehide={leaveSession}
+  onpagehide={() => {
+    leaveSession();
+    if (current?.saver) current.saver.save(true).catch((error) => logger.warn(error.message));
+    else if (current) keepRead(current);
+  }}
+  onpointermove={onInput}
+  onkeydown={onInput}
   onpaste={onPaste}
-  onpointerdowncapture={(event) => event.button === 1 && (middleAt = event.timeStamp)}
+  onpointerdowncapture={(event) => {
+    onInput();
+    if (event.button === 1) middleAt = event.timeStamp;
+  }}
   onpointerupcapture={(event) => event.button === 1 && (middleAt = event.timeStamp)}
 />
 
@@ -1307,7 +1473,7 @@
         onclick={() => (sheet = 'session')}
       >
         <span>{sessionCharacters.toLocaleString('en-US')} chars</span>
-        <span class:hook-stopped={paused || autoPaused}>{clock(timer)}</span>
+        <span class:hook-stopped={paused || countedElsewhere || autoPaused}>{clock(timer)}</span>
         <span>{speed.toLocaleString('en-US')}/h</span>
         {#if place?.total}
           <span>{Math.min(100, (place.read / place.total) * 100).toFixed(1)}%</span>
@@ -1494,7 +1660,7 @@
         </datalist>
         <span class="hook-hint">
           {linked
-            ? 'In your library: time and characters count toward this book.'
+            ? `In your library: time and characters count toward ${linked === title.trim() ? 'this book' : linked}.`
             : 'Pick a book from your library, or type any name.'}
         </span>
       </label>
@@ -1532,6 +1698,8 @@
     <PointBox label={$t$('hook.session')} figure={sessionCharacters} unit={$t$('dashboard.unit')}>
       {#if paused}
         <p class="hook-hint">Paused: new lines show, but aren’t logged or timed.</p>
+      {:else if countedElsewhere}
+        <p class="hook-hint">Another tab counts this tool’s lines: here they only show.</p>
       {:else if autoPaused}
         <p class="hook-hint">Auto-paused: time goes on with the next line.</p>
       {/if}

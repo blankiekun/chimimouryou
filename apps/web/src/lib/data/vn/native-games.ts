@@ -398,7 +398,7 @@ export class NativeThreads {
       ...thread,
       last: text,
       count: thread.count + 1,
-      recent: [...thread.recent, { text, click: this.burst }].slice(-20)
+      recent: [...thread.recent, { text, click: this.burst, at: now }].slice(-20)
     };
 
     // Last heard last, so the first over the cap is the one heard longest ago.
