@@ -16,6 +16,7 @@ import {
   saveBookMetadata,
   searchMetadata,
   vndbEntry,
+  vndbRelease,
   type MetadataCandidate
 } from '$lib/data/library/book-metadata';
 import { logger } from '$lib/data/logger';
@@ -24,7 +25,8 @@ import { syncMirror } from '$lib/data/remote/server-api';
 import { isGameFolder } from '$lib/data/vn/server-games';
 import { fetchOk } from '$lib/functions/file-loaders/vn/load-vn';
 
-const missesKey = 'gameMatchMisses';
+/** 2: names missed before the subtitle, guess and release searches are asked again */
+const missesKey = 'gameMatchMisses2';
 const missAge = 30 * 86_400_000;
 /** VNDB allows 200 requests in 5 minutes */
 const pause = 1600;
@@ -51,16 +53,42 @@ export function gameQueries(name: string) {
   return [...new Set(parts)].filter((part) => matchKey(part).length >= 3).slice(0, 5);
 }
 
-/** The candidate of that very name, else the only one found when its name holds a long query */
+/** What the name may be without its version (gss2.02) or the 1 of a first game (ランス1) */
+export const gameGuesses = (name: string) =>
+  gameQueries(name).flatMap((query) => {
+    // "Rance 4.2" is a game: one decimal is no version without a v.
+    const guess = query
+      .replace(/[\s_-]*(?:v(?:er)?\.?\s*\d+(?:\.\d+)*|(?<![\d.])\d+\.\d{2,}(?:\.\d+)*)$/i, '')
+      .replace(/(?<=[^\d.\s])\s*1$/, '');
+
+    return guess !== query && matchKey(guess).length >= 3 ? [guess] : [];
+  });
+
+/** A name without its subtitle: "… -We will wing wonder world-", "…: …", "…~…~" */
+const mainName = (name: string) => name.normalize('NFKC').split(/\s+[-‐－–—]|\s*[~〜:]/)[0];
+
+const nameIs =
+  (key: string, part = (name: string) => name) =>
+  (candidate: MetadataCandidate) =>
+    [candidate.title, ...(candidate.names ?? [])].some((name) => matchKey(part(name)) === key);
+
+/**
+ * The candidate of that very name, else for a long query the only one it is the name of without
+ * the subtitle, or the only one found when its name holds the query
+ */
 export function pickMatch(query: string, candidates: MetadataCandidate[]) {
   const key = matchKey(query);
-  const has = (test: (name: string) => boolean) => (candidate: MetadataCandidate) =>
-    [candidate.title, ...(candidate.names ?? [])].some((name) => test(matchKey(name)));
   const [only, ...more] = candidates;
 
+  const subtitled = key.length >= 6 ? candidates.filter(nameIs(key, mainName)) : [];
+
   return (
-    candidates.find(has((name) => name === key)) ??
-    (only && !more.length && key.length >= 6 && has((name) => name.includes(key))(only)
+    candidates.find(nameIs(key)) ??
+    (subtitled.length === 1 ? subtitled[0] : undefined) ??
+    (only &&
+    !more.length &&
+    key.length >= 6 &&
+    [only.title, ...(only.names ?? [])].some((name) => matchKey(name).includes(key))
       ? only
       : undefined)
   );
@@ -84,7 +112,7 @@ const paced = async <T>(ask: () => Promise<T>) => {
   return ask();
 };
 
-async function findMatch(book: CalibreBook) {
+export async function findMatch(book: CalibreBook) {
   const inner = await innerNames(book);
 
   for (const id of [book.title, ...inner].map(vndbId)) {
@@ -105,6 +133,19 @@ async function findMatch(book: CalibreBook) {
     const match = pickMatch(query, await paced(() => searchMetadata('vn', query)));
 
     if (match) return match;
+  }
+
+  for (const query of new Set(gameQueries(book.title))) {
+    const release = await paced(() => vndbRelease(query));
+
+    if (release) return release;
+  }
+
+  // Guesses: only a game of exactly that name.
+  for (const guess of new Set(gameGuesses(book.title))) {
+    const found = (await paced(() => searchMetadata('vn', guess))).filter(nameIs(matchKey(guess)));
+
+    if (found.length === 1) return found[0];
   }
   return undefined;
 }

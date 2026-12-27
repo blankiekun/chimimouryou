@@ -246,6 +246,7 @@ export const en = {
   'vn.keepOnServerHint':
     'They are sent first. Your other devices can then install the game from its page, and everyone who can sign in can download it.',
   'vn.sending': 'Sending {done} of {total} to the server',
+  'book.gameCopies': 'Copies of this game',
   'book.gameFiles': 'Game files',
   'book.gameFilesLoading': 'Looking at the files on the server…',
   'book.gameFilesFailed': 'The game’s files could not be listed: {message}',

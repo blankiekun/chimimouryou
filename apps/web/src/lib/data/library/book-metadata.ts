@@ -15,6 +15,7 @@
  * Not part of upstream.
  */
 
+import { matchKey } from '$lib/data/discord/discord-covers';
 import type { BookCardProps } from '$lib/components/book-card/book-card-props';
 import { loadCalibreCatalog } from '$lib/data/remote/calibre';
 import { serverFetch, serverless } from '$lib/data/remote/server-connect';
@@ -239,7 +240,8 @@ export function applyMetadata(card: BookCardProps, map: BookMetadataMap) {
   return {
     ...card,
     ...(entry.cover ? { imagePath: entry.cover } : {}),
-    ...(displayTitle ? { displayTitle } : {})
+    ...(displayTitle ? { displayTitle } : {}),
+    ...(card.vn && entry.source === 'vndb' ? { vndbUrl: entry.url } : {})
   };
 }
 
@@ -338,6 +340,39 @@ export async function vndbEntry(id: string): Promise<MetadataCandidate | undefin
   const found = await vndbVns(id[0] === 'r' ? ['release', '=', ['id', '=', id]] : ['id', '=', id]);
 
   return found.length === 1 ? found[0] : undefined;
+}
+
+/**
+ * A VNDB release of that very name, for what is no visual novel of its own there: its game, or for a
+ * box of several the release itself with the first one's cover and description.
+ */
+export async function vndbRelease(query: string): Promise<MetadataCandidate | undefined> {
+  const { results } = await postJson('https://api.vndb.org/kana/release', {
+    filters: ['search', '=', query],
+    fields: 'title,alttitle,released,vns.id',
+    results: 10
+  });
+  const key = matchKey(query);
+  const release = (results ?? []).find((entry: any) =>
+    [entry.title, entry.alttitle].some((name) => name && matchKey(name) === key)
+  );
+  const ids: string[] = (release?.vns ?? []).map((vn: any) => vn.id);
+
+  if (!ids.length) return undefined;
+
+  const [first] = await vndbVns(['or', ...ids.map((id) => ['id', '=', id])], 'released');
+
+  if (!first || ids.length === 1) return first;
+
+  return {
+    ...first,
+    url: `https://vndb.org/${release.id}`,
+    title: release.alttitle || release.title,
+    titleRomaji: release.alttitle ? release.title : '',
+    titleEnglish: '',
+    names: [release.title, release.alttitle].filter(Boolean),
+    released: /^\d/.test(release.released ?? '') ? release.released : first.released
+  };
 }
 
 async function vndbVns(filters: unknown[], sort = 'id'): Promise<MetadataCandidate[]> {

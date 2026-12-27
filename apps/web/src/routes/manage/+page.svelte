@@ -27,6 +27,7 @@
     storeView$,
     takePendingImport
   } from '$lib/data/library/library-home';
+  import { mergeCopies } from '$lib/data/library/game-copies';
   import { matchServerGames } from '$lib/data/library/game-match';
   import { homeOfflineTitles, keepBooksOffline } from '$lib/data/library/offline-books';
   import { onLaunchFiles, takeSharedFiles } from '$lib/data/standalone/launch-files';
@@ -215,7 +216,9 @@
   // One series (Store → Series) is shown in reading order rather than the chosen sort.
   $: visibleBookCards = activeFilter.startsWith('series:')
     ? orderSeries(filterBookCards($bookCards$ ?? [], activeFilter, searchTerm))
-    : filterBookCards($bookCards$ ?? [], activeFilter, searchTerm);
+    : mergeCopies(filterBookCards($bookCards$ ?? [], activeFilter, searchTerm));
+  /** The Store's books, a game's copies as one (game-copies.ts) */
+  $: storeCards = mergeCopies($bookCards$ ?? []);
   // Large libraries (Calibre) are rendered in steps to keep the DOM small.
   $: (activeFilter, searchTerm, $storageSource$, (renderLimit = renderStep));
   $: renderedBookCards = visibleBookCards.slice(0, renderLimit);
@@ -1208,7 +1211,7 @@
   <div class="library-layout" class:library-layout-home={isHome}>
     {#if !isHome}
       <LibrarySidebar
-        bookCards={$bookCards$ ?? []}
+        bookCards={storeCards}
         loading={isLoading}
         bind:activeFilter
         bind:searchTerm
@@ -1233,7 +1236,7 @@
           {activeFilter}
           {showSeriesGrid}
           loading={isLoading}
-          bookCount={$bookCards$?.length ?? 0}
+          bookCount={storeCards.length}
           visibleCount={visibleBookCards.length}
           onview={setStoreView}
           onselect={() => (selectMode = true)}
@@ -1365,7 +1368,7 @@
         {/if}
         {#if hasActiveFilter && visibleBookCards.length}
           <p class="pb-4 text-center text-small font-semibold text-[color:var(--app-muted-fg)]">
-            Showing {visibleBookCards.length} of {$bookCards$.length} books ·
+            Showing {visibleBookCards.length} of {storeCards.length} books ·
             <button type="button" class="underline" on:click={clearFilters}>show all</button>
           </p>
         {/if}
