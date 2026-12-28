@@ -4,6 +4,8 @@
  * All rights reserved.
  */
 
+import type { TitleStatus } from '$lib/data/library/title-status';
+
 export interface BookCardProps {
   id: number;
   imagePath: string | Blob;
@@ -18,6 +20,8 @@ export interface BookCardProps {
   lastBookModified: number;
   lastBookOpen: number;
   progress: number;
+  /** Set by hand, over what the progress says (title-status.ts) */
+  status?: TitleStatus;
   lastBookmarkModified: number;
   isPlaceholder: boolean;
   authors?: string;

@@ -27,6 +27,12 @@
     storeView$,
     takePendingImport
   } from '$lib/data/library/library-home';
+  import {
+    setTitleStatus,
+    titleStatus$,
+    withStatus,
+    type TitleStatus
+  } from '$lib/data/library/title-status';
   import { mergeCopies } from '$lib/data/library/game-copies';
   import { matchServerGames } from '$lib/data/library/game-match';
   import { homeOfflineTitles, keepBooksOffline } from '$lib/data/library/offline-books';
@@ -144,9 +150,11 @@
     database.dataList$,
     database.bookmarks$,
     booklistSortOptions$,
-    knownCoverage$
+    knownCoverage$,
+    titleStatus$
   ]).pipe(
-    map(([dataList, bookmarks, , coverage]) => {
+    map(([cards, bookmarks, , coverage, statuses]) => {
+      let dataList = cards.map((card: BookCardProps) => withStatus(card, statuses));
       const sortProp = $booklistSortOptions$[$storageSource$];
 
       if (sortProp.property === 'coverage') {
@@ -296,6 +304,14 @@
 
     if (isHome) removeFromHome(titles);
     else addToHome(titles);
+    selectMode = false;
+  }
+
+  function setSelectedStatus(status?: TitleStatus) {
+    setTitleStatus(
+      ($bookCards$ ?? []).filter((card) => selectedBookIds.has(card.id)).map((card) => card.title),
+      status
+    );
     selectMode = false;
   }
 
@@ -1276,6 +1292,7 @@
           ontogglehome={toggleSelectedOnHome}
           onread={readSelected}
           onmakeseries={onMakeSeries}
+          onstatus={setSelectedStatus}
           onclearprogress={onClearProgress}
           onexport={onReplicateData}
           onstatistics={onSelectionToStatistics}

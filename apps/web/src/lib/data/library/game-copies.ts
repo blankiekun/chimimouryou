@@ -13,7 +13,7 @@
 import type { BookCardProps } from '$lib/components/book-card/book-card-props';
 
 const started = (card: BookCardProps) =>
-  !!(card.progress || card.lastBookOpen || card.lastBookmarkModified);
+  !!(card.progress || card.status || card.lastBookOpen || card.lastBookmarkModified);
 
 /** The cards without a game's further copies. A started one always shows: its reading is its own. */
 export function mergeCopies(cards: BookCardProps[]) {

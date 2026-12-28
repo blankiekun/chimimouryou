@@ -25,12 +25,17 @@ const dayMs = 24 * 60 * 60 * 1000;
 const completedThreshold = 0.995;
 
 export function isFinished(card: BookCardProps) {
-  return card.progress >= completedThreshold;
+  return card.status ? card.status === 'finished' : card.progress >= completedThreshold;
 }
 
-/** Started but not finished. */
-export function isReading(card: BookCardProps) {
+/** Its place is past the start and before the end, whatever its status says. */
+export function isPartRead(card: BookCardProps) {
   return card.progress > 0 && card.progress < completedThreshold;
+}
+
+/** Being read: started, not finished, and not set to On hold or Dropped. */
+export function isReading(card: BookCardProps) {
+  return !card.status && isPartRead(card);
 }
 
 /**
@@ -38,7 +43,7 @@ export function isReading(card: BookCardProps) {
  * a Windows game whose length isn't known (its progress only says it was started).
  */
 export function percentLabel(card: BookCardProps) {
-  if (card.vn && !card.characters && isReading(card)) return '';
+  if (card.vn && !card.characters && isPartRead(card)) return '';
   if (card.progress > 0 && card.progress < 0.01) return '<1%';
 
   return `${Math.round((card.progress || 0) * 100)}%`;
@@ -64,7 +69,7 @@ export const libraryFilterSections: LibraryFilterSection[] = [
     key: 'status',
     label: 'library.status',
     filters: [
-      { key: 'unread', label: 'library.unread', test: (card) => !card.progress },
+      { key: 'unread', label: 'library.unread', test: (card) => !card.progress && !card.status },
       {
         key: 'reading',
         label: 'library.reading',
@@ -74,7 +79,9 @@ export const libraryFilterSections: LibraryFilterSection[] = [
         key: 'completed',
         label: 'library.completed',
         test: isFinished
-      }
+      },
+      { key: 'on-hold', label: 'book.onHold', test: (card) => card.status === 'onHold' },
+      { key: 'dropped', label: 'book.dropped', test: (card) => card.status === 'dropped' }
     ]
   },
   {

@@ -53,6 +53,7 @@ import {
   mergeHomeRemovals,
   mergeHomeTitles
 } from '$lib/data/library/library-home';
+import { titleStatus$ } from '$lib/data/library/title-status';
 import { logger } from '$lib/data/logger';
 import { enabledPlugins$ } from '$lib/plugins/plugin-settings';
 import { audiobookshelfToken$ } from '$lib/data/audio/audiobookshelf';
@@ -164,6 +165,7 @@ const sharedSettings: Record<string, Store> = {
   communityMatchAsked: communityMatchAsked$,
   homeBookTitles: homeBookTitles$,
   homeRemovedTitles: homeRemovedTitles$,
+  titleStatus: titleStatus$,
   // The cutoff and its length follow from the results.
   placementResults: placementResults$,
   // The old tier stays for older app versions; the step (1-19) is the rank now.
@@ -241,6 +243,7 @@ const entrySettings: Record<
   mangaSeriesModes: asRecord,
   communityWorks: asRecord,
   communityMatchAsked: asRecord,
+  titleStatus: asRecord,
   discordActivities: asRecord,
   askAiPresets: {
     toMap: (presets: { id: string }[] = []) =>

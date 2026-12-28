@@ -11,6 +11,7 @@
     faRotateLeft,
     faTrash
   } from '@fortawesome/free-solid-svg-icons';
+  import { titleStatusLabels, type TitleStatus } from '$lib/data/library/title-status';
   import { account$, hasPermission } from '$lib/data/account/account';
   import { StorageKey } from '$lib/data/storage/storage-types';
   import { storageSource$ } from '$lib/data/storage/storage-view';
@@ -33,6 +34,8 @@
     ontogglehome: () => void;
     onread: () => void;
     onmakeseries: () => void;
+    /** undefined: Automatic */
+    onstatus: (status?: TitleStatus) => void;
     onclearprogress: () => void;
     onexport: () => void;
     onstatistics: () => void;
@@ -51,6 +54,7 @@
     ontogglehome,
     onread,
     onmakeseries,
+    onstatus,
     onclearprogress,
     onexport,
     onstatistics,
@@ -117,6 +121,20 @@
         <span class="library-toolbar-label">{$t$('library.makeSeries')}</span>
       </button>
     {/if}
+    <select
+      class="app-input library-select-status"
+      aria-label={$t$('book.status')}
+      disabled={!count}
+      value="none"
+      onchange={(event) =>
+        onstatus((event.currentTarget.value || undefined) as TitleStatus | undefined)}
+    >
+      <option value="none" disabled hidden>{$t$('book.status')}</option>
+      <option value="">{$t$('book.statusAutomatic')}</option>
+      {#each Object.entries(titleStatusLabels) as [value, label] (value)}
+        <option {value}>{$t$(label)}</option>
+      {/each}
+    </select>
     {#if $storageSource$ !== StorageKey.FS}
       <button
         type="button"
@@ -217,6 +235,17 @@
     font-size: var(--type-body);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* A menu among the bar's buttons */
+  .library-select-status {
+    border-color: var(--font-color);
+    font-size: var(--type-button);
+    font-weight: 700;
+  }
+
+  .library-select-status:disabled {
+    opacity: 0.5;
   }
 
   .library-select-actions {

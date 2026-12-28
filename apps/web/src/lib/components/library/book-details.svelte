@@ -11,7 +11,8 @@
   import DetailsMetadataSearch from '$lib/components/library/details-metadata-search.svelte';
   import DetailsWords from '$lib/components/library/details-words.svelte';
   import type { MokuroText as MokuroFile } from '$lib/data/manga/mokuro';
-  import { isFinished, isReading, percentLabel } from '$lib/data/library/library-filters';
+  import { isFinished, isPartRead, percentLabel } from '$lib/data/library/library-filters';
+  import { setTitleStatus, titleStatusLabels } from '$lib/data/library/title-status';
   import { gameCopies } from '$lib/data/library/game-copies';
   import { orderSeries } from '$lib/data/library/library-sort';
   import { account$, hasPermission } from '$lib/data/account/account';
@@ -93,7 +94,7 @@
   $: ({ calibreBook, estimate, metadata, browserKanji, windowsGame, damaged } = details);
   $: kind = (book.vn ? 'vn' : book.manga ? 'manga' : 'book') as MetadataKind;
   $: characters = book.characters || estimate?.characters || 0;
-  $: remaining = isReading(book) ? characters * (1 - book.progress) : characters;
+  $: remaining = isPartRead(book) ? characters * (1 - book.progress) : characters;
   $: canEdit = isCalibre && hasPermission($account$, 'series');
   $: canEditSeries = canEdit || localSeries;
   /** Without `canEdit` (Browser source, standalone) a Windows game's pick is its own details. */
@@ -219,7 +220,7 @@
         <span class="details-track" aria-hidden="true">
           <span style:width="{Math.round((book.progress || 0) * 100)}%" />
         </span>
-        {#if isReading(book)}
+        {#if isPartRead(book)}
           <span class="details-percent">{percentLabel(book)}</span>
         {/if}
       </div>
@@ -235,13 +236,13 @@
           >
             Delete
           </button>
-        {:else if !serverGame || windowsGame || isReading(book) || isFinished(book)}
+        {:else if !serverGame || windowsGame || isPartRead(book) || isFinished(book)}
           <button
             type="button"
             class="app-button app-button-primary"
             on:click={() => dispatch('read', { id: book.id })}
           >
-            {#if isReading(book)}{percentLabel(book)
+            {#if isPartRead(book)}{percentLabel(book)
                 ? $t$('book.resumeAt', { percent: percentLabel(book).slice(0, -1) })
                 : $t$('book.resume')}{:else if isFinished(book)}{$t$('book.readAgain')}{:else}{$t$(
                 'book.read'
@@ -369,7 +370,7 @@
                 {$t$('book.characters', { count: number(characters) })}
                 {#if speed}
                   <span class="details-note">
-                    {$t$(isReading(book) ? 'book.timeLeftAtSpeed' : 'book.timeAtSpeed', {
+                    {$t$(isPartRead(book) ? 'book.timeLeftAtSpeed' : 'book.timeAtSpeed', {
                       time: hours(remaining),
                       speed: number(speed)
                     })}
@@ -397,9 +398,29 @@
           <div>
             <dt>{$t$('book.progress')}</dt>
             <dd>
-              {#if isFinished(book)}{$t$('book.finished')}{:else if isReading(book)}{percentLabel(
+              {#if isFinished(book)}{$t$('book.finished')}{:else if isPartRead(book)}{percentLabel(
                   book
                 ) || $t$('book.lengthNeeded')}{:else}{$t$('book.notStarted')}{/if}
+            </dd>
+          </div>
+          <div>
+            <dt id="details-status">{$t$('book.status')}</dt>
+            <dd>
+              <select
+                class="app-input"
+                aria-labelledby="details-status"
+                value={book.status ?? ''}
+                on:change={(event) =>
+                  setTitleStatus(
+                    [book.title],
+                    (event.currentTarget.value || undefined) as BookCardProps['status']
+                  )}
+              >
+                <option value="">{$t$('book.statusAutomatic')}</option>
+                {#each Object.entries(titleStatusLabels) as [value, label] (value)}
+                  <option {value}>{$t$(label)}</option>
+                {/each}
+              </select>
             </dd>
           </div>
           {#if isCalibre && kind === 'manga' && book.calibreId !== undefined}

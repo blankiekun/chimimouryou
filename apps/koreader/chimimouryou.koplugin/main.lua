@@ -542,7 +542,8 @@ end
 
 --- The account's settings the plugin uses, kept for offline reading: the start of the day (the
 --- web's Settings → Statistics hour) and the library's Home books (homeBookTitles, and
---- homeRemovedTitles: title → time removed, negative when added back).
+--- homeRemovedTitles: title → time removed, negative when added back) and statuses set by hand
+--- (titleStatus: title → "finished", "onHold" or "dropped").
 --- Without a settings doc (or on an older server) the last known values stay, midnight at first.
 --- Returns true when the server answered (a 404 too: no settings doc), false on errors.
 function Chimi:pullSettings(api)
@@ -554,12 +555,15 @@ function Chimi:pullSettings(api)
     local hours = tonumber(values.startDayHoursForTracker) or 0
     if hours < 0 or hours > 23 or hours % 1 ~= 0 then hours = 0 end
     if hours ~= self:get("day_start", 0) then self.store:saveSetting("day_start", hours) end
-    local home = { titles = {}, removed = {} }
+    local home = { titles = {}, removed = {}, status = {} }
     for _, title in ipairs(type(values.homeBookTitles) == "table" and values.homeBookTitles or {}) do
         if type(title) == "string" then table.insert(home.titles, title) end
     end
     for title, time in pairs(type(values.homeRemovedTitles) == "table" and values.homeRemovedTitles or {}) do
         if type(title) == "string" and type(time) == "number" then home.removed[title] = time end
+    end
+    for title, status in pairs(type(values.titleStatus) == "table" and values.titleStatus or {}) do
+        if type(title) == "string" and type(status) == "string" then home.status[title] = status end
     end
     self:set("home", home)
     return true

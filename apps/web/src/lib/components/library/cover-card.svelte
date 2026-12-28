@@ -3,7 +3,9 @@
   import BookCard from '$lib/components/book-card/book-card.svelte';
   import type { BookCardProps } from '$lib/components/book-card/book-card-props';
   import { isFinished } from '$lib/data/library/library-filters';
+  import { titleStatusLabels } from '$lib/data/library/title-status';
   import { longPress } from '$lib/functions/use-long-press';
+  import { t$ } from '$lib/i18n';
   import { createEventDispatcher } from 'svelte';
   import Fa from 'svelte-fa';
 
@@ -34,6 +36,7 @@
 
   const dispatch = createEventDispatcher<{ open: void; select: void; remove: void }>();
 
+  $: badge = isFinished(book) ? 'finished' : book.status;
   $: percent = Math.round((book.progress || 0) * 100);
 </script>
 
@@ -54,17 +57,17 @@
   >
     <span class="cover-card-cover">
       <slot name="cover"><BookCard imagePath={book.imagePath} title={book.title} /></slot>
-      {#if isFinished(book)}
-        <span class="cover-card-finished">Finished</span>
+      {#if badge}
+        <span class="cover-card-finished">{$t$(titleStatusLabels[badge])}</span>
       {/if}
       <slot name="badge" />
     </span>
     <span class="cover-card-track" aria-hidden="true"><span style:width="{percent}%" /></span>
     {#if !compact}
       <span class="cover-card-text">
-        <span class="cover-card-title {names.title}" lang="ja"
-          >{book.displayTitle || book.title}</span
-        >
+        <span class="cover-card-title {names.title}" lang="ja">
+          {book.displayTitle || book.title}
+        </span>
         {#if meta}<span class="cover-card-meta" lang="ja">{meta}</span>{/if}
         <slot name="info" />
       </span>
@@ -73,9 +76,9 @@
   <slot />
 
   {#if selected !== undefined}
-    <span class="cover-card-check" class:cover-card-check-on={selected} aria-hidden="true"
-      >{#if selected}<Fa icon={faCheck} />{/if}</span
-    >
+    <span class="cover-card-check" class:cover-card-check-on={selected} aria-hidden="true">
+      {#if selected}<Fa icon={faCheck} />{/if}
+    </span>
   {/if}
   {#if removeTitle && selected === undefined}
     <button
