@@ -5,6 +5,7 @@
  */
 
 import type { BookCardProps } from '$lib/components/book-card/book-card-props';
+import { matchKey } from '$lib/data/discord/discord-covers';
 import { levelGroup, levelGroupKey } from '$lib/data/difficulty/difficulty';
 import type { MessageKey } from '$lib/i18n';
 
@@ -180,6 +181,16 @@ export function libraryFilterLabel(key: string, t: (key: MessageKey) => string) 
     : t(getLibraryFilter(key).label);
 }
 
+/** Width, case, accents, spaces and punctuation ignored; ト and ド stay apart. */
+export const searchKey = (text: string) =>
+  matchKey(text.normalize('NFKD').replace(/[\u0300-\u036f]/g, ''));
+
+/** Whether a title, the author or one of `more` holds the search (a `searchKey`). */
+export const cardHolds = (card: BookCardProps, key: string, more: string[] = []) =>
+  [card.title, card.authors ?? '', ...(card.names ?? []), ...more].some((text) =>
+    searchKey(text).includes(key)
+  );
+
 export function filterBookCards(
   bookCards: BookCardProps[],
   filterKey: string,
@@ -187,16 +198,12 @@ export function filterBookCards(
   now = Date.now()
 ) {
   const filter = getLibraryFilter(filterKey);
-  const normalizedSearch = searchTerm.trim().toLocaleLowerCase();
+  const key = searchKey(searchTerm);
 
   return bookCards.filter(
     (card) =>
       filter.test(card, now) &&
-      (!normalizedSearch ||
-        card.title.toLocaleLowerCase().includes(normalizedSearch) ||
-        !!card.authors?.toLocaleLowerCase().includes(normalizedSearch) ||
-        !!card.series?.toLocaleLowerCase().includes(normalizedSearch) ||
-        !!card.tags?.some((tag) => tag.toLocaleLowerCase().includes(normalizedSearch)))
+      (!key || cardHolds(card, key, [card.series ?? '', ...(card.tags ?? [])]))
   );
 }
 

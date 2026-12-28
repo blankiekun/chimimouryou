@@ -13,7 +13,7 @@
 import { goto } from '$app/navigation';
 import type { BookCardProps } from '$lib/components/book-card/book-card-props';
 import { pagePath } from '$lib/data/env';
-import { isFinished, isReading } from '$lib/data/library/library-filters';
+import { cardHolds, isFinished, isReading, searchKey } from '$lib/data/library/library-filters';
 import { orderSeries } from '$lib/data/library/library-sort';
 import { writableObjectLocalStorageSubject } from '$lib/data/internal/writable-object-local-storage-subject';
 import { writableStringLocalStorageSubject } from '$lib/data/internal/writable-string-local-storage-subject';
@@ -168,13 +168,13 @@ export interface SeriesMatch {
 }
 
 /**
- * Series whose name matches the search, or that contain a book whose title or
+ * Series whose name matches the search, or that contain a book one of whose titles or
  * author matches, with all their books in reading order.
  */
 export function matchingSeries(bookCards: BookCardProps[], searchTerm: string, limit = 6) {
-  const term = searchTerm.trim().toLocaleLowerCase();
+  const key = searchKey(searchTerm);
 
-  if (!term) {
+  if (!key) {
     return [];
   }
 
@@ -189,12 +189,8 @@ export function matchingSeries(bookCards: BookCardProps[], searchTerm: string, l
   const matches: (SeriesMatch & { byName: boolean })[] = [];
 
   bySeries.forEach((books, series) => {
-    const byName = series.toLocaleLowerCase().includes(term);
-    const byBook = books.some(
-      (book) =>
-        book.title.toLocaleLowerCase().includes(term) ||
-        !!book.authors?.toLocaleLowerCase().includes(term)
-    );
+    const byName = searchKey(series).includes(key);
+    const byBook = books.some((book) => cardHolds(book, key));
 
     if ((byName || byBook) && books.length > 1) {
       matches.push({

@@ -17,6 +17,7 @@ import {
   searchMetadata,
   vndbEntry,
   vndbRelease,
+  type BookMetadata,
   type MetadataCandidate
 } from '$lib/data/library/book-metadata';
 import { logger } from '$lib/data/logger';
@@ -160,7 +161,10 @@ function misses(): Record<string, number> {
 
 let running = false;
 
-/** Matches the games without details, one at a time; whether any got theirs. Never throws. */
+/**
+ * Matches the games without details, one at a time, and fills in what VNDB details saved by an
+ * earlier version lack (developers, titles), keeping all they have; whether any changed. Never throws.
+ */
 export async function matchServerGames() {
   if (running) return false;
   running = true;
@@ -177,14 +181,19 @@ export async function matchServerGames() {
 
     if (!games.length) return false;
 
-    // Removed details are a row too (`{}`): nobody wants them back.
-    const known = new Set((await syncMirror(false)).metadata.map((row) => row.book));
+    for (const book of games) {
+      // Read for each game: someone may have picked its details meanwhile.
+      const row = (await syncMirror(false)).metadata.find((found) => found.book === book.bookId);
+      const saved = row?.data as Partial<BookMetadata> | undefined;
+      const id = saved?.url?.match(/^https:\/\/vndb\.org\/(v\d+)$/)?.[1];
 
-    for (const book of games.filter(({ bookId }) => !known.has(bookId))) {
-      const match = await findMatch(book);
+      // Removed details are a row too (`{}`): nobody wants them back.
+      if (row && (!id || saved?.developers)) continue;
+
+      const match = id ? await paced(() => vndbEntry(id)) : await findMatch(book);
 
       if (match) {
-        await saveBookMetadata(book.title, match);
+        await saveBookMetadata(book.title, { ...match, ...saved });
         matched = true;
       } else {
         localStorage.setItem(missesKey, JSON.stringify({ ...misses(), [book.title]: Date.now() }));
