@@ -295,7 +295,7 @@ export function cleanDescription(value: string) {
     .slice(0, maxDescription);
 }
 
-async function postJson(url: string, body: object) {
+export async function postJson(url: string, body: object) {
   const response = await serverFetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },

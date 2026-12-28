@@ -54,6 +54,7 @@ import {
   mergeHomeTitles
 } from '$lib/data/library/library-home';
 import { titleStatus$ } from '$lib/data/library/title-status';
+import { vnRoutes$ } from '$lib/data/library/vn-routes';
 import { logger } from '$lib/data/logger';
 import { enabledPlugins$ } from '$lib/plugins/plugin-settings';
 import { audiobookshelfToken$ } from '$lib/data/audio/audiobookshelf';
@@ -166,6 +167,7 @@ const sharedSettings: Record<string, Store> = {
   homeBookTitles: homeBookTitles$,
   homeRemovedTitles: homeRemovedTitles$,
   titleStatus: titleStatus$,
+  vnRoutes: vnRoutes$,
   // The cutoff and its length follow from the results.
   placementResults: placementResults$,
   // The old tier stays for older app versions; the step (1-19) is the rank now.
@@ -244,6 +246,7 @@ const entrySettings: Record<
   communityWorks: asRecord,
   communityMatchAsked: asRecord,
   titleStatus: asRecord,
+  vnRoutes: asRecord,
   discordActivities: asRecord,
   askAiPresets: {
     toMap: (presets: { id: string }[] = []) =>
