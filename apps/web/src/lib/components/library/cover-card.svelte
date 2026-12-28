@@ -56,7 +56,9 @@
     use:longPress={() => dispatch('select')}
   >
     <span class="cover-card-cover">
-      <slot name="cover"><BookCard imagePath={book.imagePath} title={book.title} /></slot>
+      <slot name="cover">
+        <BookCard imagePath={book.imagePath} title={book.title} explicit={book.explicitCover} />
+      </slot>
       {#if book.folderMissing}
         <span class="cover-card-finished cover-card-missing">{$t$('book.folderMissing')}</span>
       {:else if badge}

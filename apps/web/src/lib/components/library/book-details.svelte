@@ -39,7 +39,12 @@
     removeFromHome
   } from '$lib/data/library/library-home';
   import { generatedReadings$ } from '$lib/data/words/generated-furigana';
-  import { database, generatedFurigana$, startDayHoursForTracker$ } from '$lib/data/store';
+  import {
+    blurCovers$,
+    database,
+    generatedFurigana$,
+    startDayHoursForTracker$
+  } from '$lib/data/store';
   import { getDateKey } from '$lib/functions/statistic-util';
   import { t$ } from '$lib/i18n';
   import { createEventDispatcher, onMount } from 'svelte';
@@ -59,6 +64,9 @@
   export let localSeries = false;
   /** The book's word list is shown over the page (Escape is its own) */
   export let covered = false;
+
+  /** Its explicit cover was asked for with Show cover, while this page is open */
+  let shownCover = '';
 
   const dispatch = createEventDispatcher<{
     close: void;
@@ -93,6 +101,7 @@
 
   $: ({ calibreBook, estimate, metadata, browserKanji, windowsGame, damaged } = details);
   $: kind = (book.vn ? 'vn' : book.manga ? 'manga' : 'book') as MetadataKind;
+  $: coverHidden = !!book.explicitCover && $blurCovers$ && shownCover !== book.title;
   $: characters = book.characters || estimate?.characters || 0;
   $: remaining = isPartRead(book) ? characters * (1 - book.progress) : characters;
   $: canEdit = isCalibre && hasPermission($account$, 'series');
@@ -215,7 +224,16 @@
     <div class="details-aside">
       <div class="details-cover">
         <span class="details-cover-image">
-          <BookCard imagePath={book.imagePath} title={book.title} full />
+          <BookCard imagePath={book.imagePath} title={book.title} full explicit={coverHidden} />
+          {#if coverHidden}
+            <button
+              type="button"
+              class="app-button details-show-cover"
+              on:click={() => (shownCover = book.title)}
+            >
+              {$t$('book.showCover')}
+            </button>
+          {/if}
         </span>
         <span class="details-track" aria-hidden="true">
           <span style:width="{Math.round((book.progress || 0) * 100)}%" />
@@ -631,7 +649,18 @@
     }
   }
 
+  .details-show-cover {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    padding-inline: 0.5rem;
+    translate: -50% -50%;
+    background: var(--surface-color);
+    white-space: nowrap;
+  }
+
   .details-cover-image {
+    position: relative;
     display: block;
     border: 1px solid var(--border-color);
   }

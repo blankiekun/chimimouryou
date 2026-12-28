@@ -9,6 +9,8 @@ import type { TitleStatus } from '$lib/data/library/title-status';
 export interface BookCardProps {
   id: number;
   imagePath: string | Blob;
+  /** Its cover is explicit by VNDB's rating (blurred unless the setting is off) */
+  explicitCover?: boolean;
   title: string;
   /** Shown instead of the title (the identity) when details from VNDB name it */
   displayTitle?: string;

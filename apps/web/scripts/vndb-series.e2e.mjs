@@ -43,7 +43,7 @@ const store = async () => {
   await page.locator('.library-card-title, .series-card').first().waitFor();
 };
 const openSeries = async () => {
-  await page.getByText('Series', { exact: true }).click();
+  await page.getByRole('radio', { name: 'Series' }).click();
   await page.locator('.series-card').first().waitFor();
 };
 const cards = () =>

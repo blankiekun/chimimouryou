@@ -19,6 +19,8 @@
   import SettingsSync from '$lib/components/standalone/settings-sync.svelte';
   import SettingsSources from '$lib/components/sources/settings-sources.svelte';
   import { hasDeviceFollows } from '$lib/data/sources/sources-settings';
+  import SettingsItemGroup from '$lib/components/settings/settings-item-group.svelte';
+  import Switch from '$lib/components/switch.svelte';
   import SettingsLanguage from '$lib/components/settings/settings-language.svelte';
   import SettingsPlugins from '$lib/components/settings/settings-plugins.svelte';
   import { activePlugins$, plugins } from '$lib/plugins';
@@ -48,6 +50,7 @@
     autoPositionOnResize$,
     autoReplication$,
     avoidPageBreak$,
+    blurCovers$,
     cacheStorageData$,
     confirmClose$,
     customReadingPointEnabled$,
@@ -500,6 +503,13 @@
           >
             <SettingsThemeMode />
             <SettingsThemes bind:count={themeCount} />
+            <SettingsItemGroup title={$t$('prefs.blurCovers')} tooltip={$t$('prefs.blurCoversTip')}>
+              <Switch
+                checked={$blurCovers$}
+                aria-label={$t$('prefs.blurCovers')}
+                onchange={(on) => ($blurCovers$ = on)}
+              />
+            </SettingsItemGroup>
           </SettingsSection>
           <SettingsPlugins />
           {#each $activePlugins$ as plugin (plugin.id)}

@@ -13,6 +13,7 @@
     type MetadataSource
   } from '$lib/data/library/book-metadata';
   import { guessSeriesName } from '$lib/data/library/series-overrides';
+  import { blurCovers$ } from '$lib/data/store';
   import { saveVnLength } from '$lib/data/vn/vn-length';
   import { t$, tr } from '$lib/i18n';
   import Fa from 'svelte-fa';
@@ -195,7 +196,15 @@
         {#each candidates as candidate (candidate.url)}
           <li>
             {#if candidate.cover}
-              <img src={candidate.cover} alt="" loading="lazy" referrerpolicy="no-referrer" />
+              <span class="details-candidate-cover">
+                <img
+                  src={candidate.cover}
+                  class:details-candidate-explicit={candidate.explicit && $blurCovers$}
+                  alt=""
+                  loading="lazy"
+                  referrerpolicy="no-referrer"
+                />
+              </span>
             {:else}
               <span class="details-candidate-blank" />
             {/if}
@@ -286,6 +295,16 @@
     gap: 0.9rem;
     padding: 0.8rem 0;
     border-bottom: 1px solid var(--border-color);
+  }
+
+  /* As on the cards (book-card.svelte); the box keeps the blur's edges in */
+  .details-candidate-cover {
+    align-self: flex-start;
+    overflow: hidden;
+  }
+
+  .details-candidate-explicit {
+    filter: blur(0.4rem);
   }
 
   .details-candidates img,
