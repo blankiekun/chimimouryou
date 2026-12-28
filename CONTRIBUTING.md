@@ -161,6 +161,8 @@ git merge upstream/main`, open a PR and merge it with **Create a merge
 
 ## Adding things
 
+Where a feature goes in the interface: `apps/web/DESIGN.md` → Where things go. Decide that first.
+
 **A setting** - add a store with `writable*LocalStorageSubject` (in
 `data/store.ts`, or `data/ai/ai-settings.ts` for AI), a control in the relevant
 `components/settings/` component inside a `SettingsItemGroup` (so search finds

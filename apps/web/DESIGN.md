@@ -203,6 +203,45 @@ The scale lives in `src/app.scss` as `--type-*` and in Tailwind as `text-display
 - **Shelves:** covers share one size and one baseline on every shelf and in the Store grid.
 - **Reader:** a slim bar (back, title + chapter + %, Aa quick settings, More •••, panel toggle) and ONE side panel, 26.75rem wide from 768px up (`panelWidthRem` in `src/lib/data/reader/reader-panel.ts`); the book narrows beside it. Below that the panel is a bottom sheet with its tabs in a row.
 
+## Where things go
+
+Ask what the feature acts on, take the first row that fits, and put it in one place only. Anywhere else gets a link to it, not a second copy.
+
+| It acts on…                                     | Place                                                                                               | File                                                                 |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| The passage, page or line being read            | Selection toolbar, or a tab of the reader panel (through a plugin when it is optional)              | `selection-toolbar.svelte`, `reader-panel.svelte`, `lib/plugins/`    |
+| How the text looks, changed often while reading | Aa quick settings, and its full setting in Settings → Reader                                        | `book-reader-header.svelte`                                          |
+| The open book, manga or game, once in a while   | More (•••)                                                                                          | `book-reader-header.svelte`, `moreList` in `routes/v` and `routes/m` |
+| The running game, many times an hour            | A chip in the VN bar                                                                                | `chips` in `routes/v/+page.svelte`                                   |
+| One title, not opened (facts, details, status)  | Its book page: a row in the facts list, or an action under the cover for the one or two main things | `library/book-details.svelte`                                        |
+| Several titles at once                          | The Select bar                                                                                      | `library/library-select-bar.svelte`                                  |
+| Finding titles in the Store                     | A filter in the sidebar or a sort option                                                            | `library-filters.ts`, `library-sort-menu.svelte`                     |
+| Getting something into the library              | The Import menu                                                                                     | `library/import-menu.svelte`                                         |
+| What to read next                               | Home                                                                                                | `library/home-view.svelte`                                           |
+| The reader's vocabulary                         | Words                                                                                               | `routes/words/`                                                      |
+| The reader's past reading                       | Profile, or Statistics for the detail                                                               | `routes/profile/`, `routes/statistics/`                              |
+| A choice made once and then left alone          | Settings, in the area named after what it changes                                                   | `settings-sections.ts`                                               |
+| Every account on the server                     | Admin panel                                                                                         | `routes/admin/`                                                      |
+
+### Named Rules
+
+**The Once Rule.** A choice someone makes once is a setting; one they make per title lives with that title (its book page or More), never in Settings.
+
+**The Earned Place Rule.** The header tabs, the reader bar and Home are full. A new feature starts one level down (More, a book page row, a Settings section) and moves up only when people use it in most sessions. A new header tab, settings area or panel tab is the owner's decision: ask first.
+
+**The Same Place Rule.** Books, manga and visual novels share one library, so the same action has the same name and the same place in `/b`, `/m` and `/v`. When it can't work in one of them, leave it out there rather than showing it disabled.
+
+**The Absent Feature Rule.** Hide what can't work here: server features in the standalone edition (`standalone`), desktop features outside the app (`desktopGames()`), a plugin's UI while it is off, actions the account has no permission for.
+
+### Before building it
+
+1. Name the row above that it fits, and the nearest thing already there. If that thing can grow to do the job, extend it.
+2. Say what it shows with nothing to show, while loading, on failure and signed out.
+3. Check it at phone width, where the panel and the menus are bottom sheets, and by touch: nothing may depend on hover.
+4. Then follow CONTRIBUTING.md → Adding things for the code, and add its line to `docs/CODEMAP.md`.
+
+**Example.** A status per title (On hold, Dropped, Finished) acts on one title that isn't open: a row in the book page's facts list. Finding titles by it is a filter in the sidebar's Status section, setting it for many is the Select bar. It gets no setting and no Home section; Home only leaves dropped titles out of Continue reading.
+
 ## Elevation & Depth
 
 None. Surfaces are flat paper divided by 1px rules; the only tonal layer is Paper 2. Overlays dim with `overlay` (ink at 40%, black at 60% in dark). The Chimi themes set `shadow`, `coverShadow` and `insetHighlight` to transparent and `blur` to 0, so inherited shadow rules render as nothing.
