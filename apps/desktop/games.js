@@ -31,12 +31,13 @@ import {
   utimesSync,
   writeFileSync
 } from 'node:fs';
-import { basename, dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { homedir, userInfo } from 'node:os';
 import {
   downloadDir,
   downloadedSize,
   downloadPath,
+  gameFolders,
   insertDisc,
   installedFolders,
   writeDownload
@@ -634,6 +635,17 @@ async function runners(ctx) {
   };
 }
 
+/** One setup of a prefix at a time: a start, a settings program and an installer wait for the same. */
+const setups = new Map();
+function setUpOnce(dir, make) {
+  if (!setups.has(dir))
+    setups.set(
+      dir,
+      make().finally(() => setups.delete(dir))
+    );
+  return setups.get(dir);
+}
+
 /**
  * How a game runs on Linux, or the error to show: its `env`, the helper's folder, `argv(args)` =
  * [command, args] starting a Windows program, whether its prefix is `ready`, and `prepare()`
@@ -654,7 +666,7 @@ async function linuxRunner(ctx, folder, game) {
       name: 'Wine',
       argv: (args) => ['wine', args],
       ready: ready(),
-      prepare: async () => ready() || (await makePrefix(ctx, prefix, env))
+      prepare: async () => ready() || (await setUpOnce(prefix, () => makePrefix(ctx, prefix, env)))
     };
   }
   const { build } = picked;
@@ -669,7 +681,7 @@ async function linuxRunner(ctx, folder, game) {
     name: build.name,
     argv: (args) => protonCommand(build, 'runinprefix', args),
     ready: existsSync(join(data, '.chimi-ready')),
-    prepare: () => makeProtonPrefix(ctx, { build, data, env })
+    prepare: () => setUpOnce(data, () => makeProtonPrefix(ctx, { build, data, env }))
   };
 }
 
@@ -994,6 +1006,15 @@ async function attach(ctx, event, folder, index) {
   return { status: 'started' };
 }
 
+/** Whether a linked game's program is where it was: not after a move, or with its drive unplugged. */
+const isInstalled = ({ installDir, exe }) => {
+  try {
+    return statSync(join(installDir, exe)).isFile();
+  } catch {
+    return false;
+  }
+};
+
 const isFolderKey = (folder) => typeof folder === 'string' && /^[\w-]{1,100}$/.test(folder);
 
 /** The drive C: of a game's prefixes (Wine's, Proton's) on Linux, those there are */
@@ -1025,6 +1046,44 @@ function changeDisc(ctx, id, disc, folder) {
   const path = join(dir, `Disc ${disc}`);
   if (!existsSync(path)) return;
   for (const drive of drivesC(ctx, folder)) insertDisc(join(drive, '../dosdevices'), path);
+}
+
+/** Starts a program that goes on by itself: resolves once it runs. */
+const spawned = (command, args, options) =>
+  new Promise((resolve, reject) => {
+    const child = spawn(command, args, { ...options, stdio: 'ignore' });
+    child.once('spawn', resolve);
+    child.once('error', reject);
+  });
+
+/** A game's own settings programs, by name */
+const configPattern = /(config|configure|settings?|設定|コンフィグ)[^/]*\.exe$/i;
+
+const configsOf = (game) =>
+  listPrograms(game.installDir).programs.filter((path) => configPattern.test(path));
+
+/** Opens a linked game's settings program, one of `configsOf`'s, where the game runs. */
+async function openConfig(ctx, folder, exe) {
+  const error = (message) => ({ status: 'error', message });
+  const game = Object.hasOwn(ctx.store.games, folder) ? ctx.store.games[folder] : undefined;
+  if (!game || !configsOf(game).includes(exe))
+    return error('That program isn’t in the game’s folder any more.');
+  const file = join(game.installDir, exe);
+  try {
+    if (ctx.platform === 'win32') {
+      const failed = await ctx.shell.openPath(file);
+      return failed ? error(failed) : { status: 'ok' };
+    }
+    if (ctx.platform !== 'linux') return error('Games don’t run on this system.');
+    const runner = await linuxRunner(ctx, folder, game);
+    if (runner.status) return runner;
+    await runner.prepare();
+    await spawned(...runner.argv([winePath(file)]), { cwd: dirname(file), env: runner.env });
+    return { status: 'ok' };
+  } catch (failed) {
+    ctx.log(`settings program failed: ${failed.stack}`);
+    return error(failed.message);
+  }
 }
 
 /**
@@ -1067,11 +1126,7 @@ async function install(ctx, id, path, folder) {
         : winePath(file)
     ]);
     ctx.log(`installer: ${path} with ${runner.name}`);
-    await new Promise((resolve, reject) => {
-      const child = spawn(command, args, { cwd: dirname(file), env: runner.env, stdio: 'ignore' });
-      child.once('spawn', resolve);
-      child.once('error', reject);
-    });
+    await spawned(command, args, { cwd: dirname(file), env: runner.env });
     return { status: 'ok' };
   } catch (failed) {
     ctx.log(`installer failed: ${failed.stack}`);
@@ -1081,7 +1136,7 @@ async function install(ctx, id, path, folder) {
 
 /** `installed`: the game's folder key, to find what its installer left in its prefix (Linux). */
 async function pick(ctx, event, { title = '', exe = '', gone, installed } = {}) {
-  const { BrowserWindow, dialog, picks } = ctx;
+  const { BrowserWindow, dialog } = ctx;
   const window = BrowserWindow.fromWebContents(event.sender) ?? undefined;
   const name = String(title).slice(0, 200);
   const drives = drivesC(ctx, installed);
@@ -1101,8 +1156,7 @@ async function pick(ctx, event, { title = '', exe = '', gone, installed } = {}) 
   if (result.canceled || !result.filePaths[0]) return { status: 'cancelled' };
   const dir = result.filePaths[0];
   const { programs, match } = listPrograms(dir, String(exe));
-  const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  picks.set(id, { dir, programs });
+  const id = addPick(ctx, dir, programs);
   const shown = match >= 0 ? join(dir, dirname(programs[match])) : dir;
   return {
     status: 'picked',
@@ -1113,6 +1167,59 @@ async function pick(ctx, event, { title = '', exe = '', gone, installed } = {}) 
     match,
     nameDiffers: !!name && nameDiffers(basename(shown), name)
   };
+}
+
+/** A pick waiting for `link`: its id. */
+function addPick({ picks }, dir, programs) {
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  picks.set(id, { dir, programs });
+  return id;
+}
+
+/**
+ * The games in a folder the user picks, each a pick for `link`: its likeliest program (the largest
+ * that is no tool), and the linked game it is (`linked`), or was before it moved (`moved`: a folder
+ * of the same name with the same program, its own gone).
+ */
+async function scan(ctx, event) {
+  const window = ctx.BrowserWindow.fromWebContents(event.sender) ?? undefined;
+  const result = await ctx.dialog.showOpenDialog(window, {
+    title: 'Which folder are your games in?',
+    properties: ['openDirectory']
+  });
+  if (result.canceled || !result.filePaths[0]) return { status: 'cancelled' };
+  const root = result.filePaths[0];
+  const isTool = (path) => toolPattern.test(basename(path)) || configPattern.test(path);
+  const known = Object.values(ctx.store.games);
+  const gone = known.filter((game) => !isInstalled(game));
+  try {
+    const games = gameFolders(root, isTool).map((dir) => {
+      const name = basename(dir);
+      const linked = known.find((game) =>
+        join(game.installDir, game.exe).startsWith(join(dir, sep))
+      );
+      const was = gone.find(
+        (game) => basename(game.installDir) === name && listPrograms(dir, game.exe).match >= 0
+      );
+      const { programs } = listPrograms(dir, (linked ?? was)?.exe);
+      const size = (path) => statSync(join(dir, path)).size;
+      const [largest] = programs.filter((path) => !isTool(path)).sort((a, b) => size(b) - size(a));
+      return {
+        id: addPick(ctx, dir, programs),
+        path: relative(root, dir) || name,
+        name,
+        programs,
+        program: linked || was ? 0 : Math.max(programs.indexOf(largest), 0),
+        linked: linked?.title,
+        moved: was?.title
+      };
+    });
+    const installed = known.filter(isInstalled).map((game) => game.title);
+    games.sort((a, b) => a.path.localeCompare(b.path, 'ja', { numeric: true }));
+    return { status: 'scanned', dir: root, games, installed };
+  } catch (error) {
+    return { status: 'error', message: error.message };
+  }
 }
 
 /** Keeps a picked folder and the program chosen in it (by its index) for a game's record. */
@@ -1428,6 +1535,16 @@ export function registerGames({
   handle('games-install', (event, id, path, folder) => install(ctx, id, path, folder));
   handle('games-disc', (event, id, disc, folder) => changeDisc(ctx, id, disc, folder));
   handle('games-pick', (event, options) => pick(ctx, event, options));
+  handle('games-scan', (event) => scan(ctx, event));
+  handle('games-missing', () =>
+    Object.values(ctx.store.games)
+      .filter((game) => !isInstalled(game))
+      .map((game) => game.title)
+  );
+  handle('games-configs', (event, folder) =>
+    Object.hasOwn(ctx.store.games, folder) ? configsOf(ctx.store.games[folder]) : []
+  );
+  handle('games-open-config', (event, folder, exe) => openConfig(ctx, folder, exe));
   handle('games-link', (event, id, index, folder, title) =>
     link(ctx, event, id, index, folder, title)
   );
@@ -1457,12 +1574,7 @@ export function registerGames({
     ...(platform === 'linux' ? await runners(ctx) : {}),
     running: ctx.session?.running ? ctx.session.folder : undefined,
     games: Object.entries(ctx.store.games).map(([folder, game]) => {
-      let present = false;
-      try {
-        present = statSync(join(game.installDir, game.exe)).isFile();
-      } catch {
-        // Gone: drive unplugged, moved or uninstalled
-      }
+      const present = isInstalled(game);
       const { title, installDir, exe, linkedAt, runner } = game;
       const overlay = gameOverlayOf(game);
       return { folder, title, installDir, exe, linkedAt, present, runner, overlay };
