@@ -16,6 +16,7 @@ import { loadCalibreCatalog } from '$lib/data/remote/calibre';
 import { serverless } from '$lib/data/remote/server-connect';
 import { isSeriesName, splitVolume, withoutEditionLabel } from '$lib/functions/split-volume';
 import { apiVersion, putRow, syncMirror } from '$lib/data/remote/server-api';
+import { withVndbSeries } from './vndb-series';
 
 export interface SeriesOverride {
   series: string;
@@ -306,9 +307,12 @@ export function inferSeries(cards: BookCardProps[]) {
   );
 }
 
-/** Browser books with series: their EPUB's, inferred from titles, then the ones made in the library. */
+/** Browser books with series: their EPUB's, inferred from titles, the ones made in the library, then VNDB's. */
 export function withBrowserSeries(cards: BookCardProps[]) {
   const overrides = readBrowserSeries();
 
-  return inferSeries(cards).map((card) => applySeriesOverride(card, overrides));
+  return withVndbSeries(
+    inferSeries(cards).map((card) => applySeriesOverride(card, overrides)),
+    overrides
+  );
 }

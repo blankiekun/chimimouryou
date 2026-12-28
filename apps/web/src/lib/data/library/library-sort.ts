@@ -50,7 +50,8 @@ export function compareBookCards(card1: BookCardProps, card2: BookCardProps, sor
     // Standalone books sort among the series by their title; volumes stay in reading order.
     diff =
       direction * titleCollator.compare(card1.series || card1.title, card2.series || card2.title) ||
-      (card1.seriesIndex ?? 0) - (card2.seriesIndex ?? 0);
+      (card1.seriesIndex ?? 0) - (card2.seriesIndex ?? 0) ||
+      (card1.released ?? '').localeCompare(card2.released ?? '');
   } else if (sort.property === 'difficulty' || sort.property === 'coverage') {
     const missing1 = card1[sort.property] === undefined;
     const missing2 = card2[sort.property] === undefined;
@@ -105,7 +106,12 @@ export function titleVolume(title: string): number | undefined {
   return part ? partWords[part[1]] : undefined;
 }
 
-type SeriesBook = { title: string; series?: string; seriesIndex?: number | null };
+type SeriesBook = {
+  title: string;
+  series?: string;
+  seriesIndex?: number | null;
+  released?: string;
+};
 
 /** The title without the series name, so a number in the name (86―エイティシックス―) isn't read as the volume. */
 function volumeText(book: SeriesBook) {
@@ -118,11 +124,18 @@ function volumeText(book: SeriesBook) {
 /**
  * Volume of each book of one series: Calibre's series index when it tells the
  * books apart, otherwise the number in the title (imports often leave every
- * index at 1 or empty).
+ * index at 1 or empty). Visual novels whose release dates are all known go by those: their titles'
+ * numbers are often no volume (ランス５Ｄ came before Rance VI).
  */
 export function seriesVolumes<T extends SeriesBook>(books: T[]) {
   const indexes = books.map((book) => book.seriesIndex).filter((i): i is number => i != null);
   const indexesUsable = indexes.length === books.length && new Set(indexes).size === books.length;
+
+  if (!indexesUsable && books.every((book) => book.released)) {
+    const dates = [...new Set(books.map((book) => book.released!))].sort();
+
+    return new Map(books.map((book) => [book, dates.indexOf(book.released!) + 1]));
+  }
 
   return new Map(
     books.map((book) => [
