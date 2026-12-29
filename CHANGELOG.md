@@ -4,6 +4,43 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.32.0 (2026-12-29)
+
+### Added
+
+- A title can be set to Finished, On hold or Dropped on its page, or several at once with Select. It leaves
+  Continue reading and keeps its place and statistics; the library filters by On hold and Dropped. The
+  KOReader plugin follows it.
+- Visual novels that VNDB lists as sequels or prequels of each other are a series, in release order. Series
+  you made stay as they are, and a game can be taken out.
+- A visual novel's page has its characters from VNDB (Show characters), without the ones that are spoilers,
+  and a checklist for its routes.
+- Desktop: Import → Installed game → "Scan a folder of games" adds many games at once and finds games whose
+  folder was moved. Covers say when a game's folder is missing, and a game's own settings program can be
+  opened.
+
+### Changed
+
+- Covers that VNDB rates sexually explicit are blurred. A title's page can show its cover, and Settings →
+  General → Themes turns the blur off for that device.
+- Several folders of the same game on the server show as one card, with the copies on its page.
+- Library search also finds a title by its original, romaji and English names and a game's developer, and
+  ignores width, accents and punctuation.
+- More server game folders find their VNDB details by name.
+- Server operators: games already matched to VNDB are asked for once more, in the background, for their
+  developers, sequels and cover rating.
+- The one-tap JMdict is the 2026-12-28 release.
+
+### Fixed
+
+- Reading statistics: a visual novel left open no longer overwrites reading from another device or a
+  correction, hidden time and skipped or reread lines add nothing, and long lookups and the last line count.
+- `/hook` counts lines that arrive while another page of the app is open, and only once across tabs.
+- Manga: looking ahead no longer loses the pages between.
+- A card made while its line is still being spoken gets the whole voice.
+- Desktop: adding an installed game with the same title as a book no longer replaces the book.
+- The arrow of dropdowns no longer covers their text.
+
 ## v3.31.0 (2026-12-26)
 
 ### Added
