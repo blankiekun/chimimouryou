@@ -4,6 +4,18 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.32.1 (2026-12-29)
+
+### Changed
+
+- The web app's only address is https://chimireader.blankie.moe. https://chimireader.github.io now just
+  points there, and the Discord add-on no longer accepts it.
+
+### Fixed
+
+- Desktop: Settings → Analysis tools downloads the difficulty and furigana tools again, instead of failing
+  with "The analysis tools aren't on this site".
+
 ## v3.32.0 (2026-12-29)
 
 ### Added
