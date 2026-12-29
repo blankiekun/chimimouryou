@@ -58,6 +58,7 @@ import type {
 } from '$lib/data/database/books-db/versions/books-db';
 import { currentDbVersion } from '$lib/data/database/books-db/versions/books-db';
 import { StorageDataType, StorageKey, StorageSourceDefault } from '$lib/data/storage/storage-types';
+import { withVndbSeries } from '$lib/data/library/vndb-series';
 import { applySeriesOverride, loadSeriesOverrides } from '$lib/data/library/series-overrides';
 import { applyMetadata, loadBookMetadata } from '$lib/data/library/book-metadata';
 import {
@@ -485,8 +486,11 @@ export class ServerStorageHandler extends BaseStorageHandler {
       : [];
 
     return [
-      ...[...this.titleToBookCard.values()].map((card) =>
-        applySeriesOverride(applyMetadata(card, metadata), overrides)
+      ...withVndbSeries(
+        [...this.titleToBookCard.values()].map((card) =>
+          applySeriesOverride(applyMetadata(card, metadata), overrides)
+        ),
+        overrides
       ),
       ...kept
     ];

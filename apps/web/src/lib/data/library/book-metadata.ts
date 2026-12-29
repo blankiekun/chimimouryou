@@ -44,6 +44,8 @@ export interface BookMetadata {
   titleEnglish?: string;
   /** VNDB's; missing on details saved before they were asked for (game-match.ts adds them) */
   developers?: { name: string; original?: string }[];
+  /** The VNDB ids of its official sequels and prequels (vndb-series.ts); missing like the above */
+  related?: string[];
   modified: number;
 }
 
@@ -110,6 +112,9 @@ export function parseBookMetadata(data: unknown): BookMetadataMap {
             original: text(developer?.original, 200)
           }))
           .filter(({ name }: { name: string }) => name)
+      }),
+      ...(Array.isArray(entry.related) && {
+        related: entry.related.filter((id: unknown) => /^v\d{1,8}$/.test(`${id}`)).slice(0, 50)
       }),
       modified: entry.modified
     };
@@ -264,7 +269,9 @@ export function applyMetadata(card: BookCardProps, map: BookMetadataMap) {
       : {}),
     ...(entry.cover ? { imagePath: entry.cover } : {}),
     ...(displayTitle ? { displayTitle } : {}),
-    ...(card.vn && entry.source === 'vndb' ? { vndbUrl: entry.url } : {})
+    ...(card.vn && entry.source === 'vndb'
+      ? { vndbUrl: entry.url, released: entry.released, related: entry.related }
+      : {})
   };
 }
 
@@ -402,7 +409,7 @@ async function vndbVns(filters: unknown[], sort = 'id'): Promise<MetadataCandida
   const { results } = await postJson('https://api.vndb.org/kana/vn', {
     filters,
     fields:
-      'title,alttitle,titles.title,titles.lang,titles.latin,titles.official,titles.main,aliases,description,image.url,released,rating,developers.name,developers.original,tags.name,tags.rating,tags.spoiler,tags.lie',
+      'title,alttitle,titles.title,titles.lang,titles.latin,titles.official,titles.main,aliases,description,image.url,released,rating,developers.name,developers.original,tags.name,tags.rating,tags.spoiler,tags.lie,relations.id,relations.relation,relations.relation_official',
     sort,
     results: 8
   });
@@ -430,7 +437,10 @@ async function vndbVns(filters: unknown[], sort = 'id'): Promise<MetadataCandida
     developers: (vn.developers ?? []).map(({ name, original }: any) => ({
       name,
       ...(original && { original })
-    }))
+    })),
+    related: (vn.relations ?? [])
+      .filter((other: any) => other.relation_official && /^(seq|preq)$/.test(other.relation))
+      .map((other: any) => other.id)
   }));
 }
 

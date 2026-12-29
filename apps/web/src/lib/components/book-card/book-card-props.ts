@@ -16,6 +16,9 @@ export interface BookCardProps {
   names?: string[];
   /** A visual novel's VNDB page: cards with the same one are copies of one game */
   vndbUrl?: string;
+  /** VNDB's release date (its series' reading order), and its sequels' and prequels' ids */
+  released?: string;
+  related?: string[];
   characters: number;
   lastBookModified: number;
   lastBookOpen: number;

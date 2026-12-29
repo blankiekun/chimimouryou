@@ -20,6 +20,7 @@ import {
   type BookMetadata,
   type MetadataCandidate
 } from '$lib/data/library/book-metadata';
+import { mainName } from '$lib/data/library/vndb-series';
 import { logger } from '$lib/data/logger';
 import { calibreVnUrl, loadCalibreCatalog, type CalibreBook } from '$lib/data/remote/calibre';
 import { syncMirror } from '$lib/data/remote/server-api';
@@ -64,9 +65,6 @@ export const gameGuesses = (name: string) =>
 
     return guess !== query && matchKey(guess).length >= 3 ? [guess] : [];
   });
-
-/** A name without its subtitle: "… -We will wing wonder world-", "…: …", "…~…~" */
-const mainName = (name: string) => name.normalize('NFKC').split(/\s+[-‐－–—]|\s*[~〜:]/)[0];
 
 const nameIs =
   (key: string, part = (name: string) => name) =>
@@ -163,7 +161,7 @@ let running = false;
 
 /**
  * Matches the games without details, one at a time, and fills in what VNDB details saved by an
- * earlier version lack (developers, titles), keeping all they have; whether any changed. Never throws.
+ * earlier version lack (developers, titles, sequels), keeping all they have; whether any changed. Never throws.
  */
 export async function matchServerGames() {
   if (running) return false;
@@ -188,7 +186,7 @@ export async function matchServerGames() {
       const id = saved?.url?.match(/^https:\/\/vndb\.org\/(v\d+)$/)?.[1];
 
       // Removed details are a row too (`{}`): nobody wants them back.
-      if (row && (!id || saved?.developers)) continue;
+      if (row && (!id || (saved?.developers && saved.related))) continue;
 
       const match = id ? await paced(() => vndbEntry(id)) : await findMatch(book);
 
