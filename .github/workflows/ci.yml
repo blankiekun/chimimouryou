@@ -111,7 +111,7 @@ jobs:
       - name: Test build
         run: pnpm build
 
-      # The web app without a server (deploy/pages/pages.yml publishes it).
+      # The web app without a server (vps-site.yml publishes it).
       - name: Test standalone build
         run: pnpm build
         env:

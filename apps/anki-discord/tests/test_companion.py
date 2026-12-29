@@ -236,14 +236,12 @@ class HttpTest(unittest.TestCase):
         return resp, data
 
     def test_status(self):
-        resp, data = self.request("GET", "/v1/status", origin="https://chimireader.github.io")
+        resp, data = self.request("GET", "/v1/status", origin="https://chimireader.blankie.moe")
         self.assertEqual(resp.status, 200)
-        self.assertEqual(resp.getheader("Access-Control-Allow-Origin"), "https://chimireader.github.io")
+        self.assertEqual(resp.getheader("Access-Control-Allow-Origin"), "https://chimireader.blankie.moe")
         body = json.loads(data)
         self.assertEqual(body["version"], server.VERSION)
         self.assertIn(body["discord"], ("connected", "closed"))
-        resp, _ = self.request("GET", "/v1/status", origin="https://chimireader.blankie.moe")
-        self.assertEqual(resp.getheader("Access-Control-Allow-Origin"), "https://chimireader.blankie.moe")
 
     def test_preflight(self):
         resp, _ = self.request("OPTIONS", "/v1/activity", origin="https://books.example.net",
@@ -275,7 +273,7 @@ class HttpTest(unittest.TestCase):
         self.assertTrue(wait_for(lambda: self.sent[-1:] == [None]))
 
     def test_bad_bodies(self):
-        o = "https://chimireader.github.io"
+        o = "https://chimireader.blankie.moe"
         resp, _ = self.request("PUT", "/v1/activity", b"{nope", origin=o)
         self.assertEqual(resp.status, 400)
         resp, _ = self.request("PUT", "/v1/activity", b'{"state":"a"}', origin=o)
@@ -300,7 +298,7 @@ class EndToEndTest(unittest.TestCase):
             try:
                 conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
                 conn.request("PUT", "/v1/activity", body=json.dumps({"name": "Chimi Reader", "state": "p. 12"}),
-                             headers={"Origin": "https://chimireader.github.io"})
+                             headers={"Origin": "https://chimireader.blankie.moe"})
                 self.assertEqual(conn.getresponse().status, 204)
                 conn.close()
                 self.assertTrue(wait_for(lambda: fake.activities == [{"type": 0, "name": "Chimi Reader", "state": "p. 12"}]))

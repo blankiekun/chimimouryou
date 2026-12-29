@@ -1,9 +1,9 @@
 # Publishes chimimouryou's standalone web app (no server) to GitHub Pages.
 # Copy this file to .github/workflows/pages.yml in the site repository
-# (chimireader/chimireader.github.io, served at https://chimireader.github.io),
+# (<org>/<org>.github.io, served at https://<org>.github.io), put that address in VITE_BASE_PATH below,
 # set Settings → Pages → Source to "GitHub Actions", and add the repository secrets
 # VITE_GDRIVE_CLIENT_ID and VITE_GDRIVE_CLIENT_SECRET
-# (OAuth redirect URI: https://chimireader.github.io/auth). Run it from the Actions tab,
+# (OAuth redirect URI: https://<org>.github.io/auth). Run it from the Actions tab,
 # with a tag such as v1.2.3 or main (tags up to v3.8.0 have no scripts/build-standalone.sh:
 # publish those with this file's copy from v3.8.0).
 name: Pages
@@ -64,7 +64,7 @@ jobs:
       - name: Build the site
         run: scripts/build-standalone.sh
         env:
-          VITE_BASE_PATH: https://chimireader.github.io
+          VITE_BASE_PATH: https://<org>.github.io
           # Search engines list the VPS site; this copy points its canonical links there.
           VITE_CANONICAL_URL: https://chimireader.blankie.moe
           VITE_GDRIVE_CLIENT_ID: ${{ secrets.VITE_GDRIVE_CLIENT_ID }}

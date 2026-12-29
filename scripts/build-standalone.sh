@@ -3,7 +3,7 @@
 # analysis tools, JMdict, VNBox with its hooks, the VN OCR models and the theme guide. Used by the Pages workflow
 # (deploy/pages/pages.yml) and the VPS workflow (.github/workflows/vps-site.yml).
 # Run after `pnpm install`. Environment:
-#   VITE_BASE_PATH     the site's address, e.g. https://chimireader.github.io (required)
+#   VITE_BASE_PATH     the site's address, e.g. https://chimireader.blankie.moe (required)
 #   VITE_CANONICAL_URL the address search engines should list, when it isn't this one (optional)
 #   VITE_GDRIVE_CLIENT_ID, VITE_GDRIVE_CLIENT_SECRET  Google Drive sync (optional)
 #   VNBOX_CACHE        a folder kept between runs for VNBox's ~125 MB of zips (default: a new temp dir)

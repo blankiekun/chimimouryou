@@ -324,7 +324,7 @@ writes a static site to `apps/web/build`. Books live on the device (in the brows
 local folder or on Google Drive; there are no accounts, Calibre library, difficulty estimates or
 Words page, and the build sends no requests to `/calibre/` or `/account/`.
 
-The Pages workflow builds with `VITE_STORAGE_ROOT_NAME=chimi-reader-data`, so its Google Drive
+The published site builds with `VITE_STORAGE_ROOT_NAME=chimi-reader-data`, so its Google Drive
 folder is `chimi-reader-data`, not ッツ Reader's or Hoshi's `ttu-reader-data` (the `drive.file`
 scope would not let it see their files anyway). Server builds keep `ttu-reader-data`.
 
@@ -336,10 +336,6 @@ To publish it on GitHub Pages, copy [deploy/pages/pages.yml](../deploy/pages/pag
 from the Actions tab with a tag or `main`.
 Publish the OAuth app to Production on Google's consent screen page: while it stays in "Testing",
 Google's refresh tokens expire after 7 days, so everyone has to sign in to Drive again every week.
-To publish every release automatically, give this repository the secret `PAGES_DISPATCH_TOKEN`
-(a fine-grained token for the site repository only, with Actions: read and write) and, if the
-site isn't `chimireader/chimireader.github.io`, the variable `PAGES_REPO`: `release.yml` then runs
-the site's workflow with each `v*` tag once CI passes.
 To serve it from your own VPS behind Cloudflare instead (or as well), see
 [deploy/vps/README.md](../deploy/vps/README.md).
 

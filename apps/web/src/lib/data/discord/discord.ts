@@ -51,11 +51,7 @@ import { nowPlaying$ } from '$lib/data/audio/now-playing';
 
 export const addonUrl = 'http://127.0.0.1:41918';
 /** Origins the add-on allows without `extraOrigins` (server.py DEFAULT_ORIGINS) */
-export const addonOrigins = [
-  'https://chimireader.github.io',
-  'https://chimireader.blankie.moe',
-  'http://127.0.0.1:41917'
-];
+export const addonOrigins = ['https://chimireader.blankie.moe', 'http://127.0.0.1:41917'];
 export const addonReadme =
   'https://github.com/blankiekun/chimimouryou/tree/main/apps/anki-discord#readme';
 
