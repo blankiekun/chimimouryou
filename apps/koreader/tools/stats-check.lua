@@ -307,6 +307,15 @@ assert(puts_to[1] == "books/2/statistics/2026-03-01", "the finished book's time 
 assert(files["/dl/Reading/Eight.epub"] and c:get("folder")["8"], "a place newer than seen keeps the file")
 assert(files["/dl/Reading/Nine.epub"], "the open book stays")
 assert(files["/dl/Reading/Six.epub"] and files["/hand/Five.epub"] and c:get("books")["5"], "Home and hand-downloaded stay")
+-- A title On hold, Dropped or Finished on the web leaves Continue reading; another status word doesn't.
+c:pullSettings({ doc = function() return 200, { data = { values = { homeBookTitles = {}, homeRemovedTitles = {},
+    titleStatus = { One = "dropped", Eight = 3 } } } } end })
+local continued = {}
+for _, section in ipairs(Library.sections(c, folder_api)) do
+    if section.key == "continue" then for _, book in ipairs(section.books) do continued[book.title] = true end end
+end
+assert(not continued.One and continued.Eight, "the dropped book is still in Continue reading")
+c:pullSettings(folder_api)
 -- An unsent place the server refuses keeps the file; sent, it goes.
 c:set("progress", {})
 folder_api.put = function() return 500, nil, "HTTP 500" end

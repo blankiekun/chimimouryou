@@ -190,7 +190,7 @@ end
 function Library.sections(plugin, api)
     local books, progress = plugin:get("books", {}), plugin:get("progress", {})
     local home = plugin:get("home", {})
-    local titles, removed = home.titles or {}, home.removed or {}
+    local titles, removed, status = home.titles or {}, home.removed or {}, home.status or {}
     local reading = plugin:inProgress()
     local ids = {}
     for _, item in ipairs(reading) do
@@ -226,7 +226,8 @@ function Library.sections(plugin, api)
     local continue, home_books, device = {}, {}, {}
     for _, item in ipairs(reading) do
         local book = book_of(item.key)
-        if book and openable(book) and (item.row.modified or 0) > (removed[book.title] or 0) then
+        if book and openable(book) and not status[book.title]
+            and (item.row.modified or 0) > (removed[book.title] or 0) then
             table.insert(continue, book)
             listed[item.key] = true
             if #continue == 12 then break end

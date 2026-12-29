@@ -234,6 +234,11 @@ html [type='radio'] {
     transition: border-color 0.15s ease;
   }
 
+  /* Room for the arrow the forms plugin draws */
+  select.app-input {
+    padding-right: 2.25rem;
+  }
+
   .app-input::placeholder {
     color: var(--app-text-subtle);
   }
