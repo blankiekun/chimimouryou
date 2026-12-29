@@ -251,6 +251,7 @@ export const en = {
     'They are sent first. Your other devices can then install the game from its page, and everyone who can sign in can download it.',
   'vn.sending': 'Sending {done} of {total} to the server',
   'book.folderMissing': 'Folder missing',
+  'book.showCover': 'Show cover',
   'vn.scan': 'Scan a folder of games…',
   'vn.scanTitle': 'Add a folder of games',
   'vn.scanLead':
@@ -1700,6 +1701,9 @@ export const en = {
   'prefs.saveBehavior': 'When syncing',
   'prefs.saveBehaviorOverwriteHint': 'Overwrites the data on the other side.',
   'prefs.placeholder': 'Show placeholders',
+  'prefs.blurCovers': 'Blur explicit covers',
+  'prefs.blurCoversTip':
+    'Covers VNDB rates sexually explicit. A book’s page can still show its cover. Kept on this device.',
   'prefs.hideSourceHint': 'Hide the source hint',
   'prefs.sources': 'Storage sources',
   'prefs.sourcesSearch': 'Storage sources Calibre browser Google Drive folder',

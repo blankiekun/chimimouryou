@@ -161,7 +161,7 @@ let running = false;
 
 /**
  * Matches the games without details, one at a time, and fills in what VNDB details saved by an
- * earlier version lack (developers, titles, sequels), keeping all they have; whether any changed. Never throws.
+ * earlier version lack (developers, titles, sequels, the cover's rating), keeping all they have; whether any changed. Never throws.
  */
 export async function matchServerGames() {
   if (running) return false;
@@ -186,7 +186,8 @@ export async function matchServerGames() {
       const id = saved?.url?.match(/^https:\/\/vndb\.org\/(v\d+)$/)?.[1];
 
       // Removed details are a row too (`{}`): nobody wants them back.
-      if (row && (!id || (saved?.developers && saved.related))) continue;
+      if (row && (!id || (saved?.developers && saved.related && saved.explicit !== undefined)))
+        continue;
 
       const match = id ? await paced(() => vndbEntry(id)) : await findMatch(book);
 

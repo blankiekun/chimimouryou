@@ -2,6 +2,7 @@
   import { faImage } from '@fortawesome/free-regular-svg-icons';
   import { onDestroy } from 'svelte';
   import Fa from 'svelte-fa';
+  import { blurCovers$ } from '$lib/data/store';
   import { coverThumbUrl } from '$lib/data/remote/calibre';
   import { needsServerImage, serverImage } from '$lib/data/remote/server-connect';
 
@@ -9,6 +10,7 @@
   export let title: string;
   /** The full-size cover (the book's page) rather than the card's thumbnail */
   export let full = false;
+  export let explicit = false;
 
   let objectUrl = '';
 
@@ -72,7 +74,7 @@
 </script>
 
 <div
-  class="relative aspect-[375/529] w-full overflow-hidden bg-[color:color-mix(in_srgb,var(--font-color)_5%,var(--surface-color))]"
+  class="book-cover-box relative aspect-[375/529] w-full overflow-hidden bg-[color:color-mix(in_srgb,var(--font-color)_5%,var(--surface-color))]"
 >
   {#if !imageLoadComplete}
     <div
@@ -89,6 +91,7 @@
       referrerpolicy="no-referrer"
       class="book-cover relative h-full w-full object-cover transition delay-150 duration-700 ease-out"
       class:blur={!imageLoadComplete}
+      class:book-cover-explicit={explicit && $blurCovers$}
       class:opacity-0={needsServerImage(src) && !imageLoadComplete}
       src={needsServerImage(src) ? undefined : src}
       use:serverImage={src}
@@ -98,3 +101,14 @@
     />
   {/if}
 </div>
+
+<style>
+  .book-cover-box {
+    container-type: inline-size;
+  }
+
+  /* By the cover's own width: as unreadable on a card as on the book's page */
+  .book-cover-explicit {
+    filter: blur(9cqi);
+  }
+</style>

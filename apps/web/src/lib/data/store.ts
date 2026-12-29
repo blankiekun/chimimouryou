@@ -295,6 +295,9 @@ export const showExternalPlaceholder$ = writableBooleanLocalStorageSubject()(
   false
 );
 
+/** Covers VNDB rates explicit are blurred; per device, so a shared screen isn't changed from another. */
+export const blurCovers$ = writableBooleanLocalStorageSubject()('blurCovers', true);
+
 export const gDriveStorageSource$ = writableStringLocalStorageSubject()(
   'gDriveStorageSource',
   StorageSourceDefault.GDRIVE_DEFAULT

@@ -247,6 +247,7 @@ export const ja: Record<MessageKey, string> = {
     '先にサーバーへ送信します。ほかの端末ではゲームのページからインストールでき、サインインできる人は誰でもダウンロードできます。',
   'vn.sending': 'サーバーに送信中 {done} / {total}',
   'book.folderMissing': 'フォルダなし',
+  'book.showCover': '表紙を表示',
   'vn.scan': 'ゲームのフォルダをまとめて追加…',
   'vn.scanTitle': 'ゲームをまとめて追加',
   'vn.scanLead':
@@ -1701,6 +1702,9 @@ export const ja: Record<MessageKey, string> = {
   'prefs.saveBehavior': '保存時の上書きルール',
   'prefs.saveBehaviorOverwriteHint': '相手側のデータを上書きします。',
   'prefs.placeholder': '外部書籍のプレースホルダー表示',
+  'prefs.blurCovers': '過激な表紙をぼかす',
+  'prefs.blurCoversTip':
+    'VNDBで性的に過激とされた表紙が対象です。作品のページでは表示できます。この端末にだけ保存されます。',
   'prefs.hideSourceHint': '外部ソースの警告を非表示',
   'prefs.sources': '保存先（ストレージソース）',
   'prefs.sourcesSearch': '保存先 ストレージ ソース Calibre ブラウザ Google Drive フォルダ',

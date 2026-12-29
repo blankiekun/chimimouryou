@@ -34,6 +34,8 @@ export interface BookMetadata {
   description: string;
   /** '' when the book keeps its own cover */
   cover: string;
+  /** VNDB rates the cover sexually explicit; missing on details saved before it was asked for */
+  explicit?: boolean;
   genres: string[];
   /** YYYY, YYYY-MM or YYYY-MM-DD */
   released: string;
@@ -97,6 +99,7 @@ export function parseBookMetadata(data: unknown): BookMetadataMap {
       title: text(entry.title, 300),
       description: text(entry.description, maxDescription),
       cover: coverPrefixes.some((prefix) => cover.startsWith(prefix)) ? cover : '',
+      ...(typeof entry.explicit === 'boolean' && { explicit: entry.explicit }),
       genres: Array.isArray(entry.genres)
         ? entry.genres.filter((genre: unknown) => typeof genre === 'string').slice(0, 20)
         : [],
@@ -267,7 +270,7 @@ export function applyMetadata(card: BookCardProps, map: BookMetadataMap) {
     ...(!card.authors && developers.length
       ? { authors: developers.map(({ name }) => name).join(', ') }
       : {}),
-    ...(entry.cover ? { imagePath: entry.cover } : {}),
+    ...(entry.cover ? { imagePath: entry.cover, explicitCover: entry.explicit } : {}),
     ...(displayTitle ? { displayTitle } : {}),
     ...(card.vn && entry.source === 'vndb'
       ? { vndbUrl: entry.url, released: entry.released, related: entry.related }
@@ -409,7 +412,7 @@ async function vndbVns(filters: unknown[], sort = 'id'): Promise<MetadataCandida
   const { results } = await postJson('https://api.vndb.org/kana/vn', {
     filters,
     fields:
-      'title,alttitle,titles.title,titles.lang,titles.latin,titles.official,titles.main,aliases,description,image.url,released,rating,developers.name,developers.original,tags.name,tags.rating,tags.spoiler,tags.lie,relations.id,relations.relation,relations.relation_official',
+      'title,alttitle,titles.title,titles.lang,titles.latin,titles.official,titles.main,aliases,description,image.url,image.sexual,released,rating,developers.name,developers.original,tags.name,tags.rating,tags.spoiler,tags.lie,relations.id,relations.relation,relations.relation_official',
     sort,
     results: 8
   });
@@ -427,6 +430,8 @@ async function vndbVns(filters: unknown[], sort = 'id'): Promise<MetadataCandida
     ].filter(Boolean),
     description: cleanDescription(vn.description || ''),
     cover: vn.image?.url || '',
+    // Its site's line for "explicit": the readers' votes, 0 (safe) to 2, average
+    explicit: vn.image?.sexual > 1.3,
     genres: (vn.tags ?? [])
       .filter((tag: any) => tag.spoiler === 0 && !tag.lie && tag.rating >= 2)
       .sort((a: any, b: any) => b.rating - a.rating)

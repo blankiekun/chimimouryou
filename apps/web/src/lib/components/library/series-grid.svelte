@@ -32,7 +32,11 @@
         on:click={() => dispatch('showSeries', group.series)}
       >
         <span class="series-cover">
-          <BookCard imagePath={group.books[0].imagePath} title={group.books[0].title} />
+          <BookCard
+            imagePath={group.books[0].imagePath}
+            title={group.books[0].title}
+            explicit={group.books[0].explicitCover}
+          />
           <span class="series-count">{group.books.length}</span>
         </span>
         <span class="series-track" aria-hidden="true">

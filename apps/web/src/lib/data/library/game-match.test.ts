@@ -144,7 +144,13 @@ describe('matchServerGames', () => {
     );
     setRow(1, picked);
     setRow(2, {});
-    setRow(3, { ...picked, url: 'https://vndb.org/v3', developers: [], related: [] });
+    setRow(3, {
+      ...picked,
+      url: 'https://vndb.org/v3',
+      developers: [],
+      related: [],
+      explicit: false
+    });
     setRow(4, { ...picked, source: 'anilist', url: 'https://anilist.co/manga/4' });
     setRow(5, { ...picked, url: 'https://vndb.org/v5' });
 

@@ -23,7 +23,11 @@
         <span class="series-covers">
           {#each match.books.slice(0, 3) as book (book.id)}
             <span class="series-cover">
-              <BookCard imagePath={book.imagePath} title={book.title} />
+              <BookCard
+                imagePath={book.imagePath}
+                title={book.title}
+                explicit={book.explicitCover}
+              />
             </span>
           {/each}
         </span>
