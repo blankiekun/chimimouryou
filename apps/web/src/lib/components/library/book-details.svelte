@@ -7,12 +7,15 @@
   import ContinueReadingShelf from '$lib/components/library/continue-reading-shelf.svelte';
   import MokuroText from '$lib/components/manga/mokuro-text.svelte';
   import LocalMokuroText from '$lib/components/manga/local-mokuro-text.svelte';
+  import DetailsCharacters from '$lib/components/library/details-characters.svelte';
   import DetailsDifficulty from '$lib/components/library/details-difficulty.svelte';
   import DetailsMetadataSearch from '$lib/components/library/details-metadata-search.svelte';
+  import DetailsRoutes from '$lib/components/library/details-routes.svelte';
   import DetailsWords from '$lib/components/library/details-words.svelte';
   import type { MokuroText as MokuroFile } from '$lib/data/manga/mokuro';
   import { isFinished, isPartRead, percentLabel } from '$lib/data/library/library-filters';
   import { setTitleStatus, titleStatusLabels } from '$lib/data/library/title-status';
+  import { vndbVnId } from '$lib/data/library/vndb-characters';
   import { gameCopies } from '$lib/data/library/game-copies';
   import { orderSeries } from '$lib/data/library/library-sort';
   import { account$, hasPermission } from '$lib/data/account/account';
@@ -102,6 +105,7 @@
   $: ({ calibreBook, estimate, metadata, browserKanji, windowsGame, damaged } = details);
   $: kind = (book.vn ? 'vn' : book.manga ? 'manga' : 'book') as MetadataKind;
   $: coverHidden = !!book.explicitCover && $blurCovers$ && shownCover !== book.title;
+  $: vndbId = vndbVnId(book.vndbUrl);
   $: characters = book.characters || estimate?.characters || 0;
   $: remaining = isPartRead(book) ? characters * (1 - book.progress) : characters;
   $: canEdit = isCalibre && hasPermission($account$, 'series');
@@ -514,6 +518,17 @@
               </a>
             {/if}
           </p>
+        {/if}
+
+        {#if book.vn}
+          {#key book.title}
+            <DetailsRoutes title={book.title} vn={vndbId} />
+          {/key}
+        {/if}
+        {#if vndbId}
+          {#key vndbId}
+            <DetailsCharacters vn={vndbId} />
+          {/key}
         {/if}
 
         {#if seriesBooks.length > 1}
