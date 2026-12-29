@@ -44,6 +44,7 @@ import {
   isSignInUrl,
   startBrowserSignIn
 } from './oauth.js';
+import { analysisToolsHandler } from './analysis-tools.js';
 import { registerGames, startPage } from './games.js';
 import { handleJiten } from './jiten.js';
 import { registerMihon } from './mihon.js';
@@ -502,10 +503,12 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     try {
+      const handleTools = analysisToolsHandler();
       await serve(
         webDir,
         port,
-        (url, res, req) => handleSignInRedirect(url, res) || handleJiten(url, res, req)
+        (url, res, req) =>
+          handleSignInRedirect(url, res) || handleJiten(url, res, req) || handleTools(url, res, req)
       );
     } catch (error) {
       dialog.showErrorBox('chimimouryou', `Port ${port} on 127.0.0.1 is taken: ${error.message}`);
