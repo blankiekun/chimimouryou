@@ -311,7 +311,7 @@ class PairEndpointTest(unittest.TestCase):
         self.srv.server_close()
         self.tmp.cleanup()
 
-    def request(self, method, path, body=None, origin="https://chimireader.github.io"):
+    def request(self, method, path, body=None, origin="https://chimireader.blankie.moe"):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         conn.request(method, path, body=body, headers={"Origin": origin, "Content-Type": "application/json"})
         resp = conn.getresponse()

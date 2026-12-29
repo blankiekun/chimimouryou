@@ -6,7 +6,7 @@
 
 /**
  * The analysis bench's files (vitest.bench.config.js), fetched once into apps/web/.analysis-bench/
- * (gitignored): the analysis tools as Pages publishes them (scripts/analysis-tools/build.sh's output,
+ * (gitignored): the analysis tools as the site publishes them (scripts/analysis-tools/build.sh's output,
  * ~150 MB; ANALYSIS_TOOLS_DIR names a local build instead) and the Aozora Bunko books, public domain.
  * Runs in Node. Not part of upstream.
  */
@@ -16,7 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
-const published = 'https://chimireader.github.io/analysis-tools/';
+const published = 'https://chimireader.blankie.moe/analysis-tools/';
 
 export const benchDir = join(web, '.analysis-bench');
 export const toolsDir = process.env.ANALYSIS_TOOLS_DIR

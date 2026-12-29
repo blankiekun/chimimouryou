@@ -17,10 +17,11 @@ How you run chimimouryou decides who holds your data.
   highlights, settings and server account are stored on that server, by whoever runs it. The
   chimimouryou project never sees them. If someone else runs the server for you, ask them how
   they handle your data.
-- **The web version on GitHub Pages**: everything is stored in your browser (IndexedDB and local
+- **The web version** (chimireader.blankie.moe): everything is stored in your browser (IndexedDB and local
   storage). There is no chimimouryou server behind it. If you turn on Google Drive
-  sync, your data goes to your own Drive account, under Google's terms. GitHub serves the pages and may log requests under
-  [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+  sync, your data goes to your own Drive account, under Google's terms. The pages come
+  from the project's own web server through Cloudflare, which may log requests under
+  [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
 - **The desktop app**: the same as the web version, stored on your computer.
 
 Clearing your browser's site data (or uninstalling the desktop app) deletes what is stored

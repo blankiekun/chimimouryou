@@ -233,23 +233,8 @@ jobs:
           docker buildx imagetools create "${tags[@]}" "${digests[@]/#/$NAME@sha256:}"
           docker buildx imagetools inspect "${TAGS%%$'\n'*}"
 
-  # Publishes the tag on the standalone site (deploy/pages/pages.yml in PAGES_REPO). Needs the
-  # secret PAGES_DISPATCH_TOKEN: a fine-grained token for that repository only, Actions: read and write.
-  # Tags with a '-' (v1.2.3-rc1) are test releases: no site deploys, and the release is a prerelease.
-  pages:
-    needs: [ci, on-main]
-    if: ${{ !contains(github.ref_name, '-') }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Run the site's Pages workflow
-        env:
-          GH_TOKEN: ${{ secrets.PAGES_DISPATCH_TOKEN }}
-          PAGES_REPO: ${{ vars.PAGES_REPO || 'chimireader/chimireader.github.io' }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then echo "No PAGES_DISPATCH_TOKEN: skipping"; exit 0; fi
-          gh workflow run pages.yml -R "$PAGES_REPO" -f ref="$GITHUB_REF_NAME"
-
-  # Publishes the tag on the VPS site (vps-site.yml) once its secrets are set (deploy/vps/README.md).
+  # Publishes the tag on the standalone site (vps-site.yml) once its secrets are set (deploy/vps/README.md).
+  # Tags with a '-' (v1.2.3-rc1) are test releases: no site deploy, and the release is a prerelease.
   vps:
     needs: [ci, on-main]
     if: ${{ !contains(github.ref_name, '-') }}
@@ -269,7 +254,7 @@ jobs:
   # and Android packages. The desktop app (apps/desktop) with the standalone build inside, attached to the tag's GitHub
   # release with the latest*.yml files electron-updater reads. Unsigned. The Google Drive client comes
   # from this repository's secrets VITE_GDRIVE_CLIENT_ID and VITE_GDRIVE_CLIENT_SECRET (the same
-  # client as the Pages build); without them the app has no Drive sign-in.
+  # client as the site's build); without them the app has no Drive sign-in.
   desktop-inputs:
     needs: on-main
     runs-on: ubuntu-latest

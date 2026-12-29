@@ -92,10 +92,3 @@ big files. The social hub stays on Cloudflare Workers; no server data lives here
 - The Discord companion allows this origin from version 0.3.1 on (`DEFAULT_ORIGINS`); older add-ons
   need it in `extraOrigins`.
 - The social hub answers any origin (`Access-Control-Allow-Origin: *`), so it needs no change.
-
-## Moving readers from GitHub Pages
-
-Browser data (books, progress, settings, highlights) belongs to one origin: the new address starts
-empty. Before switching, readers should sync to Google Drive or a local folder and connect the same
-one at the new address, or export a backup in the library at `chimireader.github.io` (Export → Zip
-File) and use Import Backup at the new one. Both sites can run side by side.

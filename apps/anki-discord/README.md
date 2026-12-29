@@ -1,6 +1,6 @@
 # chimimouryou Discord companion (Anki add-on)
 
-Browsers can't talk to Discord, so chimimouryou (server build, GitHub Pages, desktop app) sends your
+Browsers can't talk to Discord, so chimimouryou (server build, web version, desktop app) sends your
 Discord status to this add-on. It runs inside Anki Desktop, listens on `127.0.0.1:41918` and passes
 the status to the Discord desktop client over Discord's local IPC. It needs Anki Desktop and Discord
 running on the same computer. Unless you pair it with the hub relay (below), nothing goes over the
@@ -28,7 +28,7 @@ Tools → Add-ons → chimimouryou Discord companion → Config (`config.json`, 
 
 - `port`: default `41918` (the desktop app uses 41917, AnkiConnect 8765).
 - `extraOrigins`: your own chimimouryou servers, e.g. `["https://books.example.net"]`.
-  `https://chimireader.github.io`, `https://chimireader.blankie.moe` and `http://127.0.0.1:41917` are always allowed.
+  `https://chimireader.blankie.moe` and `http://127.0.0.1:41917` are always allowed.
 - `hub`: the social hub used for pairing codes, default `https://chimi-hub.blankiekun.workers.dev`
   (`https://` only).
 
