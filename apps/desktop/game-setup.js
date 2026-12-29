@@ -19,7 +19,7 @@ import {
   symlinkSync,
   writeSync
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 /** A name every system takes: Windows refuses these characters and a dot or space at the end. */
 const safeName = (name) =>
@@ -68,9 +68,9 @@ const wineOwn =
 
 /**
  * The folders in a prefix's drive_c that hold an installed game: the topmost ones with a program
- * `isTool` doesn't rule out.
+ * `isTool` doesn't rule out, down to `levels` folders deep.
  */
-export function installedFolders(driveC, isTool) {
+export function installedFolders(driveC, isTool, levels = 5) {
   const found = [];
   const scan = (dir, depth) => {
     let entries;
@@ -87,9 +87,29 @@ export function installedFolders(driveC, isTool) {
       return;
     }
     for (const entry of entries)
-      if (depth < 5 && entry.isDirectory() && !(depth < 2 && wineOwn.test(entry.name)))
+      if (depth < levels && entry.isDirectory() && !(depth < 2 && wineOwn.test(entry.name)))
         scan(join(dir, entry.name), depth + 1);
   };
   scan(driveC, 0);
   return found;
+}
+
+/** Folders inside a game that hold its program, not its name */
+const programFolder = /^(bin|win(32|64)|x(86|64)|game|data|program)$/i;
+
+/**
+ * The games' folders under a picked one (a publisher's or series' folder between them is fine), or
+ * that folder itself when it is a game's.
+ * shortcut: three levels, read at once; walk in the background if deeper collections turn up.
+ */
+export function gameFolders(root, isTool) {
+  const hasGame = (dir) =>
+    readdirSync(dir, { withFileTypes: true }).some(
+      (entry) => entry.isFile() && /\.exe$/i.test(entry.name) && !isTool(entry.name)
+    );
+  if (hasGame(root)) return [root];
+  const found = installedFolders(root, isTool, 3).map((dir) =>
+    programFolder.test(basename(dir)) ? dirname(dir) : dir
+  );
+  return [...new Set(found)];
 }

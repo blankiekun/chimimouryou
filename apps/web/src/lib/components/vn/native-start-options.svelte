@@ -2,9 +2,11 @@
   /**
    * /hook's start options for a game played natively, while it isn't running (desktop app only):
    * Launch only (no built-in hook: lines come from the reader's own tool over the WebSocket), kept
-   * per game on this computer, and Attach to running game, picked by its index in main's list.
+   * per game on this computer, Attach to running game, picked by its index in main's list, and the
+   * game's own settings program (`configs`).
    */
   import { desktopGames } from '$lib/data/vn/native-games';
+  import { t$ } from '$lib/i18n';
 
   interface Props {
     folder: string;
@@ -18,6 +20,27 @@
   let windows = $state<{ title: string; exe: string }[]>();
   let listing = $state(false);
   let note = $state('');
+  let configs = $state<string[]>([]);
+  let opening = $state(false);
+
+  // Again once the game is linked (launchOnly is known then).
+  $effect(() => {
+    if (launchOnly !== undefined) games.configs(folder).then((found) => (configs = found));
+  });
+
+  async function openConfig(exe: string) {
+    opening = true;
+    note = $t$('vn.openingConfig');
+    try {
+      const result = await games.openConfig(folder, exe);
+
+      note = result.status === 'ok' ? '' : result.message;
+    } catch (error: any) {
+      note = error.message;
+    } finally {
+      opening = false;
+    }
+  }
 
   async function setLaunchOnly(box: HTMLInputElement) {
     note = '';
@@ -66,6 +89,16 @@
     <button type="button" class="app-button app-button-quiet" disabled={listing} onclick={list}>
       {listing ? 'Listing programs…' : 'Attach to running game…'}
     </button>
+    {#each configs as exe (exe)}
+      <button
+        type="button"
+        class="app-button app-button-quiet"
+        disabled={opening}
+        onclick={() => openConfig(exe)}
+      >
+        {$t$('vn.openConfig', { program: exe })}
+      </button>
+    {/each}
   </div>
   {#if launchOnly}
     <p class="so-note">

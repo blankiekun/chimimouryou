@@ -92,7 +92,8 @@ root install stays light for the web app and its Docker image; `fetch` downloads
   (`game-setup.js`): the page names files inside that download only. A game not linked here, or whose folder or
   program is gone, gets the folder picker again (Cancel keeps the old entry); the page shows the
   folder's programs (`listPrograms`: the record's program first, setup tools last) and links the one
-  picked by its index. Settings → Desktop games lists the entries (Change folder, Forget) and Wine's
+  picked by its index. A whole folder of games is scanned the same way (`games-scan`: main's dialog,
+  each game found is a pick). Settings → Desktop games lists the entries (Change folder, Forget) and Wine's
   status. One game at a time: `chimihook.exe <game>` (`native/chimihook.c`, GPL-3.0-or-later) loads
   LunaHost64.dll, starts the game, injects LunaHook (32-bit games through `inject32.exe`) and prints
   JSON lines; main forwards `text`/`thread`/`inject`/`error`/`exit` to the page that started it

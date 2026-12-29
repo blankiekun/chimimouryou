@@ -49,6 +49,7 @@ import {
   zipVnFolder,
   type VnUpload
 } from '$lib/data/vn/vn-upload';
+import { isVn, vnInfo } from '$lib/data/vn/vn';
 import { desktopGames } from '$lib/data/vn/native-games';
 import { pickedGame } from '$lib/data/vn/windows-install';
 import { formatList, formatOf } from '$lib/functions/file-loaders/formats';
@@ -86,7 +87,7 @@ export async function onFilesChange(page: ImportPage, fileList: FileList | File[
   // The desktop app plays games from where they are installed, which only its own dialog can tell.
   if (windowsGame) {
     page.resetProgress();
-    if (desktopGames()) openInstalledGame();
+    if (desktopGames()) openInstalledGame(undefined, page.bookCards());
     else openWindowsGame(undefined, windowsGame);
     return;
   }
@@ -221,13 +222,14 @@ export function openWindowsGame(
 
 /**
  * Import → Installed game (desktop app): a game installed here, played natively.
- * `title`: the server game it is, so both are one entry.
+ * `title`: the server game it is, so both are one entry. `cards`: the library, to scan a folder
+ * of games against.
  */
-export function openInstalledGame(title?: string) {
+export function openInstalledGame(title?: string, cards?: BookCardProps[]) {
   dialogManager.dialogs$.next([
     {
       component: NativeGameDialog as any,
-      props: { save: saveWindowsGame, title, refresh: refreshLibrary },
+      props: { save: saveWindowsGame, title, cards, refresh: refreshLibrary },
       disableCloseOnClick: true
     }
   ]);
@@ -240,24 +242,36 @@ const refreshLibrary = () =>
 /**
  * A Windows game is only ever in this browser: under a cloud or Calibre source it is kept on
  * this device like a visual novel kept off the cloud (BaseStorageHandler.keepOnDevice).
+ * Refuses a title another book or visual novel has: saving would replace that one.
  */
-async function saveWindowsGame(book: LoadData) {
+async function saveWindowsGame(...books: LoadData[]) {
+  if (!books.length) return;
+
   const handler = getStorageHandler(window, storageSource$.getValue(), '');
 
-  if (handler instanceof GDriveStorageHandler || handler instanceof ServerStorageHandler) {
-    await handler.keepOnDevice(book);
-  } else {
-    await getStorageHandler(
-      window,
-      StorageKey.BROWSER,
-      undefined,
-      true,
-      cacheStorageData$.getValue(),
-      replicationSaveBehavior$.getValue()
-    ).saveBook(book, false, false);
+  for (const { title } of books) {
+    const stored = await database.getDataByTitle(title);
+
+    if (stored?.elementHtml && !(isVn(stored) && vnInfo(stored).engine === 'vnbox')) {
+      throw new Error(`“${title}” is already another title in your library: change the name.`);
+    }
+  }
+  for (const book of books) {
+    if (handler instanceof GDriveStorageHandler || handler instanceof ServerStorageHandler) {
+      await handler.keepOnDevice(book);
+    } else {
+      await getStorageHandler(
+        window,
+        StorageKey.BROWSER,
+        undefined,
+        true,
+        cacheStorageData$.getValue(),
+        replicationSaveBehavior$.getValue()
+      ).saveBook(book, false, false);
+    }
   }
 
-  addImportsToHome([book.title]);
+  addImportsToHome(books.map((book) => book.title));
   database.dataListChanged$.next(handler);
 }
 

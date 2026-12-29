@@ -63,7 +63,7 @@
   import SeriesDialog from '$lib/components/library/series-dialog.svelte';
   import BookExportDialog from '$lib/components/book-export/book-export-dialog.svelte';
   import ConfirmDialog from '$lib/components/confirm-dialog.svelte';
-  import { desktopGames } from '$lib/data/vn/native-games';
+  import { desktopGames, missingGames$, refreshMissingGames } from '$lib/data/vn/native-games';
   import { deleteWindowsGame, windowsGameFolder } from '$lib/data/vn/windows-game';
   import ExternalReadDialog from '$lib/components/external-read-dialog.svelte';
   import LogReportDialog from '$lib/components/log-report-dialog.svelte';
@@ -151,10 +151,14 @@
     database.bookmarks$,
     booklistSortOptions$,
     knownCoverage$,
-    titleStatus$
+    titleStatus$,
+    missingGames$
   ]).pipe(
-    map(([cards, bookmarks, , coverage, statuses]) => {
-      let dataList = cards.map((card: BookCardProps) => withStatus(card, statuses));
+    map(([cards, bookmarks, , coverage, statuses, missing]) => {
+      let dataList = cards.map((card: BookCardProps) => ({
+        ...withStatus(card, statuses),
+        ...(missing.has(card.title) && { folderMissing: true })
+      }));
       const sortProp = $booklistSortOptions$[$storageSource$];
 
       if (sortProp.property === 'coverage') {
@@ -421,6 +425,10 @@
   }
 
   onMount(() => watchReturn(listOnReturn));
+  onMount(() => {
+    refreshMissingGames();
+    return watchReturn(refreshMissingGames);
+  });
 
   function retryLibrary() {
     if ($libraryOffline$) {
@@ -1220,7 +1228,7 @@
       on:importBackup={(ev) => onImportBackup(ev.detail)}
       windowsGames
       on:windowsGame={() => openWindowsGame()}
-      on:installedGame={() => openInstalledGame()}
+      on:installedGame={() => openInstalledGame(undefined, $bookCards$)}
     />
   </AppHeader>
 

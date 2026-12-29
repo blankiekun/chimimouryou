@@ -12,6 +12,8 @@
   import { readHandle, windowsGameBook, windowsGameFolder } from '$lib/data/vn/windows-game';
   import { uploadServerGame } from '$lib/data/vn/server-games';
   import { formatBytes } from '$lib/data/vn/vn-upload';
+  import ScanGamesDialog from '$lib/components/vn/scan-games-dialog.svelte';
+  import type { BookCardProps } from '$lib/components/book-card/book-card-props';
   import KeepOnServer from '$lib/components/vn/keep-on-server.svelte';
   import { t$ } from '$lib/i18n';
   import { onDestroy } from 'svelte';
@@ -25,14 +27,16 @@
     /** The saved install folder that isn't there any more */
     gone?: string;
     /** Add mode: saves the new record (the library's saveWindowsGame) */
-    save?: (book: LoadData) => Promise<void>;
+    save?: (...books: LoadData[]) => Promise<void>;
+    /** Add mode: the library, to scan a folder of games against */
+    cards?: BookCardProps[];
     /** Lists the library again: the game's files went to the server */
     refresh?: () => void;
     /** Called once linked (and saved) */
     done?: () => void;
   }
 
-  let { title = '', folder, exe = '', gone, save, refresh, done }: Props = $props();
+  let { title = '', folder, exe = '', gone, save, cards, refresh, done }: Props = $props();
 
   const adding = $derived(!folder);
   let picked = $state<Extract<PickResult, { status: 'picked' }>>();
@@ -167,6 +171,22 @@
       </button>
       {#if picked}
         <span class="ng-path">{picked.dir}</span>
+      {:else if adding && !title && save && cards}
+        <button
+          type="button"
+          class="app-button app-button-quiet"
+          disabled={busy}
+          onclick={() =>
+            dialogManager.dialogs$.next([
+              {
+                component: ScanGamesDialog as any,
+                props: { cards, save },
+                disableCloseOnClick: true
+              }
+            ])}
+        >
+          {$t$('vn.scan')}
+        </button>
       {/if}
     </div>
   </div>

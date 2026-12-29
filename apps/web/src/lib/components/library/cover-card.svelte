@@ -57,7 +57,9 @@
   >
     <span class="cover-card-cover">
       <slot name="cover"><BookCard imagePath={book.imagePath} title={book.title} /></slot>
-      {#if badge}
+      {#if book.folderMissing}
+        <span class="cover-card-finished cover-card-missing">{$t$('book.folderMissing')}</span>
+      {:else if badge}
         <span class="cover-card-finished">{$t$(titleStatusLabels[badge])}</span>
       {/if}
       <slot name="badge" />
@@ -148,6 +150,11 @@
     font-size: var(--type-label);
     font-weight: 700;
     line-height: 1.3;
+  }
+
+  .cover-card-missing {
+    background: var(--font-color);
+    color: var(--surface-strong-color);
   }
 
   .cover-card-track {

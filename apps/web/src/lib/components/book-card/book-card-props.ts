@@ -22,6 +22,8 @@ export interface BookCardProps {
   progress: number;
   /** Set by hand, over what the progress says (title-status.ts) */
   status?: TitleStatus;
+  /** Desktop app: linked on this computer, but its folder is gone (native-games.ts) */
+  folderMissing?: boolean;
   lastBookmarkModified: number;
   isPlaceholder: boolean;
   authors?: string;

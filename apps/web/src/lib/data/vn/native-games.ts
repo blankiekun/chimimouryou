@@ -13,6 +13,7 @@
  */
 
 import { logger } from '$lib/data/logger';
+import { BehaviorSubject } from 'rxjs';
 // Types only: settings-sections imports this file, and the save code opens IndexedDB on load.
 import type { VnSaves } from './vn';
 import type { VnSaveSync } from './vn-save-store';
@@ -69,6 +70,27 @@ export type PickResult =
       match: number;
       nameDiffers: boolean;
     };
+
+/** A game found in a folder of games; its `id` is a pick for `link` */
+export interface ScannedGame {
+  id: string;
+  /** Relative to the picked folder */
+  path: string;
+  name: string;
+  programs: string[];
+  /** The likeliest of them */
+  program: number;
+  /** The title of the linked game it is */
+  linked?: string;
+  /** The title of the linked game that was elsewhere and is gone from there */
+  moved?: string;
+}
+
+export type ScanResult =
+  | { status: 'cancelled' }
+  | { status: 'error'; message: string }
+  /** `installed`: the titles of the linked games whose program is in place */
+  | { status: 'scanned'; dir: string; games: ScannedGame[]; installed: string[] };
 
 export interface NativeGameEntry {
   folder: string;
@@ -138,6 +160,16 @@ export interface DesktopGames {
     gone?: string;
     installed?: string;
   }): Promise<PickResult>;
+  /** Finds the games in a folder the user picks */
+  scan(): Promise<ScanResult>;
+  /** The titles of the linked games whose program isn't where it was */
+  missing(): Promise<string[]>;
+  /** A linked game's own settings programs, as paths in its folder, and opening one */
+  configs(folder: string): Promise<string[]>;
+  openConfig(
+    folder: string,
+    exe: string
+  ): Promise<{ status: 'ok' } | { status: 'error'; message: string }>;
   /**
    * Picks where a server game's files go (server-games.ts downloadServerGame): `discs`: the app
    * puts its disc folders into the game's CD-ROM drive. Undefined when cancelled
@@ -254,6 +286,15 @@ export interface NativeHotkeys {
 /** The desktop app's games API, undefined everywhere else (web, Android, server builds). */
 export function desktopGames(): DesktopGames | undefined {
   return (globalThis as { chimiDesktop?: { games?: DesktopGames } }).chimiDesktop?.games;
+}
+
+/** Titles of games linked on this computer whose folder is gone, marked in the library (/manage) */
+export const missingGames$ = new BehaviorSubject<ReadonlySet<string>>(new Set());
+
+export async function refreshMissingGames() {
+  const titles = await desktopGames()?.missing();
+
+  if (titles) missingGames$.next(new Set(titles));
 }
 
 /** The game overlay's text box area: fractions of the game window. */
