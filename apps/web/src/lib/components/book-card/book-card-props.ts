@@ -10,6 +10,8 @@ export interface BookCardProps {
   title: string;
   /** Shown instead of the title (the identity) when details from VNDB name it */
   displayTitle?: string;
+  /** What the saved details also call it, and a game's developers: searched, not shown */
+  names?: string[];
   /** A visual novel's VNDB page: cards with the same one are copies of one game */
   vndbUrl?: string;
   characters: number;

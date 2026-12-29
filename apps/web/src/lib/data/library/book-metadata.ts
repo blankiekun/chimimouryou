@@ -42,6 +42,8 @@ export interface BookMetadata {
   /** The source's romaji and English titles (Discord's {titleRomaji}, {titleEnglish}) */
   titleRomaji?: string;
   titleEnglish?: string;
+  /** VNDB's; missing on details saved before they were asked for (game-match.ts adds them) */
+  developers?: { name: string; original?: string }[];
   modified: number;
 }
 
@@ -100,6 +102,15 @@ export function parseBookMetadata(data: unknown): BookMetadataMap {
       score: typeof entry.score === 'number' ? entry.score : null,
       ...(text(entry.titleRomaji, 300) && { titleRomaji: text(entry.titleRomaji, 300) }),
       ...(text(entry.titleEnglish, 300) && { titleEnglish: text(entry.titleEnglish, 300) }),
+      ...(Array.isArray(entry.developers) && {
+        developers: entry.developers
+          .slice(0, 10)
+          .map((developer: any) => ({
+            name: text(developer?.name, 200),
+            original: text(developer?.original, 200)
+          }))
+          .filter(({ name }: { name: string }) => name)
+      }),
       modified: entry.modified
     };
   });
@@ -230,15 +241,27 @@ export async function saveBookMetadata(
 
 export function applyMetadata(card: BookCardProps, map: BookMetadataMap) {
   const entry = map[card.title];
-  // Only VNDB's: AniList and Jiten name a whole series, not this volume.
-  const displayTitle = entry?.source === 'vndb' ? entry.title : '';
 
-  if (!entry?.cover && !displayTitle) {
+  if (!entry) {
     return card;
   }
 
+  // Only VNDB's: AniList and Jiten name a whole series, not this volume.
+  const displayTitle = entry.source === 'vndb' ? entry.title : '';
+  const developers = entry.developers ?? [];
+  const names = [
+    entry.title,
+    entry.titleRomaji,
+    entry.titleEnglish,
+    ...developers.flatMap(({ name, original }) => [name, original])
+  ].filter((name): name is string => !!name);
+
   return {
     ...card,
+    names,
+    ...(!card.authors && developers.length
+      ? { authors: developers.map(({ name }) => name).join(', ') }
+      : {}),
     ...(entry.cover ? { imagePath: entry.cover } : {}),
     ...(displayTitle ? { displayTitle } : {}),
     ...(card.vn && entry.source === 'vndb' ? { vndbUrl: entry.url } : {})
@@ -379,7 +402,7 @@ async function vndbVns(filters: unknown[], sort = 'id'): Promise<MetadataCandida
   const { results } = await postJson('https://api.vndb.org/kana/vn', {
     filters,
     fields:
-      'title,alttitle,titles.title,titles.lang,titles.latin,titles.official,titles.main,aliases,description,image.url,released,rating,tags.name,tags.rating,tags.spoiler',
+      'title,alttitle,titles.title,titles.lang,titles.latin,titles.official,titles.main,aliases,description,image.url,released,rating,developers.name,developers.original,tags.name,tags.rating,tags.spoiler,tags.lie',
     sort,
     results: 8
   });
@@ -398,12 +421,16 @@ async function vndbVns(filters: unknown[], sort = 'id'): Promise<MetadataCandida
     description: cleanDescription(vn.description || ''),
     cover: vn.image?.url || '',
     genres: (vn.tags ?? [])
-      .filter((tag: any) => tag.spoiler === 0 && tag.rating >= 2)
+      .filter((tag: any) => tag.spoiler === 0 && !tag.lie && tag.rating >= 2)
       .sort((a: any, b: any) => b.rating - a.rating)
       .slice(0, 8)
       .map((tag: any) => tag.name),
     released: vn.released && vn.released !== 'TBA' ? vn.released : '',
-    score: vn.rating === null || vn.rating === undefined ? null : Math.round(vn.rating)
+    score: vn.rating === null || vn.rating === undefined ? null : Math.round(vn.rating),
+    developers: (vn.developers ?? []).map(({ name, original }: any) => ({
+      name,
+      ...(original && { original })
+    }))
   }));
 }
 

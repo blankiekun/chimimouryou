@@ -15,7 +15,8 @@ import {
   parseBookMetadata,
   vndbAltTitles,
   parseJitenDecks,
-  saveBookMetadata
+  saveBookMetadata,
+  searchMetadata
 } from './book-metadata';
 import type { BookCardProps } from '$lib/components/book-card/book-card-props';
 
@@ -73,7 +74,8 @@ describe('applyMetadata', () => {
 
     expect(applyMetadata(card, map).imagePath).toBe(entry.cover);
     expect(applyMetadata(card, map).displayTitle).toBeUndefined();
-    expect(applyMetadata(card, { a: { ...map.a, cover: '' } })).toBe(card);
+    expect(applyMetadata(card, { a: { ...map.a, cover: '' } }).imagePath).toBe('own.jpg');
+    expect(applyMetadata(card, {})).toBe(card);
   });
 
   it("shows VNDB's title", () => {
@@ -82,7 +84,35 @@ describe('applyMetadata', () => {
       game_folder: { ...entry, source: 'vndb', url: 'https://vndb.org/v1', cover: '' }
     });
 
-    expect(applyMetadata(card, map)).toEqual({ ...card, displayTitle: 'タイトル' });
+    expect(applyMetadata(card, map)).toMatchObject({ ...card, displayTitle: 'タイトル' });
+  });
+});
+
+describe('searchMetadata', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // Bug: tags VNDB's readers voted false were listed as the game's.
+  it("leaves out VNDB's false and spoiler tags", async () => {
+    const tag = { rating: 2.5, spoiler: 0, lie: false };
+
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      expect(JSON.parse(String(init.body)).fields).toContain('tags.lie');
+      return Response.json({
+        results: [
+          {
+            id: 'v1',
+            title: 'Game',
+            tags: [
+              { ...tag, name: 'True' },
+              { ...tag, name: 'False', lie: true },
+              { ...tag, name: 'Twist', spoiler: 2 }
+            ]
+          }
+        ]
+      });
+    });
+
+    expect((await searchMetadata('vn', 'Game'))[0].genres).toEqual(['True']);
   });
 });
 

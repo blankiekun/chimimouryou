@@ -7,11 +7,20 @@
 // Ways it fails: a version read as a VNDB id, a title lost with its [brand] or (format), a match on
 // a name that only looks alike (which would put another game's cover on it for everyone), a guess
 // (a version or "1" left out) that takes a sequel; one game's copies as as many cards, or a copy
-// someone started, or another game, hidden.
+// someone started, or another game, hidden. Filling in what older details lack: a reader's pick
+// (its cover, its title) changed, removed details brought back, AniList's or complete ones asked
+// about, or the same game asked about at every library load.
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
-import { gameGuesses, gameQueries, pickMatch, vndbId } from '$lib/data/library/game-match';
-import type { MetadataCandidate } from '$lib/data/library/book-metadata';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  gameGuesses,
+  gameQueries,
+  matchServerGames,
+  pickMatch,
+  vndbId
+} from '$lib/data/library/game-match';
+import { fakeApi } from '$lib/data/test-utils/fake-api';
+import { loadBookMetadata, type MetadataCandidate } from '$lib/data/library/book-metadata';
 import type { BookCardProps } from '$lib/components/book-card/book-card-props';
 import { gameCopies, mergeCopies } from '$lib/data/library/game-copies';
 
@@ -114,5 +123,77 @@ describe('pickMatch', () => {
     ).toBeUndefined();
     // Goes on without one: another game
     expect(pickMatch('ジュエリー・ハーツ', [jewelry, other])).toBeUndefined();
+  });
+});
+
+describe('matchServerGames', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('fills in the developers and titles of details saved without them, once', async () => {
+    const api = fakeApi();
+    const asked: string[] = [];
+    const picked = { source: 'vndb', url: 'https://vndb.org/v1', title: 'Mine', cover: '' };
+    const setRow = (book: number, data: object) =>
+      api.setRow('metadata', { book, modified: 1, data });
+
+    ['Old', 'Removed', 'Complete', 'Elsewhere', 'Gone'].forEach((title, index) =>
+      api.addBook({ id: index + 1, calibreId: -index - 1, title, format: 'GAME', vn: true })
+    );
+    setRow(1, picked);
+    setRow(2, {});
+    setRow(3, { ...picked, url: 'https://vndb.org/v3', developers: [] });
+    setRow(4, { ...picked, source: 'anilist', url: 'https://anilist.co/manga/4' });
+    setRow(5, { ...picked, url: 'https://vndb.org/v5' });
+
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (!String(url).startsWith('https://api.vndb.org/')) return api.fetch(url, init);
+
+      const [, , id] = JSON.parse(String(init!.body)).filters;
+
+      asked.push(id);
+      return Response.json({
+        results:
+          id === 'v1'
+            ? [
+                {
+                  id,
+                  title: 'Romaji',
+                  alttitle: '題',
+                  image: { url: 'https://t.vndb.org/cv/1.jpg' },
+                  developers: [{ name: 'Key', original: null }]
+                }
+              ]
+            : []
+      });
+    });
+    // The library lists the saved details first.
+    await loadBookMetadata(true);
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+
+    const run = async () => {
+      let running = true;
+      const matched = matchServerGames().finally(() => (running = false));
+
+      while (running) await vi.advanceTimersByTimeAsync(2000);
+      return matched;
+    };
+
+    expect(await run()).toBe(true);
+    expect(asked.sort()).toEqual(['v1', 'v5']);
+
+    const rows = api.rowsOf('metadata');
+
+    expect(rows[0].data).toMatchObject({
+      ...picked,
+      titleRomaji: 'Romaji',
+      developers: [{ name: 'Key' }]
+    });
+    expect(rows.slice(1).every((row) => row.modified === 1)).toBe(true);
+
+    expect(await run()).toBe(false);
+    expect(asked).toEqual(['v1', 'v5']);
   });
 });
