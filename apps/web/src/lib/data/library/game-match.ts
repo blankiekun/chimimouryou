@@ -13,6 +13,7 @@
 
 import { matchKey } from '$lib/data/discord/discord-covers';
 import {
+  hasNoDetails,
   saveBookMetadata,
   searchMetadata,
   vndbEntry,
@@ -186,7 +187,10 @@ export async function matchServerGames() {
       const id = saved?.url?.match(/^https:\/\/vndb\.org\/(v\d+)$/)?.[1];
 
       // Removed details are a row too (`{}`): nobody wants them back.
-      if (row && (!id || (saved?.developers && saved.related && saved.explicit !== undefined)))
+      if (
+        !hasNoDetails(row?.data) &&
+        (!id || (saved?.developers && saved.related && saved.explicit !== undefined))
+      )
         continue;
 
       const match = id ? await paced(() => vndbEntry(id)) : await findMatch(book);

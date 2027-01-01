@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    faBookmark,
     faBookOpen,
     faCalendarXmark,
     faChartLine,
@@ -34,6 +35,7 @@
     ontogglehome: () => void;
     onread: () => void;
     onmakeseries: () => void;
+    onshelves: () => void;
     /** undefined: Automatic */
     onstatus: (status?: TitleStatus) => void;
     onclearprogress: () => void;
@@ -54,6 +56,7 @@
     ontogglehome,
     onread,
     onmakeseries,
+    onshelves,
     onstatus,
     onclearprogress,
     onexport,
@@ -121,6 +124,16 @@
         <span class="library-toolbar-label">{$t$('library.makeSeries')}</span>
       </button>
     {/if}
+    <button
+      type="button"
+      class="library-toolbar-button"
+      title={$t$('library.shelvesHint')}
+      disabled={!count}
+      onclick={onshelves}
+    >
+      <Fa icon={faBookmark} />
+      <span class="library-toolbar-label">{$t$('library.shelves')}</span>
+    </button>
     <select
       class="app-input library-select-status"
       aria-label={$t$('book.status')}

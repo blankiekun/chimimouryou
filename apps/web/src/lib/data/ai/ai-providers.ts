@@ -52,6 +52,12 @@ export interface AiProvider {
   models?: string[];
   /** Model per feature when none is chosen; empty: the first listed model */
   defaultModels?: { ask?: string; recap?: string; voice?: string };
+  /**
+   * Its endpoint for decision models: small ones that answer yes/no questions about a text with a
+   * probability and write nothing (tagging.ts). `model`: the one tagging uses unless another is
+   * chosen; missing: whatever the server runs.
+   */
+  decisions?: { path: string; model?: string };
   /** Shown first under "Suggested" in the model picker */
   suggested?: string[];
   /** Where to create a key */
@@ -84,6 +90,8 @@ export const aiProviders: AiProvider[] = [
     // Each model's own list comes with the model list (supported_parameters).
     params: everything,
     defaultModels: { ask: '~google/gemini-flash-latest', recap: '~deepseek/deepseek-flash-latest' },
+    // Reads about a million tokens: a long novel in one request.
+    decisions: { path: 'decisions', model: 'openai/gpt-6-luna-decisions' },
     suggested: ['~google/gemini-flash-latest', '~deepseek/deepseek-flash-latest'],
     keyUrl: 'https://openrouter.ai/settings/keys'
   },
@@ -171,6 +179,7 @@ export const aiProviders: AiProvider[] = [
     needsKey: true,
     params: [...common, 'reasoning'],
     defaultModels: { ask: 'gpt-5-mini', recap: 'gpt-5-nano' },
+    decisions: { path: 'decisions', model: 'gpt-6-luna' },
     keyUrl: 'https://platform.openai.com/api-keys'
   },
   {
@@ -283,7 +292,8 @@ export const aiProviders: AiProvider[] = [
     baseUrl: 'http://localhost:8080/v1',
     auth: 'bearer',
     needsKey: false,
-    params: local
+    params: local,
+    decisions: { path: 'systemone' }
   },
   {
     id: 'koboldcpp',

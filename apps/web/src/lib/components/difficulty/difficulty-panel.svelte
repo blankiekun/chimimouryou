@@ -15,6 +15,9 @@
   /** Admin panel layout: the tool section's text style, term dictionaries as a ruled table, one button row */
   export let admin = false;
 
+  /** Admin layout: Run estimates only these; missing: every book */
+  export let onlyIds: number[] | undefined = undefined;
+
   interface Status {
     job: {
       type: 'compute';
@@ -192,14 +195,16 @@
       <div class="flex flex-col gap-2">
         {#if $account$?.admin}
           <p class:tool-text={admin}>
-            {#each dictionaryParts as part}{#if part === '{file}'}<strong
-                  >jiten_freq_global.zip</strong
-                >{:else if part === '{link}'}<a
+            {#each dictionaryParts as part}{#if part === '{file}'}<strong>
+                  jiten_freq_global.zip
+                </strong>{:else if part === '{link}'}<a
                   class="underline"
                   href="https://jiten.moe/frequency-dictionaries"
                   target="_blank"
-                  rel="noreferrer">jiten.moe/frequency-dictionaries</a
-                >{:else}{part}{/if}{/each}
+                  rel="noreferrer"
+                >
+                  jiten.moe/frequency-dictionaries
+                </a>{:else}{part}{/if}{/each}
           </p>
           <label class="{buttonClasses} flex cursor-pointer items-center gap-2 self-start">
             {#if importing}<Fa icon={faSpinner} spin />{/if}
@@ -277,9 +282,9 @@
         {/if}
         <button
           class="app-button app-button-primary"
-          title={$t$('library.runHint')}
-          disabled={running || !status.dictionary}
-          on:click={() => post('compute', { all: true })}
+          title={onlyIds ? undefined : $t$('library.runHint')}
+          disabled={running || !status.dictionary || onlyIds?.length === 0}
+          on:click={() => post('compute', onlyIds ? { ids: onlyIds } : { all: true })}
         >
           {$t$('library.run')}
         </button>

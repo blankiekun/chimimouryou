@@ -320,6 +320,13 @@ export async function analyseStoredBooks() {
   return analyseInBackground(await storedTitles());
 }
 
+/** The library tools' Estimate (of `titles`, else all): also the books given up since the start. */
+export async function estimateStoredBooks(titles?: string[]) {
+  skipped.clear();
+
+  return analyseInBackground(titles ?? (await storedTitles()));
+}
+
 /**
  * The stored books (of `titles`, else all) the furigana tools would make a readings file for and
  * that aren't queued yet: Generate readings queues them with analyseInBackground.

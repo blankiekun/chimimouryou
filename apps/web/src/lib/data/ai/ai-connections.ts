@@ -171,7 +171,11 @@ const parentFeature: Partial<Record<AiFeature, AiFeature>> = { lore: 'recap', re
 export function defaultModel(provider: AiProvider, feature: AiFeature, connectionId: string) {
   const defaults = provider.defaultModels ?? {};
   const own =
-    feature === 'voice' ? defaults.voice : defaults[feature === 'lore' ? 'recap' : feature];
+    feature === 'voice'
+      ? defaults.voice
+      : feature === 'tags'
+        ? provider.decisions?.model || defaults.recap
+        : defaults[feature === 'lore' ? 'recap' : feature];
 
   return (
     own ||
@@ -232,7 +236,10 @@ export const aiFeatureState$ = combineLatest([
   map(
     () =>
       Object.fromEntries(
-        (['ask', 'recap', 'lore', 'voice'] as AiFeature[]).map((f) => [f, resolveFeature(f)])
+        (['ask', 'recap', 'lore', 'tags', 'voice'] as AiFeature[]).map((f) => [
+          f,
+          resolveFeature(f)
+        ])
       ) as Record<AiFeature, ResolvedFeature>
   )
 );

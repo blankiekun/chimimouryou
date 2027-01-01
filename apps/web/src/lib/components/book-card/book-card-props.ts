@@ -36,6 +36,8 @@ export interface BookCardProps {
   seriesIndex?: number | null;
   seriesInferred?: boolean;
   tags?: string[];
+  /** The reader's own shelves it is on (shelves.ts) */
+  shelves?: string[];
   rating?: number | null;
   /** The estimate's 1-10 level (`levelOf` in difficulty-core.ts) */
   difficulty?: number;

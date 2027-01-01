@@ -22,6 +22,7 @@
     { id: 'ask', label: 'ai.featureAsk' },
     { id: 'recap', label: 'ai.featureRecap', inherit: 'ai.sameAsAsk' },
     { id: 'lore', label: 'ai.featureLore', inherit: 'ai.sameAsRecap' },
+    { id: 'tags', label: 'ai.featureTags' },
     { id: 'voice', label: 'ai.featureVoice' }
   ];
 
@@ -93,9 +94,9 @@
           </td>
           <td class="col-model">
             {#if r.inherited || !r.connection || !r.provider}
-              <span class="app-input inherited" aria-disabled="true"
-                >{modelShortName(r.model) || '—'}</span
-              >
+              <span class="app-input inherited" aria-disabled="true">
+                {modelShortName(r.model) || '—'}
+              </span>
             {:else}
               <AiModelPicker
                 connection={r.connection}
@@ -116,8 +117,9 @@
                 class="app-button app-button-quiet"
                 aria-expanded={advanced === row.id}
                 on:click={() => (advanced = advanced === row.id ? '' : row.id)}
-                >{$t$(advanced === row.id ? 'ai.close' : 'ai.advanced')}</button
               >
+                {$t$(advanced === row.id ? 'ai.close' : 'ai.advanced')}
+              </button>
             {/if}
           </td>
         {/if}

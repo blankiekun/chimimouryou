@@ -130,8 +130,32 @@ export function parseBookMetadata(data: unknown): BookMetadataMap {
 export const recordMetadata = (entry: unknown): BookMetadata | undefined =>
   parseBookMetadata({ entry }).entry;
 
-/** The mirror's metadata rows by title, as `{...data, modified}`; `{}` (removed) left out. */
-async function fetchBookMetadata(refresh = true) {
+/** A title's saved details as stored: an entry's fields and the tags; neither (`{}`): removed. */
+export type DetailsRow = Record<string, unknown> & { modified: number };
+
+/** Nothing saved yet, or only tags: details someone removed are a row too, and stay removed. */
+export const hasNoDetails = (row?: Record<string, unknown>) =>
+  !row || ('tags' in row && !('source' in row));
+
+/** The tags a decision model gave (library-tools.ts), by title; [] when none fitted or cleared. */
+export function parseBookTags(rows: Record<string, DetailsRow>) {
+  return Object.fromEntries(
+    Object.entries(rows).flatMap(([title, { tags }]) =>
+      Array.isArray(tags)
+        ? [[title, tags.filter((tag): tag is string => typeof tag === 'string').slice(0, 50)]]
+        : []
+    )
+  ) as Record<string, string[]>;
+}
+
+export function applyTags(card: BookCardProps, tags: Record<string, string[]>) {
+  return Object.hasOwn(tags, card.title) && tags[card.title].length
+    ? { ...card, tags: [...new Set([...(card.tags ?? []), ...tags[card.title]])] }
+    : card;
+}
+
+/** The mirror's metadata rows by title, as `{...data, modified}`. */
+export async function sharedDetails(refresh = true): Promise<Record<string, DetailsRow>> {
   if (serverless) return {};
 
   await apiVersion();
@@ -152,13 +176,32 @@ async function fetchBookMetadata(refresh = true) {
       .map((row) => [titles.get(row.book), row] as const)
   ];
 
-  return parseBookMetadata(
-    Object.fromEntries(
-      rows
-        .filter(([, row]) => Object.keys(row.data || {}).length)
-        .map(([title, row]) => [title, { ...row.data, modified: row.modified }])
-    )
+  return Object.fromEntries(
+    rows.map(([title, row]) => [title, { ...row.data, modified: row.modified }])
   );
+}
+
+const fetchBookMetadata = async () => parseBookMetadata(await sharedDetails());
+
+export const loadBookTags = async () => parseBookTags(await sharedDetails(false));
+
+/** Sets a catalog book's tags for everyone, its details kept. */
+export async function saveBookTags(title: string, tags: string[]) {
+  const id = (await loadCalibreCatalog()).find((book) => book.title === title)?.bookId;
+
+  if (id === undefined) return;
+
+  const row = (await syncMirror(false)).metadata.find((found) => found.book === id);
+
+  await putRow(`metadata/${id}`, { modified: Date.now(), data: { ...row?.data, tags } });
+  await syncMirror(true);
+}
+
+/** What is kept of a picked search result. */
+export function savedFields(entry: MetadataCandidate) {
+  const { names: _names, characters: _characters, ...saved } = entry;
+
+  return saved;
 }
 
 /** Fetched once per session; `refresh` refetches. Failures are not cached. */
@@ -188,13 +231,7 @@ export async function saveBookMetadata(
 ) {
   const id = (await loadCalibreCatalog()).find((book) => book.title === title)?.bookId;
   const modified = Date.now();
-  let data = {};
-
-  if (entry) {
-    const { names: _names, characters: _characters, ...saved } = entry;
-
-    data = saved;
-  }
+  const data = entry ? savedFields(entry) : {};
 
   const failed = (error: { status?: number }) => {
     throw new Error(`Saving the details failed (HTTP ${error.status})`);
@@ -202,8 +239,12 @@ export async function saveBookMetadata(
   let local: BookMetadata | undefined;
 
   if (id !== undefined) {
+    const tags = (await syncMirror(false)).metadata.find((row) => row.book === id)?.data?.tags;
+
     // 409: a newer save of this book elsewhere wins and is kept.
-    await putRow(`metadata/${id}`, { modified, data }).catch(failed);
+    await putRow(`metadata/${id}`, { modified, data: { ...data, ...(tags && { tags }) } }).catch(
+      failed
+    );
   } else if (games) {
     // Imported here: the store and vn.ts open IndexedDB, which this module's other users never need.
     const [{ database }, { isVn, vnElementHtml, vnInfo }] = await Promise.all([

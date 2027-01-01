@@ -9,8 +9,11 @@
   import BookWords from '$lib/components/words/book-words.svelte';
   import HomeView from '$lib/components/library/home-view.svelte';
   import LibraryEmptyStates from '$lib/components/library/library-empty-states.svelte';
+  import LibraryTools from '$lib/components/library/library-tools.svelte';
   import LibrarySelectBar from '$lib/components/library/library-select-bar.svelte';
   import SeriesHeader from '$lib/components/library/series-header.svelte';
+  import ShelfDialog from '$lib/components/library/shelf-dialog.svelte';
+  import ShelfHeader from '$lib/components/library/shelf-header.svelte';
   import StoreBar from '$lib/components/library/store-bar.svelte';
   import { readingActivity } from '$lib/data/reader/reader-hooks';
   import SeriesGrid from '$lib/components/library/series-grid.svelte';
@@ -33,6 +36,10 @@
     withStatus,
     type TitleStatus
   } from '$lib/data/library/title-status';
+  import { applyMetadata, applyTags } from '$lib/data/library/book-metadata';
+  import { duplicatesFor } from '$lib/data/library/library-tools';
+  import { loadLocalDetails, localCardDetails$ } from '$lib/data/library/local-details';
+  import { bookShelves$, withShelves } from '$lib/data/library/shelves';
   import { mergeCopies } from '$lib/data/library/game-copies';
   import { matchServerGames } from '$lib/data/library/game-match';
   import { homeOfflineTitles, keepBooksOffline } from '$lib/data/library/offline-books';
@@ -51,8 +58,13 @@
   import DifficultyDialog from '$lib/components/difficulty/difficulty-dialog.svelte';
   import {
     allBooksFilter,
+    duplicatesFilterKey,
     filterBookCards,
-    seriesFilterKey
+    isDuplicatesFilter,
+    seriesFilterKey,
+    shelfFilterKey,
+    shelfOfDuplicates,
+    shelfOfFilter
   } from '$lib/data/library/library-filters';
   import LibrarySidebar from '$lib/components/library/library-sidebar.svelte';
   import LibrarySkeleton from '$lib/components/library/library-skeleton.svelte';
@@ -152,11 +164,18 @@
     booklistSortOptions$,
     knownCoverage$,
     titleStatus$,
-    missingGames$
+    missingGames$,
+    bookShelves$,
+    localCardDetails$
   ]).pipe(
-    map(([cards, bookmarks, , coverage, statuses, missing]) => {
+    map(([cards, bookmarks, , coverage, statuses, missing, shelves, { metadata, tags }]) => {
+      // The server's handler has put its own details on the cards.
+      const local = $storageSource$ !== StorageKey.CALIBRE;
       let dataList = cards.map((card: BookCardProps) => ({
-        ...withStatus(card, statuses),
+        ...withShelves(
+          withStatus(local ? applyTags(applyMetadata(card, metadata), tags) : card, statuses),
+          shelves
+        ),
         ...(missing.has(card.title) && { folderMissing: true })
       }));
       const sortProp = $booklistSortOptions$[$storageSource$];
@@ -228,7 +247,13 @@
   // One series (Store → Series) is shown in reading order rather than the chosen sort.
   $: visibleBookCards = activeFilter.startsWith('series:')
     ? orderSeries(filterBookCards($bookCards$ ?? [], activeFilter, searchTerm))
-    : mergeCopies(filterBookCards($bookCards$ ?? [], activeFilter, searchTerm));
+    : isDuplicatesFilter(activeFilter)
+      ? filterBookCards(
+          duplicatesFor($bookCards$ ?? [], shelfOfDuplicates(activeFilter)),
+          activeFilter,
+          searchTerm
+        )
+      : mergeCopies(filterBookCards($bookCards$ ?? [], activeFilter, searchTerm));
   /** The Store's books, a game's copies as one (game-copies.ts) */
   $: storeCards = mergeCopies($bookCards$ ?? []);
   // Large libraries (Calibre) are rendered in steps to keep the DOM small.
@@ -236,6 +261,9 @@
   $: renderedBookCards = visibleBookCards.slice(0, renderLimit);
   $: isLoading = !$bookCards$ || ($booksAreLoading$ && !listingOnReturn);
   $: activeSeries = activeFilter.startsWith('series:') ? activeFilter.slice('series:'.length) : '';
+  $: activeShelf = shelfOfFilter(activeFilter);
+  /** Everyone's library is the admins' to change; a local one its reader's. */
+  $: canUseTools = $storageSource$ !== StorageKey.CALIBRE || !!$account$?.admin;
   $: hasActiveFilter = activeFilter !== allBooksFilter.key || !!searchTerm.trim();
   $: isHome = $libraryTab$ !== 'store';
   // Not part of upstream: without admin, Calibre "Delete" only drops this device's copies
@@ -308,6 +336,16 @@
 
     if (isHome) removeFromHome(titles);
     else addToHome(titles);
+    selectMode = false;
+  }
+
+  const editShelves = (titles: string[]) =>
+    dialogManager.dialogs$.next([{ component: ShelfDialog as any, props: { titles } }]);
+
+  function putSelectedOnShelves() {
+    editShelves(
+      ($bookCards$ ?? []).filter((card) => selectedBookIds.has(card.id)).map((card) => card.title)
+    );
     selectMode = false;
   }
 
@@ -391,7 +429,8 @@
       isLoading ||
       selectMode ||
       replicationToProgress ||
-      $page.state.bookDetails
+      $page.state.bookDetails ||
+      $page.state.libraryTools
     ) {
       return;
     }
@@ -425,6 +464,9 @@
   }
 
   onMount(() => watchReturn(listOnReturn));
+  $: if (browser && $storageSource$ !== StorageKey.CALIBRE) {
+    loadLocalDetails().catch((error) => logger.warn(`Book details: ${error.message}`));
+  }
   onMount(() => {
     refreshMissingGames();
     return watchReturn(refreshMissingGames);
@@ -1253,7 +1295,20 @@
     >
       <!-- Visual novels aren't grouped in series -->
       {#if !isHome && activeSeries && !showSeriesGrid && visibleBookCards.length}
-        <SeriesHeader series={activeSeries} cards={visibleBookCards} />
+        <SeriesHeader
+          series={activeSeries}
+          cards={visibleBookCards}
+          onshelves={() => editShelves(visibleBookCards.map((card) => card.title))}
+        />
+      {/if}
+      {#if !isHome && activeShelf}
+        {#key activeShelf}
+          <ShelfHeader
+            shelf={activeShelf}
+            onrenamed={(name) => (activeFilter = shelfFilterKey(name))}
+            ondeleted={() => (activeFilter = allBooksFilter.key)}
+          />
+        {/key}
       {/if}
       {#if !isHome}
         <StoreBar
@@ -1264,6 +1319,7 @@
           visibleCount={visibleBookCards.length}
           onview={setStoreView}
           onselect={() => (selectMode = true)}
+          ontools={canUseTools ? () => pushState('', { libraryTools: true }) : undefined}
         />
       {/if}
       {#if replicationToProgress}
@@ -1300,6 +1356,7 @@
           ontogglehome={toggleSelectedOnHome}
           onread={readSelected}
           onmakeseries={onMakeSeries}
+          onshelves={putSelectedOnShelves}
           onstatus={setSelectedStatus}
           onclearprogress={onClearProgress}
           onexport={onReplicateData}
@@ -1407,6 +1464,22 @@
     </main>
   </div>
 </div>
+
+{#if $page.state.libraryTools && canUseTools && $bookCards$}
+  <LibraryTools
+    bookCards={$bookCards$}
+    source={$storageSource$}
+    shelf={activeShelf}
+    onclose={() => history.back()}
+    onduplicates={(shelf) => {
+      history.back();
+      $storeView$ = 'books';
+      searchTerm = '';
+      activeFilter = duplicatesFilterKey(shelf);
+    }}
+    onchanged={() => database.dataListChanged$.next(getStorageHandler(window, $storageSource$, ''))}
+  />
+{/if}
 
 {#if detailsBook}
   <BookDetails

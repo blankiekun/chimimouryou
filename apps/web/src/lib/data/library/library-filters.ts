@@ -157,6 +157,15 @@ export const libraryFilterSections: LibraryFilterSection[] = [
   }
 ];
 
+const duplicatesPrefix = 'duplicates:';
+
+/** Library tools → Duplicates, of one shelf's titles or ('') all: the page finds them (duplicatesFor). */
+export const duplicatesFilterKey = (shelf: string) => `${duplicatesPrefix}${shelf}`;
+
+export const isDuplicatesFilter = (key: string) => key.startsWith(duplicatesPrefix);
+
+export const shelfOfDuplicates = (key: string) => key.slice(duplicatesPrefix.length);
+
 const filtersByKey = new Map(
   [allBooksFilter, ...libraryFilterSections.flatMap((section) => section.filters)].map((filter) => [
     filter.key,
@@ -165,13 +174,29 @@ const filtersByKey = new Map(
 );
 
 const seriesPrefix = 'series:';
+const shelfPrefix = 'shelf:';
 
 /** Filter key showing one series (Store → Series). */
 export function seriesFilterKey(series: string) {
   return `${seriesPrefix}${series}`;
 }
 
+/** Filter key showing one of the reader's shelves. */
+export function shelfFilterKey(shelf: string) {
+  return `${shelfPrefix}${shelf}`;
+}
+
+export const shelfOfFilter = (key: string) =>
+  key.startsWith(shelfPrefix) ? key.slice(shelfPrefix.length) : '';
+
 export function getLibraryFilter(key: string): LibraryFilter {
+  if (isDuplicatesFilter(key)) return { key, label: 'tools.duplicates', test: () => true };
+  if (key.startsWith(shelfPrefix)) {
+    const shelf = shelfOfFilter(key);
+
+    return { key, label: 'library.shelves', test: (card) => !!card.shelves?.includes(shelf) };
+  }
+
   if (key.startsWith(seriesPrefix)) {
     const series = key.slice(seriesPrefix.length);
 
@@ -181,11 +206,11 @@ export function getLibraryFilter(key: string): LibraryFilter {
   return filtersByKey.get(key) ?? allBooksFilter;
 }
 
-/** What the filter is called: its label, or the series' name. */
+/** What the filter is called: its label, or the series' or shelf's name. */
 export function libraryFilterLabel(key: string, t: (key: MessageKey) => string) {
   return key.startsWith(seriesPrefix)
     ? key.slice(seriesPrefix.length)
-    : t(getLibraryFilter(key).label);
+    : shelfOfFilter(key) || t(getLibraryFilter(key).label);
 }
 
 /** Width, case, accents, spaces and punctuation ignored; ト and ド stay apart. */
