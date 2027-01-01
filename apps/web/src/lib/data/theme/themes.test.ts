@@ -52,6 +52,25 @@ describe('themes', () => {
   });
 });
 
+// DESIGN.md's Flat Paper Rule and control frames: a theme changes the colours, not the structure.
+// It fails when a theme brings back glass, rounding, shadows, a header that isn't the page's paper,
+// boxed header icons, or a control whose frame can't be seen (3:1, non-text).
+describe('Study Book structure', () => {
+  it.each(builtInThemes.map(({ id }) => id))('%s keeps it', (id) => {
+    const { colors, radius, blur } = resolveTheme(id, {});
+    const page = parseSimpleColor(colors.background)!;
+
+    expect({ radius, blur }).toEqual({ radius: 0.3, blur: 0 });
+    expect([colors.shadow, colors.insetHighlight, colors.headerIconBackground]).toEqual(
+      Array(3).fill('transparent')
+    );
+    expect([colors.headerBackground, colors.surfaceStrong, colors.control]).toEqual(
+      Array(3).fill(colors.background)
+    );
+    expect(contrastRatio(parseSimpleColor(colors.controlBorder)!, page)).toBeGreaterThan(3);
+  });
+});
+
 describe('contrast', () => {
   it('computes WCAG ratios', () => {
     const black = parseSimpleColor('#000')!;
