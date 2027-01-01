@@ -4,6 +4,33 @@ chimimouryou is a fork of [ッツ Ebook Reader](https://github.com/ttu-ttu/ebook
 upstream's own changes are not listed here. Each version's section is written when it is released,
 from the pull requests merged since the previous tag (pull requests don't edit this file).
 
+## v3.33.0 (2027-01-01)
+
+### Added
+
+- Shelves: put titles on shelves of your own with Select, from a series' page or from a title's page. They
+  are in the library's sidebar, can be renamed and deleted (with Undo), and follow your account. A series
+  goes on with the volumes it has at that moment.
+- Library tools (Library or Store → Tools), for all titles or one shelf: for admins on a server, for everyone
+  in a library in the browser, a folder or Google Drive.
+  - Difficulty estimates every book.
+  - Duplicates lists the same book or volume under differently written titles, to compare and delete yourself.
+  - Details fills in descriptions and genres from AniList and VNDB where the name matches exactly.
+  - Tags lets an AI model read each book, and each manga volume with mokuro text, and pick from a list of 50
+    tags you can edit. The whole text is sent to the AI connection you choose, which charges by length. Its
+    model is under Settings → AI → Features → Library tags. Library search finds the tags.
+- Titles in a library in the browser, a folder or Google Drive can have details from AniList or Jiten too.
+
+### Changed
+
+- All built-in themes have the flat look of Chimi Light and Dark and differ in their colours only. Your own
+  themes based on a built-in one become flat too, unless they set their roundness and blur.
+- The one-tap JMdict is the 2026-12-31 release.
+
+### Fixed
+
+- AI: a text that is too long for a model says so, instead of "Model no longer offered".
+
 ## v3.32.1 (2026-12-29)
 
 ### Changed
