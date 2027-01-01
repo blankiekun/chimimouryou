@@ -82,13 +82,14 @@ module.exports = (async () => {
         'headers/header-format': [
           'error',
           {
-            content: `@license BSD-3-Clause\nCopyright (c) {year}, ッツ Reader Authors\nAll rights reserved.`,
+            content: `@license BSD-3-Clause\nCopyright (c) (year), ッツ Reader Authors\nAll rights reserved.`,
             source: 'string',
             style: 'jsdoc',
             trailingNewlines: 2,
             preservePragmas: false,
-            variables: {
-              year: `${new Date().getFullYear()}`
+            // Any year: a file keeps the one it was written in, and --fix gives a new file this one.
+            patterns: {
+              year: { pattern: '\\d{4}', defaultValue: `${new Date().getFullYear()}` }
             }
           }
         ]
