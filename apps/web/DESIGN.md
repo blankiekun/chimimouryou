@@ -132,12 +132,12 @@ components:
 
 The app's chrome is set like a Japanese study book: white paper, near-black ink and one green spot colour that carries all the structure. The green marks where you are and what matters (the active tab, numbered section tags, the POINT box frame, primary buttons, switches that are on, progress, selection). Everything else is ink on paper, divided by rules rather than boxes or shadows. Book text keeps the reader's own font and theme; Study Book dresses the library, settings, statistics, words pages and the reader's chrome around the book.
 
-Study Book is the default, not a lock: it ships as the built-in themes Chimi Light and Chimi Dark (`chimi-light`/`chimi-dark`, `defaultLightThemeId`/`defaultDarkThemeId` in `src/lib/data/theme/themes.ts`). Washi, Sumi and the other built-ins stay available, and custom themes can recolour every token. The interface is English ("chars", "Vol. 1"); book content stays Japanese.
+Study Book is the default, not a lock: it ships as the built-in themes Chimi Light and Chimi Dark (`chimi-light`/`chimi-dark`, `defaultLightThemeId`/`defaultDarkThemeId` in `src/lib/data/theme/themes.ts`). Washi, Sumi and the other built-ins are the same page on other paper and ink (`studyBook` in `themes.ts`: flat, 2px corners, one spot colour; `themes.test.ts` checks it), and custom themes can recolour every token. The interface is English ("chars", "Vol. 1"); book content stays Japanese.
 
 **Key Characteristics:**
 
 - One spot colour; all other colour is ink, paper and rule.
-- Flat: no shadows, no gradients, no blur (`shadow`, `coverShadow` and `blur` are transparent/0 in both Chimi themes). One exception: a spoiler-marked Community post is blurred until shown (`community-text.svelte`).
+- Flat: no shadows, no gradients, no blur (`shadow`, `coverShadow` and `blur` are transparent/0 in every built-in theme). One exception: a spoiler-marked Community post is blurred until shown (`community-text.svelte`).
 - Square corners (2px), 1px rules, 2px ink rules on top of tables.
 - One chrome face, BIZ UDPGothic, on a fixed type scale with tabular digits for figures.
 - Numbered section heads and one POINT box per screen instead of icons and cards.
@@ -244,7 +244,7 @@ Ask what the feature acts on, take the first row that fits, and put it in one pl
 
 ## Elevation & Depth
 
-None. Surfaces are flat paper divided by 1px rules; the only tonal layer is Paper 2. Overlays dim with `overlay` (ink at 40%, black at 60% in dark). The Chimi themes set `shadow`, `coverShadow` and `insetHighlight` to transparent and `blur` to 0, so inherited shadow rules render as nothing.
+None. Surfaces are flat paper divided by 1px rules; the only tonal layer is Paper 2. Overlays dim with `overlay` (ink at 40%, black at 60% in dark). The built-in themes set `shadow`, `coverShadow` and `insetHighlight` to transparent and `blur` to 0, so inherited shadow rules render as nothing.
 
 ### Named Rules
 

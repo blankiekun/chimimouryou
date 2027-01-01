@@ -57,9 +57,9 @@ In the editor:
 - **Dark theme**: tells the browser to use dark scrollbars, form controls and
   date pickers. Inherited from the base if left at "Same as base".
 - **Roundness**: scales the corner radius of cards, popovers, the header and
-  buttons (0 is square, 1 is the default, 2 is very round).
+  buttons (0 is square, 0.3 is the built-in themes' 2px corners, 1 and up are round).
 - **Glass blur**: the blur behind translucent header backgrounds and popovers,
-  in pixels. 0 turns the glass effect off (the Study Book, Washi and Sumi themes use 0 and opaque bars).
+  in pixels. Every built-in theme uses 0, no glass, with opaque bars.
 - The editor shows a live preview (a book card, a settings row and reader text) and
   warns, without blocking, when text falls below WCAG AA contrast.
 - **Interface font**: a CSS font family for the app's interface, e.g.
@@ -225,8 +225,8 @@ export one, and **Import** to add one, either by pasting JSON or choosing a
 | `extends`   | no       | Id of the theme to start from: `light`, `dark` (the plain bases), a built-in id, or another custom theme's id. Defaults to `light`, or `dark` when `"dark": true`. |
 | `dark`      | no       | `true` for a dark theme (native controls, scrollbars). Inherited when missing.                                                                                     |
 | `colors`    | no       | Any of the colour keys above. Unknown keys and invalid colours are rejected on import, with a message saying which one.                                            |
-| `radius`    | no       | Corner roundness, 0–3 (1 = default).                                                                                                                               |
-| `blur`      | no       | Glass blur in px, 0–64 (default 24).                                                                                                                               |
+| `radius`    | no       | Corner roundness, 0–3 (default 0.3).                                                                                                                               |
+| `blur`      | no       | Glass blur in px, 0–64 (default 0).                                                                                                                                |
 | `uiFont`    | no       | CSS font family for the interface.                                                                                                                                 |
 | `customCss` | no       | Extra CSS, see below. The custom CSS of the base theme is applied first.                                                                                           |
 | `$format`   | no       | Format version written on export, currently 1.                                                                                                                     |
@@ -247,11 +247,11 @@ The smallest useful theme changes a single colour:
 element after the theme's variables, so it can override anything. The theme's
 colours are available as CSS variables (see the tables above), along with:
 
-| Variable             | Meaning                             |
-| -------------------- | ----------------------------------- |
-| `--app-radius-scale` | The roundness setting, as a number  |
-| `--app-blur`         | The glass blur setting, e.g. `24px` |
-| `--app-ui-font`      | The interface font, if set          |
+| Variable             | Meaning                            |
+| -------------------- | ---------------------------------- |
+| `--app-radius-scale` | The roundness setting, as a number |
+| `--app-blur`         | The glass blur setting, e.g. `0px` |
+| `--app-ui-font`      | The interface font, if set         |
 
 Useful selectors:
 

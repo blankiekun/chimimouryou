@@ -12,6 +12,8 @@
  */
 
 import type { ThemeOption } from '$lib/data/theme-option';
+import { fromHexAndAlpha, toHex } from '$lib/data/theme/color-utils';
+import { parseSimpleColor } from '$lib/data/theme/contrast';
 import type { ThemeColors, ThemeToken } from '$lib/data/theme/theme-tokens';
 import { themeTokens } from '$lib/data/theme/theme-tokens';
 
@@ -49,21 +51,21 @@ export interface ResolvedTheme {
 export const themeFormatVersion = 1;
 
 /**
- * Tokens added with the Washi redesign. Their defaults follow the colours every
- * theme already sets, so themes made before them still look like themselves.
+ * Tokens that follow the colours every theme already sets, so a theme that changes only its
+ * accent or text gets them too.
  */
 const derivedTokens = {
-  subtleText: 'color-mix(in srgb, var(--app-muted-fg) 72%, transparent)',
+  subtleText: 'color-mix(in srgb, var(--app-muted-fg) 88%, var(--background-color))',
   accentHover: 'color-mix(in srgb, var(--accent-color) 84%, var(--font-color))',
   spotTint: 'color-mix(in srgb, var(--accent-color) 12%, var(--background-color))',
   focusRing: 'var(--accent-color)',
   unknownWord: 'var(--accent-color)',
   toggleOn: 'var(--accent-color)',
-  toggleOff: 'color-mix(in srgb, var(--font-color) 24%, transparent)',
-  progressTrack: 'color-mix(in srgb, var(--font-color) 12%, transparent)',
+  toggleOff: 'var(--app-muted-fg)',
+  progressTrack: 'var(--border-color)',
   progressFill: 'var(--accent-color)',
   coverShadow: 'var(--shadow-color)',
-  heatmapEmpty: 'color-mix(in srgb, var(--font-color) 7%, transparent)',
+  heatmapEmpty: 'var(--surface-color)',
   heatmapLow: 'color-mix(in srgb, var(--accent-color) 28%, var(--background-color))',
   heatmapHigh: 'var(--accent-color)'
 } as const;
@@ -80,44 +82,81 @@ const inkScale = {
   difficulty5: 'var(--font-color)'
 } as const;
 
+interface Paper {
+  /** Page, header, controls and dialogs */
+  paper: string;
+  ink: string;
+  muted: string;
+  /** The one accent, its text and icon shade (the same unless given) and the text on it */
+  spot: string;
+  spotStrong?: string;
+  onSpot: string;
+}
+
+/**
+ * A theme's app colours in Study Book's structure (DESIGN.md): flat paper with one tonal step,
+ * ruled lines and framed controls, from its own paper, ink and spot colour (hex).
+ */
+function studyBook(dark: boolean, { paper, ink, muted, spot, spotStrong = spot, onSpot }: Paper) {
+  const top = parseSimpleColor(ink)!;
+  const page = parseSimpleColor(paper)!;
+  const inkOnPaper = (share: number) => {
+    const mix = (a: number, b: number) => Math.round(a * share + b * (1 - share));
+
+    return toHex({ r: mix(top.r, page.r), g: mix(top.g, page.g), b: mix(top.b, page.b), a: 1 });
+  };
+  const tone = inkOnPaper(0.05);
+  const rule = inkOnPaper(0.17);
+
+  return {
+    background: paper,
+    surface: tone,
+    surfaceStrong: paper,
+    text: ink,
+    mutedText: muted,
+    border: rule,
+    accent: spot,
+    accentStrong: spotStrong,
+    accentText: onSpot,
+    control: paper,
+    controlBorder: muted,
+    headerBackground: paper,
+    headerText: ink,
+    headerBorder: rule,
+    headerIcon: muted,
+    headerIconHover: tone,
+    readerText: ink,
+    readerBackground: paper,
+    selectionText: ink,
+    selectionBackground: fromHexAndAlpha(spot, dark ? 0.32 : 0.24),
+    furiganaHintText: fromHexAndAlpha(ink, dark ? 0.3 : 0.35),
+    furiganaHintShadow: fromHexAndAlpha(ink, dark ? 0.25 : 0.3),
+    footerText: muted,
+    panelBackground: dark ? tone : paper,
+    panelText: ink
+  } satisfies Partial<ThemeColors>;
+}
+
 const lightBase: ThemeColors = {
   ...derivedTokens,
   ...inkScale,
+  ...studyBook(false, {
+    paper: '#eef3f6',
+    ink: '#152033',
+    muted: '#525c6c',
+    spot: '#0f766e',
+    spotStrong: '#115e59',
+    onSpot: '#f8fafc'
+  }),
   success: '#15803d',
   warning: '#b45309',
-  background: '#eef3f6',
-  surface: 'rgba(255, 255, 255, 0.8)',
-  surfaceStrong: 'rgba(255, 255, 255, 0.92)',
-  text: '#152033',
-  mutedText: 'rgba(15, 23, 42, 0.66)',
-  border: 'rgba(148, 163, 184, 0.26)',
-  shadow: 'rgba(15, 23, 42, 0.12)',
-  insetHighlight: 'rgba(255, 255, 255, 0.72)',
-  accent: '#0f766e',
-  accentStrong: '#115e59',
-  accentText: '#f8fafc',
-  control: 'rgba(255, 255, 255, 0.88)',
-  controlBorder: 'rgba(148, 163, 184, 0.38)',
+  shadow: 'transparent',
+  insetHighlight: 'transparent',
   danger: '#dc2626',
   overlay: 'rgba(0, 0, 0, 0.32)',
   scrollbar: 'rgba(100, 116, 139, 0.55)',
-  // Paper chrome over each theme's own page colour, so the spot colour reads on it.
-  headerBackground: 'rgba(255, 255, 255, 0.6)',
-  headerText: '#152033',
-  headerBorder: 'rgba(148, 163, 184, 0.26)',
-  headerIcon: 'rgba(15, 23, 42, 0.72)',
   headerIconBackground: 'transparent',
   headerIconBorder: 'transparent',
-  headerIconHover: 'rgba(15, 23, 42, 0.06)',
-  readerText: 'rgba(0, 0, 0, 0.87)',
-  readerBackground: '#ffffff',
-  selectionText: 'rgba(245, 245, 245, 1)',
-  selectionBackground: 'rgba(151, 151, 151, 1)',
-  furiganaHintText: 'rgba(0, 0, 0, 0.33)',
-  furiganaHintShadow: 'rgba(34, 34, 49, 0.3)',
-  footerText: 'rgba(0, 0, 0, 0.6)',
-  panelBackground: 'rgba(255, 255, 255, 0.6)',
-  panelText: '#152033',
   highlightYellow: 'rgba(250, 204, 21, 0.4)',
   highlightGreen: 'rgba(74, 222, 128, 0.38)',
   highlightBlue: 'rgba(96, 165, 250, 0.38)',
@@ -147,40 +186,23 @@ const lightBase: ThemeColors = {
 const darkBase: ThemeColors = {
   ...derivedTokens,
   ...inkScale,
+  ...studyBook(true, {
+    paper: '#16191c',
+    ink: '#e5e7eb',
+    muted: '#a0a4a9',
+    spot: '#2dd4bf',
+    spotStrong: '#5eead4',
+    onSpot: '#042f2e'
+  }),
   success: '#4ade80',
   warning: '#fbbf24',
-  background: '#16191c',
-  surface: 'rgba(36, 40, 45, 0.82)',
-  surfaceStrong: 'rgba(44, 49, 55, 0.96)',
-  text: '#e5e7eb',
-  mutedText: 'rgba(229, 231, 235, 0.62)',
-  border: 'rgba(148, 163, 184, 0.18)',
-  shadow: 'rgba(0, 0, 0, 0.45)',
-  insetHighlight: 'rgba(255, 255, 255, 0.05)',
-  accent: '#2dd4bf',
-  accentStrong: '#5eead4',
-  accentText: '#042f2e',
-  control: 'rgba(36, 40, 45, 0.92)',
-  controlBorder: 'rgba(148, 163, 184, 0.26)',
+  shadow: 'transparent',
+  insetHighlight: 'transparent',
   danger: '#f87171',
   overlay: 'rgba(0, 0, 0, 0.55)',
   scrollbar: 'rgba(148, 163, 184, 0.4)',
-  headerBackground: 'rgba(8, 10, 12, 0.8)',
-  headerText: '#f8fafc',
-  headerBorder: 'rgba(255, 255, 255, 0.08)',
-  headerIcon: 'rgba(226, 232, 240, 0.82)',
-  headerIconBackground: 'rgba(255, 255, 255, 0.05)',
-  headerIconBorder: 'rgba(255, 255, 255, 0.1)',
-  headerIconHover: 'rgba(255, 255, 255, 0.1)',
-  readerText: 'rgba(255, 255, 255, 0.87)',
-  readerBackground: '#23272a',
-  selectionText: 'rgba(85, 90, 92, 0.6)',
-  selectionBackground: 'rgba(212, 217, 220, 0.8)',
-  furiganaHintText: 'rgba(255, 255, 255, 0.33)',
-  furiganaHintShadow: 'rgba(240, 240, 241, 0.3)',
-  footerText: 'rgba(255, 255, 255, 0.6)',
-  panelBackground: 'rgba(17, 24, 39, 0.96)',
-  panelText: '#f9fafb',
+  headerIconBackground: 'transparent',
+  headerIconBorder: 'transparent',
   highlightYellow: 'rgba(250, 204, 21, 0.3)',
   highlightGreen: 'rgba(74, 222, 128, 0.28)',
   highlightBlue: 'rgba(96, 165, 250, 0.3)',
@@ -205,7 +227,7 @@ const darkBase: ThemeColors = {
   rank7: '#c7a1f2'
 };
 
-const defaults = { radius: 1, blur: 24, uiFont: '', customCss: '' };
+const defaults = { radius: 0.3, blur: 0, uiFont: '', customCss: '' };
 
 /** The default themes (Settings → Themes, and the reset target). */
 export const defaultLightThemeId = 'chimi-light';
@@ -331,114 +353,64 @@ export const builtInThemes: ThemeDefinition[] = [
     id: 'washi-theme',
     name: 'Washi',
     extends: 'light',
-    radius: 0.6,
-    blur: 0,
     colors: {
-      background: '#f5f0e6',
-      surface: '#fbf8f1',
-      surfaceStrong: '#fffdf8',
-      text: '#1f1b16',
-      mutedText: '#5f574b',
-      subtleText: '#857c6f',
-      border: '#e2d9c8',
-      shadow: 'rgba(60, 40, 20, 0.12)',
-      insetHighlight: 'rgba(255, 255, 255, 0)',
-      accent: '#b23a24',
-      accentStrong: '#9a2f1c',
-      accentHover: '#9a2f1c',
-      accentText: '#fffaf2',
-      focusRing: '#b23a24',
-      control: '#fffdf8',
-      controlBorder: '#cfc3ad',
+      ...studyBook(false, {
+        paper: '#f5f0e6',
+        ink: '#1f1b16',
+        muted: '#5f574b',
+        spot: '#b23a24',
+        spotStrong: '#9a2f1c',
+        onSpot: '#fffaf2'
+      }),
       danger: '#a3192b',
       success: '#2f7a3e',
       warning: '#9a5b06',
-      overlay: 'rgba(31, 27, 22, 0.4)',
-      scrollbar: 'rgba(95, 87, 75, 0.45)',
-      toggleOff: '#cfc3ad',
-      progressTrack: '#e8dfcf',
-      coverShadow: 'rgba(60, 40, 20, 0.24)',
-      heatmapEmpty: '#ebe3d4',
-      heatmapLow: '#ecc3b4',
-      headerBackground: '#f5f0e6',
-      headerText: '#1f1b16',
-      headerBorder: '#e2d9c8',
-      headerIcon: '#5f574b',
-      headerIconBackground: 'transparent',
-      headerIconBorder: 'transparent',
-      headerIconHover: 'rgba(31, 27, 22, 0.06)',
       readerText: '#2a241d',
-      readerBackground: '#f7f2e8',
-      selectionText: '#fffaf2',
-      selectionBackground: 'rgba(178, 58, 36, 0.78)',
-      furiganaHintText: 'rgba(42, 36, 29, 0.35)',
-      furiganaHintShadow: 'rgba(42, 36, 29, 0.3)',
-      footerText: 'rgba(42, 36, 29, 0.6)',
-      panelBackground: '#fffdf8',
-      panelText: '#1f1b16'
+      readerBackground: '#f7f2e8'
     }
   },
   {
     id: 'washi-dark-theme',
     name: 'Sumi',
     extends: 'dark',
-    radius: 0.6,
-    blur: 0,
     colors: {
-      background: '#1a1714',
-      surface: '#24201b',
-      surfaceStrong: '#2c2823',
-      text: '#ece5d8',
-      mutedText: '#a89f90',
-      subtleText: '#857d70',
-      border: '#3a342d',
-      shadow: 'rgba(0, 0, 0, 0.5)',
-      insetHighlight: 'rgba(255, 255, 255, 0)',
-      accent: '#e8735a',
-      accentStrong: '#f08b73',
-      accentHover: '#f08b73',
-      accentText: '#1a1714',
-      focusRing: '#e8735a',
-      control: '#211d19',
-      controlBorder: '#4a433a',
+      ...studyBook(true, {
+        paper: '#1a1714',
+        ink: '#ece5d8',
+        muted: '#a89f90',
+        spot: '#e8735a',
+        spotStrong: '#f08b73',
+        onSpot: '#1a1714'
+      }),
       danger: '#ff8f85',
       success: '#8cc68c',
       warning: '#e3a949',
-      overlay: 'rgba(0, 0, 0, 0.6)',
-      scrollbar: 'rgba(168, 159, 144, 0.4)',
-      toggleOff: '#4a433a',
-      progressTrack: '#332e28',
-      coverShadow: 'rgba(0, 0, 0, 0.6)',
-      heatmapEmpty: '#2a2621',
-      heatmapLow: '#5a3329',
-      headerBackground: '#1a1714',
-      headerText: '#ece5d8',
-      headerBorder: '#3a342d',
-      headerIcon: '#a89f90',
-      headerIconBackground: 'transparent',
-      headerIconBorder: 'transparent',
-      headerIconHover: 'rgba(236, 229, 216, 0.08)',
       readerText: 'rgba(236, 229, 216, 0.88)',
-      readerBackground: '#1c1915',
-      selectionText: '#1a1714',
-      selectionBackground: 'rgba(232, 115, 90, 0.82)',
-      furiganaHintText: 'rgba(236, 229, 216, 0.3)',
-      furiganaHintShadow: 'rgba(236, 229, 216, 0.25)',
-      footerText: 'rgba(236, 229, 216, 0.55)',
-      panelBackground: '#24201b',
-      panelText: '#ece5d8'
+      readerBackground: '#1c1915'
     }
   },
-  { id: 'light-theme', name: 'Light', dark: false },
+  // The base's own page; the book stays on white.
+  {
+    id: 'light-theme',
+    name: 'Light',
+    extends: 'light',
+    colors: { readerText: 'rgba(0, 0, 0, 0.87)', readerBackground: '#ffffff' }
+  },
   {
     id: 'ecru-theme',
     name: 'Ecru',
     extends: 'light',
     colors: {
-      background: '#f2f0e4',
-      readerBackground: '#f7f6eb',
-      accent: '#8a6a2f',
-      accentStrong: '#6f5321'
+      ...studyBook(false, {
+        paper: '#f2f0e4',
+        ink: '#26221a',
+        muted: '#5d5747',
+        spot: '#8a6a2f',
+        spotStrong: '#6f5321',
+        onSpot: '#ffffff'
+      }),
+      readerText: 'rgba(0, 0, 0, 0.87)',
+      readerBackground: '#f7f6eb'
     }
   },
   {
@@ -446,22 +418,37 @@ export const builtInThemes: ThemeDefinition[] = [
     name: 'Water',
     extends: 'light',
     colors: {
-      background: '#e4eef5',
-      readerBackground: '#dfecf4',
-      accent: '#0369a1',
-      accentStrong: '#075985'
+      ...studyBook(false, {
+        paper: '#e4eef5',
+        ink: '#152033',
+        muted: '#4d5a6b',
+        spot: '#0369a1',
+        spotStrong: '#075985',
+        onSpot: '#f8fafc'
+      }),
+      readerText: 'rgba(0, 0, 0, 0.87)',
+      readerBackground: '#dfecf4'
     }
   },
-  { id: 'gray-theme', name: 'Gray', dark: true },
+  {
+    id: 'gray-theme',
+    name: 'Gray',
+    extends: 'dark',
+    colors: { readerText: 'rgba(255, 255, 255, 0.87)', readerBackground: '#23272a' }
+  },
   {
     id: 'dark-theme',
     name: 'Dark',
     extends: 'dark',
     colors: {
-      background: '#0f0f10',
-      surface: 'rgba(28, 28, 30, 0.85)',
-      surfaceStrong: 'rgba(36, 36, 38, 0.96)',
-      control: 'rgba(28, 28, 30, 0.92)',
+      ...studyBook(true, {
+        paper: '#0f0f10',
+        ink: '#e5e7eb',
+        muted: '#9c9fa4',
+        spot: '#2dd4bf',
+        spotStrong: '#5eead4',
+        onSpot: '#042f2e'
+      }),
       readerText: 'rgba(255, 255, 255, 0.6)',
       readerBackground: '#121212',
       furiganaHintText: 'rgba(255, 255, 255, 0.23)'
@@ -472,12 +459,15 @@ export const builtInThemes: ThemeDefinition[] = [
     name: 'Black',
     extends: 'dark',
     colors: {
-      background: '#000000',
-      surface: 'rgba(14, 14, 14, 0.9)',
-      surfaceStrong: 'rgba(22, 22, 22, 0.98)',
-      control: 'rgba(14, 14, 14, 0.95)',
-      headerBackground: 'rgba(0, 0, 0, 0.85)',
-      readerBackground: '#000000'
+      ...studyBook(true, {
+        paper: '#000000',
+        ink: '#e5e7eb',
+        muted: '#9c9fa4',
+        spot: '#2dd4bf',
+        spotStrong: '#5eead4',
+        onSpot: '#042f2e'
+      }),
+      readerText: 'rgba(255, 255, 255, 0.87)'
     }
   },
   {
@@ -485,25 +475,16 @@ export const builtInThemes: ThemeDefinition[] = [
     name: 'Sepia',
     extends: 'light',
     colors: {
-      background: '#efe6d2',
-      surface: 'rgba(251, 246, 236, 0.82)',
-      surfaceStrong: 'rgba(253, 250, 243, 0.94)',
-      text: '#3e2f22',
-      mutedText: 'rgba(62, 47, 34, 0.76)',
-      border: 'rgba(139, 107, 72, 0.22)',
-      accent: '#8b5e34',
-      accentStrong: '#6d4826',
-      headerBackground: '#efe6d2',
-      headerText: '#3e2f22',
-      headerBorder: 'rgba(139, 107, 72, 0.22)',
-      headerIcon: '#5e4a37',
-      headerIconHover: 'rgba(62, 47, 34, 0.06)',
-      panelBackground: '#f7f0e1',
-      panelText: '#3e2f22',
+      ...studyBook(false, {
+        paper: '#efe6d2',
+        ink: '#3e2f22',
+        muted: '#665442',
+        spot: '#8b5e34',
+        spotStrong: '#6d4826',
+        onSpot: '#ffffff'
+      }),
       readerText: '#5b4636',
-      readerBackground: '#f4ecd8',
-      footerText: 'rgba(91, 70, 54, 0.65)',
-      selectionBackground: 'rgba(139, 94, 52, 0.75)'
+      readerBackground: '#f4ecd8'
     }
   },
   {
@@ -511,17 +492,15 @@ export const builtInThemes: ThemeDefinition[] = [
     name: 'Sakura',
     extends: 'light',
     colors: {
-      background: '#fdeef2',
-      surface: 'rgba(255, 250, 252, 0.82)',
-      surfaceStrong: 'rgba(255, 252, 253, 0.94)',
-      text: '#3f2a33',
-      mutedText: 'rgba(63, 42, 51, 0.76)',
-      border: 'rgba(219, 39, 119, 0.14)',
-      accent: '#cf2470',
-      accentStrong: '#be185d',
-      readerText: '#3f2a33',
-      readerBackground: '#fff5f7',
-      selectionBackground: 'rgba(219, 39, 119, 0.6)'
+      ...studyBook(false, {
+        paper: '#fdeef2',
+        ink: '#3f2a33',
+        muted: '#6f5862',
+        spot: '#cf2470',
+        spotStrong: '#be185d',
+        onSpot: '#ffffff'
+      }),
+      readerBackground: '#fff5f7'
     }
   },
   {
@@ -529,21 +508,15 @@ export const builtInThemes: ThemeDefinition[] = [
     name: 'Nord',
     extends: 'dark',
     colors: {
-      background: '#2e3440',
-      surface: 'rgba(59, 66, 82, 0.82)',
-      surfaceStrong: 'rgba(67, 76, 94, 0.96)',
-      text: '#eceff4',
-      mutedText: 'rgba(216, 222, 233, 0.8)',
-      control: 'rgba(59, 66, 82, 0.92)',
-      accent: '#88c0d0',
-      accentStrong: '#8fbcbb',
-      accentText: '#2e3440',
-      headerBackground: 'rgba(36, 41, 51, 0.85)',
-      readerText: '#d8dee9',
-      readerBackground: '#2e3440',
-      footerText: 'rgba(216, 222, 233, 0.55)',
-      selectionText: '#2e3440',
-      selectionBackground: 'rgba(136, 192, 208, 0.85)'
+      ...studyBook(true, {
+        paper: '#2e3440',
+        ink: '#eceff4',
+        muted: '#b9c0cc',
+        spot: '#88c0d0',
+        spotStrong: '#8fbcbb',
+        onSpot: '#2e3440'
+      }),
+      readerText: '#d8dee9'
     }
   },
   {
@@ -551,21 +524,15 @@ export const builtInThemes: ThemeDefinition[] = [
     name: 'Solarized Dark',
     extends: 'dark',
     colors: {
-      background: '#002b36',
-      surface: 'rgba(7, 54, 66, 0.82)',
-      surfaceStrong: 'rgba(7, 54, 66, 0.97)',
-      text: '#eee8d5',
-      mutedText: '#a9b5b5',
-      control: 'rgba(7, 54, 66, 0.92)',
-      accent: '#b58900',
-      accentStrong: '#cb9b11',
-      accentText: '#002b36',
-      headerBackground: 'rgba(0, 30, 38, 0.86)',
-      readerText: '#93a1a1',
-      readerBackground: '#002b36',
-      footerText: 'rgba(147, 161, 161, 0.7)',
-      selectionText: '#002b36',
-      selectionBackground: 'rgba(147, 161, 161, 0.85)'
+      ...studyBook(true, {
+        paper: '#002b36',
+        ink: '#eee8d5',
+        muted: '#a9b5b5',
+        spot: '#b58900',
+        spotStrong: '#cb9b11',
+        onSpot: '#002b36'
+      }),
+      readerText: '#93a1a1'
     }
   }
 ];
