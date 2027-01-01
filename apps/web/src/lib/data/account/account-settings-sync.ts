@@ -53,6 +53,7 @@ import {
   mergeHomeRemovals,
   mergeHomeTitles
 } from '$lib/data/library/library-home';
+import { bookShelves$ } from '$lib/data/library/shelves';
 import { titleStatus$ } from '$lib/data/library/title-status';
 import { vnRoutes$ } from '$lib/data/library/vn-routes';
 import { logger } from '$lib/data/logger';
@@ -167,6 +168,7 @@ const sharedSettings: Record<string, Store> = {
   homeBookTitles: homeBookTitles$,
   homeRemovedTitles: homeRemovedTitles$,
   titleStatus: titleStatus$,
+  bookShelves: bookShelves$,
   vnRoutes: vnRoutes$,
   // The cutoff and its length follow from the results.
   placementResults: placementResults$,
@@ -246,6 +248,7 @@ const entrySettings: Record<
   communityWorks: asRecord,
   communityMatchAsked: asRecord,
   titleStatus: asRecord,
+  bookShelves: asRecord,
   vnRoutes: asRecord,
   discordActivities: asRecord,
   askAiPresets: {

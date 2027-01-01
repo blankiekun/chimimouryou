@@ -4,9 +4,12 @@
   import {
     allBooksFilter,
     countBookCards,
+    getLibraryFilter,
     libraryFilterLabel,
-    libraryFilterSections
+    libraryFilterSections,
+    shelfFilterKey
   } from '$lib/data/library/library-filters';
+  import { bookShelves$, shelfNames } from '$lib/data/library/shelves';
   import { libraryCollapsedFilterSections$ } from '$lib/data/store';
   import { t$ } from '$lib/i18n';
   import Fa from 'svelte-fa';
@@ -18,7 +21,20 @@
 
   let mobileOpen = false;
 
-  $: counts = countBookCards(bookCards);
+  $: shelves = shelfNames($bookShelves$);
+  $: sections = [
+    ...(shelves.length
+      ? [
+          {
+            key: 'shelves',
+            label: 'library.shelves' as const,
+            filters: shelves.map((shelf) => getLibraryFilter(shelfFilterKey(shelf)))
+          }
+        ]
+      : []),
+    ...libraryFilterSections
+  ];
+  $: counts = countBookCards(bookCards, sections);
   $: activeFilterLabel = libraryFilterLabel(activeFilter, $t$);
 
   function toggleSection(sectionKey: string) {
@@ -75,8 +91,9 @@
     on:click={() => (mobileOpen = !mobileOpen)}
   >
     {$t$('library.filtersButton')}
-    {#if activeFilter !== allBooksFilter.key}<span class="library-sidebar-toggle-count">1</span
-      >{/if}
+    {#if activeFilter !== allBooksFilter.key}<span class="library-sidebar-toggle-count">
+        1
+      </span>{/if}
   </button>
   {#if mobileOpen}
     <button
@@ -119,13 +136,13 @@
         aria-pressed={activeFilter === allBooksFilter.key}
         on:click={() => selectFilter(allBooksFilter.key)}
       >
-        <span
-          ><span class="library-filter-mark" aria-hidden="true" />{$t$(allBooksFilter.label)}</span
-        >
+        <span>
+          <span class="library-filter-mark" aria-hidden="true" />{$t$(allBooksFilter.label)}
+        </span>
         <span class="library-filter-count">{counts.get(allBooksFilter.key) ?? 0}</span>
       </button>
 
-      {#each libraryFilterSections as section (section.key)}
+      {#each sections as section (section.key)}
         {@const expanded = !$libraryCollapsedFilterSections$.includes(section.key)}
         <section
           class="library-filter-section"
@@ -155,11 +172,12 @@
                   aria-pressed={activeFilter === filter.key}
                   on:click={() => selectFilter(filter.key)}
                 >
-                  <span
-                    ><span class="library-filter-mark" aria-hidden="true" />{$t$(
-                      filter.label
-                    )}</span
-                  >
+                  <span>
+                    <span class="library-filter-mark" aria-hidden="true" />{libraryFilterLabel(
+                      filter.key,
+                      $t$
+                    )}
+                  </span>
                   <span class="library-filter-count">{counts.get(filter.key) ?? 0}</span>
                 </button>
               {/each}

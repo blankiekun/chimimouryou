@@ -15,10 +15,14 @@ import { bookContent } from '$lib/data/book-content';
 import { bookKanjiCount } from '$lib/data/words/book-kanji';
 import {
   loadBookMetadata,
+  loadBookTags,
+  parseBookMetadata,
+  parseBookTags,
   recordMetadata,
   type BookMetadata,
   type MetadataKind
 } from '$lib/data/library/book-metadata';
+import { loadLocalDetails, localDetails$ } from '$lib/data/library/local-details';
 import { wordCoverage, type BookWord, type WordCoverage } from '$lib/data/words/book-words';
 import {
   loadCalibreCatalog,
@@ -44,6 +48,8 @@ export interface BookDetails {
   /** Standalone: the analysis tools' estimate of a stored book */
   localScored?: LocalEstimate;
   metadata?: BookMetadata;
+  /** Tags a decision model gave it (library-tools.ts) */
+  tags?: string[];
   /** The book's word list and the words known, for the Words row */
   listWords: BookWord[];
   knownSet?: KnownSet;
@@ -111,15 +117,17 @@ export async function loadBookDetails(book: BookCardProps, kind: MetadataKind, i
   }
 
   if (isCalibre) {
-    const [catalog, difficulty, metadata] = await Promise.all([
+    const [catalog, difficulty, metadata, tags] = await Promise.all([
       loadCalibreCatalog().catch(() => []),
       book.calibreId === undefined ? undefined : loadCalibreDifficulty().catch(() => undefined),
-      loadBookMetadata().catch(() => ({}) as Record<string, BookMetadata>)
+      loadBookMetadata().catch(() => ({}) as Record<string, BookMetadata>),
+      loadBookTags().catch(() => ({}) as Record<string, string[]>)
     ]);
 
     details.calibreBook = catalog.find((entry) => entry.title === title);
     details.estimate = book.calibreId === undefined ? undefined : difficulty?.[book.calibreId];
     details.metadata = metadata[title];
+    details.tags = tags[title];
 
     if (details.estimate && book.calibreId !== undefined) {
       const id = book.calibreId;
@@ -138,6 +146,15 @@ export async function loadBookDetails(book: BookCardProps, kind: MetadataKind, i
       details.listWords = list ?? [];
       details.knownSet = known;
     }
+  }
+
+  if (!isCalibre) {
+    await loadLocalDetails().catch(() => undefined);
+
+    const rows = localDetails$.getValue();
+
+    details.metadata = parseBookMetadata(rows)[title];
+    details.tags = parseBookTags(rows)[title];
   }
 
   const stored = await content;

@@ -12,6 +12,7 @@
     type MetadataKind,
     type MetadataSource
   } from '$lib/data/library/book-metadata';
+  import { saveLocalMetadata } from '$lib/data/library/local-details';
   import { guessSeriesName } from '$lib/data/library/series-overrides';
   import { blurCovers$ } from '$lib/data/store';
   import { saveVnLength } from '$lib/data/vn/vn-length';
@@ -29,6 +30,8 @@
     kind: MetadataKind;
     /** A Windows game in this browser: a pick sets its length from Jiten (it has no count of its own) */
     windowsGame: boolean;
+    /** A local library's book: its details stay with that library (local-details.ts) */
+    local: boolean;
     metadata: BookMetadata | undefined;
     searchOpen: boolean;
     searchTerm: string;
@@ -42,6 +45,7 @@
     book,
     kind,
     windowsGame,
+    local,
     metadata,
     searchOpen = $bindable(),
     searchTerm = $bindable(),
@@ -102,7 +106,9 @@
     searchError = '';
     lengthNote = '';
     try {
-      onmetadata((await saveBookMetadata(book.title, entry))[book.title]);
+      const keep = local && !windowsGame ? saveLocalMetadata : saveBookMetadata;
+
+      onmetadata((await keep(book.title, entry))[book.title]);
       if (entry && windowsGame) await useJitenLength(entry);
       searchOpen = false;
       onchanged();

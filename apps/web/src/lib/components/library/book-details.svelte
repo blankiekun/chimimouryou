@@ -14,6 +14,9 @@
   import DetailsWords from '$lib/components/library/details-words.svelte';
   import type { MokuroText as MokuroFile } from '$lib/data/manga/mokuro';
   import { isFinished, isPartRead, percentLabel } from '$lib/data/library/library-filters';
+  import ShelfDialog from '$lib/components/library/shelf-dialog.svelte';
+  import { saveBookTags } from '$lib/data/library/book-metadata';
+  import { saveLocalTags } from '$lib/data/library/local-details';
   import { setTitleStatus, titleStatusLabels } from '$lib/data/library/title-status';
   import { vndbVnId } from '$lib/data/library/vndb-characters';
   import { gameCopies } from '$lib/data/library/game-copies';
@@ -113,7 +116,7 @@
   /** Without `canEdit` (Browser source, standalone) a Windows game's pick is its own details. */
   $: serverGame = calibreBook?.format === 'GAME' ? calibreBook : undefined;
   $: copies = gameCopies(book, bookCards);
-  $: canFind = canEdit || (windowsGame && !serverGame);
+  $: canFind = canEdit || !isCalibre || (windowsGame && !serverGame);
   $: onHome = $homeBookTitles$.includes(book.title) || isContinueReading(book, $homeRemovedTitles$);
   $: seriesBooks = book.series
     ? orderSeries(bookCards.filter((card) => card.series === book.series))
@@ -194,6 +197,17 @@
     });
 
     if (saved) dispatch('changed');
+  }
+
+  const editShelves = () =>
+    dialogManager.dialogs$.next([
+      { component: ShelfDialog as any, props: { titles: [book.title] } }
+    ]);
+
+  async function clearTags() {
+    await (isCalibre ? saveBookTags : saveLocalTags)(book.title, []);
+    dispatch('changed');
+    await load();
   }
 
   function toggleHome() {
@@ -445,6 +459,15 @@
               </select>
             </dd>
           </div>
+          <div>
+            <dt>{$t$('library.shelves')}</dt>
+            <dd>
+              <span lang="ja">{(book.shelves ?? []).join('・')}</span>
+              <button type="button" class="app-button app-button-quiet" on:click={editShelves}>
+                {$t$(book.shelves ? 'shelf.edit' : 'shelf.add')}
+              </button>
+            </dd>
+          </div>
           {#if isCalibre && kind === 'manga' && book.calibreId !== undefined}
             <div>
               <dt>{$t$('book.text')}</dt>
@@ -471,7 +494,14 @@
           {#if genres.length}
             <div>
               <dt>{$t$('book.tags')}</dt>
-              <dd lang="ja">{genres.join('・')}</dd>
+              <dd>
+                <span lang="ja">{genres.join('・')}</span>
+                {#if details.tags?.length && (canEdit || !isCalibre)}
+                  <button type="button" class="app-button app-button-quiet" on:click={clearTags}>
+                    {$t$('book.clearTags')}
+                  </button>
+                {/if}
+              </dd>
             </div>
           {/if}
           {#if book.rating}
@@ -548,6 +578,7 @@
               {book}
               {kind}
               {windowsGame}
+              local={!isCalibre}
               {metadata}
               bind:searchOpen
               bind:searchTerm

@@ -60,7 +60,12 @@ import { currentDbVersion } from '$lib/data/database/books-db/versions/books-db'
 import { StorageDataType, StorageKey, StorageSourceDefault } from '$lib/data/storage/storage-types';
 import { withVndbSeries } from '$lib/data/library/vndb-series';
 import { applySeriesOverride, loadSeriesOverrides } from '$lib/data/library/series-overrides';
-import { applyMetadata, loadBookMetadata } from '$lib/data/library/book-metadata';
+import {
+  applyMetadata,
+  applyTags,
+  loadBookMetadata,
+  loadBookTags
+} from '$lib/data/library/book-metadata';
 import {
   database,
   libraryBuilding$,
@@ -473,9 +478,10 @@ export class ServerStorageHandler extends BaseStorageHandler {
     }
 
     // Applied on every call, so a saved series shows without refetching the catalog.
-    const [overrides, metadata] = await Promise.all([
+    const [overrides, metadata, tags] = await Promise.all([
       loadSeriesOverrides().catch(() => ({})),
-      loadBookMetadata().catch(() => ({}))
+      loadBookMetadata().catch(() => ({})),
+      loadBookTags().catch(() => ({}))
     ]);
 
     const received = new Set(calibreReceivedBooks$.getValue());
@@ -488,7 +494,7 @@ export class ServerStorageHandler extends BaseStorageHandler {
     return [
       ...withVndbSeries(
         [...this.titleToBookCard.values()].map((card) =>
-          applySeriesOverride(applyMetadata(card, metadata), overrides)
+          applySeriesOverride(applyTags(applyMetadata(card, metadata), tags), overrides)
         ),
         overrides
       ),

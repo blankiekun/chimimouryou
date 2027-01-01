@@ -83,12 +83,13 @@ export const syncKinds = {
   gameDocs: ['progress', 'statistics', 'vnsaves', 'metadata', 'vnhook']
 } as const;
 
-/** An extra sync file; series.json syncs only on Drive and folders (browser libraries). */
+/** An extra sync file; series.json and details.json sync only on Drive and folders (local libraries). */
 export type SyncFileName =
   | typeof syncKinds.highlights
   | keyof typeof syncKinds.bookDocs
   | keyof typeof syncKinds.accountDocs
-  | 'series.json';
+  | 'series.json'
+  | 'details.json';
 
 export type MediaKind = (typeof syncKinds.mediaDocs)[keyof typeof syncKinds.mediaDocs];
 

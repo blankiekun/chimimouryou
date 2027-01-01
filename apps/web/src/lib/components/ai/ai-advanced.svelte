@@ -141,8 +141,11 @@
 
   let showAll = false;
 
-  // Recaps keep their own chunking; only Ask AI and the lorebook have Context sent.
-  $: rows = allRows.filter((row) => row.name !== 'context' || feature !== 'recap');
+  // Recaps keep their own chunking and tags read the whole book; only Ask AI and the lorebook have
+  // Context sent.
+  $: rows = allRows.filter(
+    (row) => row.name !== 'context' || feature === 'ask' || feature === 'lore'
+  );
   $: defaults = aiFeatureDefaults[feature] as Record<string, unknown>;
   $: params = $aiFeatureState$[feature].params as Record<string, unknown>;
   let accepted: string[] = [];

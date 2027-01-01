@@ -50,7 +50,9 @@ export class AiError extends Error {
     readonly title: string,
     readonly detail = '',
     /** Link that helps, e.g. where to create a key */
-    readonly help?: { label: string; href: string }
+    readonly help?: { label: string; href: string },
+    /** About the text sent (too long, refused), so another text may be fine */
+    readonly aboutText = false
   ) {
     super(detail ? `${title}. ${detail}` : title);
   }
@@ -157,7 +159,7 @@ export function chatBody(
   return body;
 }
 
-function requestHeaders(provider: AiProvider, key: string) {
+export function requestHeaders(provider: AiProvider, key: string) {
   return {
     ...authHeaders(provider, key),
     'Content-Type': 'application/json',
@@ -181,7 +183,7 @@ function keyHelp(provider: AiProvider) {
 }
 
 /** No answer at all: offline, refused by CORS, or blocked as mixed content. */
-function unreachableError(provider: AiProvider, baseUrl: string) {
+export function unreachableError(provider: AiProvider, baseUrl: string) {
   const host = hostOf(baseUrl);
   const local = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(baseUrl);
 
@@ -227,7 +229,10 @@ async function errorDetail(response: Response) {
   }
 }
 
-async function responseError(
+/** "This model's maximum context length is …" is about the text, not the model. */
+const tooLong = /context|too (long|large)|tokens/i;
+
+export async function responseError(
   response: Response,
   provider: AiProvider,
   baseUrl: string,
@@ -235,6 +240,11 @@ async function responseError(
 ) {
   const status = response.status;
   const detail = await errorDetail(response);
+
+  // OpenRouter answers a text its moderation stops with 403, like a bad key.
+  if (status === 403 && /moderation|flagged/i.test(detail)) {
+    return new AiError('Text refused (403)', detail, undefined, true);
+  }
 
   if (status === 401 || status === 403) {
     return new AiError(
@@ -260,7 +270,10 @@ async function responseError(
       : new AiError('Too many requests (429)', detail || 'Wait a moment and try again.');
   }
 
-  if (model && (status === 404 || (status === 400 && /model/i.test(detail)))) {
+  if (
+    model &&
+    (status === 404 || (status === 400 && /model/i.test(detail) && !tooLong.test(detail)))
+  ) {
     return new AiError(
       'Model no longer offered',
       `${model} is not offered by ${provider.label}. Choose another model in Settings → AI.`
@@ -275,13 +288,23 @@ async function responseError(
     );
   }
 
-  return new AiError(`Request failed (HTTP ${status})`, detail);
+  return new AiError(
+    `Request failed (HTTP ${status})`,
+    detail,
+    undefined,
+    [400, 413, 422].includes(status)
+  );
 }
 
 /** Keeps the key out of an error's text. */
-function redacted(error: unknown, key: string) {
+export function redacted(error: unknown, key: string) {
   if (error instanceof AiError) {
-    return new AiError(redactSecret(error.title, key), redactSecret(error.detail, key), error.help);
+    return new AiError(
+      redactSecret(error.title, key),
+      redactSecret(error.detail, key),
+      error.help,
+      error.aboutText
+    );
   }
 
   return error instanceof Error && key && error.message.includes(key)
@@ -380,7 +403,7 @@ async function sendChat(
     : await readAnswer(response, onText);
 
   if (!text) {
-    throw new AiError('Empty answer', 'The model returned an empty answer.');
+    throw new AiError('Empty answer', 'The model returned an empty answer.', undefined, true);
   }
 
   return text;
@@ -395,7 +418,9 @@ function checkFinish(choice: { finish_reason?: string } | undefined) {
   if (choice?.finish_reason === 'length') {
     throw new AiError(
       'Answer cut off',
-      'The answer hit its length limit (Max answer length, or the model’s own). Raise it in Settings → AI, or choose a lower Reasoning effort.'
+      'The answer hit its length limit (Max answer length, or the model’s own). Raise it in Settings → AI, or choose a lower Reasoning effort.',
+      undefined,
+      true
     );
   }
 }

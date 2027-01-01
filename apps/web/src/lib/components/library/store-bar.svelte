@@ -4,7 +4,7 @@
 
   /**
    * The Store's bar over the books (routes/manage): Books | Series, the number of titles shown,
-   * Select and the sort menu.
+   * Library tools, Select and the sort menu.
    */
 
   interface Props {
@@ -18,10 +18,20 @@
     onview: (view: 'books' | 'series') => void;
     /** Select mode on */
     onselect: () => void;
+    /** Open the library tools; missing: not for this reader */
+    ontools?: () => void;
   }
 
-  let { activeFilter, showSeriesGrid, loading, bookCount, visibleCount, onview, onselect }: Props =
-    $props();
+  let {
+    activeFilter,
+    showSeriesGrid,
+    loading,
+    bookCount,
+    visibleCount,
+    onview,
+    onselect,
+    ontools
+  }: Props = $props();
 </script>
 
 <div class="store-bar">
@@ -56,8 +66,18 @@
       })}
     </span>
   {/if}
-  {#if !showSeriesGrid}
-    <span class="store-sort">
+  <span class="store-sort">
+    {#if ontools}
+      <button
+        type="button"
+        class="app-button app-button-quiet"
+        disabled={!bookCount}
+        onclick={ontools}
+      >
+        {$t$('tools.open')}
+      </button>
+    {/if}
+    {#if !showSeriesGrid}
       <button
         type="button"
         class="app-button app-button-quiet"
@@ -67,8 +87,8 @@
         {$t$('library.select')}
       </button>
       <LibrarySortMenu />
-    </span>
-  {/if}
+    {/if}
+  </span>
 </div>
 
 <style>

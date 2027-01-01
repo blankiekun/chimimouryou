@@ -8,7 +8,8 @@
  * The browser database for reader extras (highlights, "Story so far" summaries,
  * lorebooks, audiobooks, kanji seen, visual novel pages read, Audiobookshelf subtitles,
  * generated furigana readings files, the analysis tools' difficulty estimates and word lists,
- * browser-stored manga's text, Whisper's audiobook subtitles and known words from Anki), separate from upstream's books
+ * browser-stored manga's text, Whisper's audiobook subtitles, known words from Anki and local
+ * libraries' book details), separate from upstream's books
  * database. Not part of upstream.
  */
 
@@ -16,6 +17,7 @@ import { openDB, type DBSchema } from 'idb';
 import type { BookAnnotations } from '$lib/data/reader/annotations';
 import type { BookAudiobook } from '$lib/data/audio/audiobook';
 import type { LocalEstimate, LocalWordList } from '$lib/data/analysis/analysis-tools';
+import type { DetailsRow } from '$lib/data/library/book-metadata';
 import type { LocalMokuro } from '$lib/data/manga/mokuro';
 import type { WhisperSubtitles } from '$lib/data/audio/whisper';
 import type { CachedReadings } from '$lib/data/words/generated-furigana';
@@ -47,6 +49,8 @@ interface ReaderDb extends DBSchema {
   mokuro: { key: string; value: LocalMokuro };
   /** Audiobook subtitles made by Whisper in this browser (whisper.ts) */
   whisperSubtitles: { key: string; value: WhisperSubtitles };
+  /** Details and tags of a local library's books, by title (local-details.ts) */
+  details: { key: string; value: DetailsRow };
   /**
    * 'words' and 'coverage' (known-words.ts), 'met', 'ranks' and 'list:<id>' (words-met.ts), 'marks'
    * (word-marks.ts), 'history' (words-history.ts), 'kanji:<title>' (book-kanji.ts),
@@ -72,7 +76,7 @@ let dbPromise: ReturnType<typeof openDB<ReaderDb>> | undefined;
 /** Named ttu-annotations for historical reasons; it holds every reader extra. */
 export function readerDb() {
   dbPromise ??= new Promise((resolve, reject) => {
-    openDB<ReaderDb>('ttu-annotations', 8, {
+    openDB<ReaderDb>('ttu-annotations', 9, {
       upgrade(database, oldVersion) {
         if (oldVersion < 1) {
           database.createObjectStore('annotations', { keyPath: 'title' });
@@ -102,6 +106,9 @@ export function readerDb() {
         if (oldVersion < 8) {
           database.createObjectStore('mokuro', { keyPath: 'title' });
           database.createObjectStore('whisperSubtitles', { keyPath: 'title' });
+        }
+        if (oldVersion < 9) {
+          database.createObjectStore('details');
         }
       },
       // Another tab still has the previous version open; the upgrade waits for it.
@@ -140,7 +147,8 @@ const bookStores = [
   'estimates',
   'wordLists',
   'mokuro',
-  'whisperSubtitles'
+  'whisperSubtitles',
+  'details'
 ] as const;
 
 /** Removes everything this browser kept for a deleted book. */

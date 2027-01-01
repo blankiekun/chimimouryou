@@ -54,7 +54,7 @@ export interface AiConnection {
   deleted?: boolean;
 }
 
-export type AiFeature = 'ask' | 'recap' | 'lore' | 'voice';
+export type AiFeature = 'ask' | 'recap' | 'lore' | 'tags' | 'voice';
 export type AiTextFeature = Exclude<AiFeature, 'voice'>;
 
 /** From none to most thinking; a setting without one leaves it to the model. */
@@ -102,13 +102,16 @@ export const aiFeatureDefaults: Record<AiTextFeature, AiSamplers> = {
   ask: { context: 2000, stream: true },
   recap: { stream: true },
   // The answer is JSON.
-  lore: { context: 20_000, stream: false }
+  lore: { context: 20_000, stream: false },
+  // JSON too, from the whole book (library-tools.ts).
+  tags: { stream: false }
 };
 
 export const defaultAiFeatures: Record<AiFeature, AiFeatureSetting> = {
   ask: { connection: '', model: '', params: {} },
   recap: { connection: '', model: '', params: {} },
   lore: { connection: 'inherit', model: '', params: {} },
+  tags: { connection: '', model: '', params: {} },
   voice: { connection: '', model: '', params: {} }
 };
 

@@ -9,6 +9,8 @@ declare global {
       bookTitle?: string;
       /** Library: id of the book whose word list is shown over its page */
       bookWords?: number;
+      /** Library: the library tools are shown */
+      libraryTools?: boolean;
       /** Home and /friends: username of the social profile shown */
       profile?: string;
     }

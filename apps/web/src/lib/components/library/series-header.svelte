@@ -12,9 +12,10 @@
     series: string;
     /** The series' books in reading order (not empty) */
     cards: BookCardProps[];
+    onshelves: () => void;
   }
 
-  let { series, cards }: Props = $props();
+  let { series, cards, onshelves }: Props = $props();
 
   const missing = $derived(cards.filter((card) => !$homeBookTitles$.includes(card.title)));
 </script>
@@ -35,16 +36,19 @@
         .join(' · ')}
     </p>
   </div>
-  <button
-    type="button"
-    class="app-button"
-    class:app-button-primary={missing.length}
-    onclick={() => toggleSeriesOnHome(series, cards)}
-  >
-    {missing.length
-      ? $t$('store.addAll', { count: missing.length })
-      : $t$('store.removeAll', { count: cards.length })}
-  </button>
+  <span class="series-header-actions">
+    <button type="button" class="app-button" onclick={onshelves}>{$t$('library.shelves')}</button>
+    <button
+      type="button"
+      class="app-button"
+      class:app-button-primary={missing.length}
+      onclick={() => toggleSeriesOnHome(series, cards)}
+    >
+      {missing.length
+        ? $t$('store.addAll', { count: missing.length })
+        : $t$('store.removeAll', { count: cards.length })}
+    </button>
+  </span>
 </div>
 
 <style>
@@ -55,6 +59,12 @@
     justify-content: space-between;
     gap: 1rem 2rem;
     margin-bottom: 1.5rem;
+  }
+
+  .series-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
   }
 
   .series-header-title {
