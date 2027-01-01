@@ -5,8 +5,8 @@
 # `gh release view <tag> -R yomidevs/jmdict-yomitan --json assets` shows each file's digest).
 set -euo pipefail
 
-tag=2026-12-28
-sum=a53bc3de5732112a7f7d64379be4c1c10f1a9174735fa2022c4d530b5c316d8a
+tag=2026-12-31
+sum=2ed0beee925b8cc8ed024610900b86762d4269ad753b1dcd8d010573f6b79255
 
 curl -fsSL --retry 3 -o "$1" "https://github.com/yomidevs/jmdict-yomitan/releases/download/$tag/JMdict_english.zip"
 echo "$sum  $1" | sha256sum -c --quiet || { rm -f "$1"; exit 1; }
